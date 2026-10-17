@@ -266,6 +266,23 @@ module OpenstudioStandards
       # {apply_common}; connection to loops/nodes/zones is owned by the system builders.
       # -------------------------------------------------------------------------------------
 
+      # Apply a component's named preset, when the spec gives one: name the object (the spec's name, or
+      # the type's packaged default name, which a preset's curve names may be derived from), then apply
+      # the packaged fields and curves. Explicit spec keys are applied by the builder afterwards.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the newly constructed component
+      # @param spec [Hash] the component spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.apply_coil_preset(object, spec, context)
+        return unless spec[:preset]
+
+        name = spec[:name] || Coefficients.preset_default_name(spec[:obj_type])
+        object.setName(name) unless name.nil?
+        Coefficients.apply_preset(context, object, spec[:obj_type], spec[:preset])
+        nil
+      end
+
       # @param spec [Hash] a FanOnOff spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::FanOnOff] the fan
@@ -405,25 +422,19 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::CoilCoolingDXSingleSpeed] the coil (with default performance curves)
       def self.build_coil_cooling_dx_single_speed(spec, context)
-        # A preset resolves the packaged performance-curve set for the coil application (for example
-        # PSZ-AC or Heat Pump) through the shared coil creator; pass no node so it stays disconnected.
-        if spec[:preset]
-          coil = OpenstudioStandards::HVAC.create_coil_cooling_dx_single_speed(context.model, name: spec[:name], type: spec[:preset], cop: spec[:rated_cop])
-        else
-          # The single-argument constructor supplies default performance curves; a named curve set
-          # (curve_type) is a typed coefficient set to be resolved by the coefficient resolver.
-          coil = OpenStudio::Model::CoilCoolingDXSingleSpeed.new(context.model)
-          coil.setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
-          capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
-          coil.setRatedTotalCoolingCapacity(capacity) unless capacity.nil?
-          airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
-          coil.setRatedAirFlowRate(airflow) unless airflow.nil?
-          min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
-          coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
-          # Override the default total-cooling-capacity-vs-temperature curve when the spec supplies
-          # one (named or user-entered) via the typed coefficient resolver.
-          coil.setTotalCoolingCapacityFunctionOfTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
-        end
+        # A preset applies a packaged curve set for the coil application (for example PSZ-AC or Heat
+        # Pump); without one the constructor's default curves stand. Explicit keys apply on top.
+        coil = OpenStudio::Model::CoilCoolingDXSingleSpeed.new(context.model)
+        apply_coil_preset(coil, spec, context)
+        coil.setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
+        capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
+        coil.setRatedTotalCoolingCapacity(capacity) unless capacity.nil?
+        airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
+        coil.setRatedAirFlowRate(airflow) unless airflow.nil?
+        min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
+        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        # A capacity-vs-temperature curve in the spec (named or user-entered) overrides the preset's.
+        coil.setTotalCoolingCapacityFunctionOfTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
         apply_dx_single_speed_cooling_overrides(coil, spec)
         coil
       end
@@ -988,22 +999,16 @@ module OpenstudioStandards
 
       # @return [OpenStudio::Model::CoilHeatingDXSingleSpeed] the coil (default curves)
       def self.build_coil_heating_dx_single_speed(spec, context)
-        # A preset resolves the named curve set through the shared coil creator (disconnected): the
-        # sentinel 'default' selects that creator's default (coil-name-derived) curve set, matching
-        # the legacy DOAS heat-pump coil; any other value is a curve-set type.
-        if spec[:preset]
-          type = spec[:preset] == 'default' ? nil : spec[:preset]
-          coil = OpenstudioStandards::HVAC.create_coil_heating_dx_single_speed(context.model, name: spec[:name], type: type, cop: spec[:rated_cop] || 3.3)
-          apply_dx_single_speed_heating_overrides(coil, spec)
-          return coil
-        end
-
+        # A preset applies a packaged curve set and the heat pump defaults (rated COP, reverse-cycle
+        # on-demand defrost); 'default' is the packaged air-source heat pump set. Explicit keys apply on top.
         coil = OpenStudio::Model::CoilHeatingDXSingleSpeed.new(context.model)
+        apply_coil_preset(coil, spec, context)
         coil.setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
         coil.setRatedTotalHeatingCapacity(capacity) unless capacity.nil?
         airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
         coil.setRatedAirFlowRate(airflow) unless airflow.nil?
+        apply_dx_single_speed_heating_overrides(coil, spec)
         coil
       end
 
@@ -1025,14 +1030,10 @@ module OpenstudioStandards
 
       # @return [OpenStudio::Model::CoilCoolingDXTwoSpeed] the coil (default curves)
       def self.build_coil_cooling_dx_two_speed(spec, context)
-        # A preset resolves the packaged curve set through the shared coil creator (disconnected); the
-        # sentinel 'default' selects that creator's default (named) curve set (its type: nil path).
-        if spec[:preset]
-          type = spec[:preset] == 'default' ? nil : spec[:preset]
-          return OpenstudioStandards::HVAC.create_coil_cooling_dx_two_speed(context.model, name: spec[:name], type: type)
-        end
-
+        # A preset applies a packaged curve set and its low-speed and basin heater settings; 'default'
+        # is the packaged two-speed set. Explicit keys apply on top.
         coil = OpenStudio::Model::CoilCoolingDXTwoSpeed.new(context.model)
+        apply_coil_preset(coil, spec, context)
         high = Quantities.resolve(spec, 'hs_rated_capacity', :capacity)
         coil.setRatedHighSpeedTotalCoolingCapacity(high) unless high.nil?
         coil.setRatedHighSpeedCOP(spec[:hs_rated_cop]) if spec[:hs_rated_cop]
@@ -1055,17 +1056,10 @@ module OpenstudioStandards
           return OpenStudio::Model::CoilCoolingWaterToAirHeatPumpVariableSpeedEquationFit.new(context.model)
         end
 
-        # A preset resolves the named default curve set through the shared creator, which also connects
-        # the coil's water side to the loop (apply_common then skips the connection). The 'default'
-        # sentinel selects that creator's default (type: nil) curve set.
-        if spec[:preset]
-          type = spec[:preset] == 'default' ? nil : spec[:preset]
-          loop = context.plant_loop(spec[:plant_loop_name] || spec[:condenser_loop_name])
-          coil = OpenstudioStandards::HVAC.create_coil_cooling_water_to_air_heat_pump_equation_fit(context.model, loop, name: spec[:name], type: type, cop: spec[:rated_cop] || 3.4)
-          return coil
-        end
-
+        # A preset applies the packaged curve set, whose curves every water-to-air coil in the model
+        # shares, and the rated COP. The water side is connected by apply_common like any water coil.
         coil = OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit.new(context.model)
+        apply_coil_preset(coil, spec, context)
         coil.setRatedCoolingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         total = Quantities.resolve(spec, 'cooling_cap_total', :capacity)
         coil.setRatedTotalCoolingCapacity(total) unless total.nil?
@@ -1074,15 +1068,10 @@ module OpenstudioStandards
 
       # @return [OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit] the heating coil
       def self.build_coil_heating_wahp(spec, context)
-        # A preset resolves the named default curve set through the shared creator, which also connects
-        # the coil's water side to the loop (apply_common then skips the connection).
-        if spec[:preset]
-          type = spec[:preset] == 'default' ? nil : spec[:preset]
-          loop = context.plant_loop(spec[:plant_loop_name] || spec[:condenser_loop_name])
-          return OpenstudioStandards::HVAC.create_coil_heating_water_to_air_heat_pump_equation_fit(context.model, loop, name: spec[:name], type: type, cop: spec[:rated_cop] || 4.2)
-        end
-
+        # A preset applies the packaged, model-shared curve set and the rated COP; the water side is
+        # connected by apply_common.
         coil = OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit.new(context.model)
+        apply_coil_preset(coil, spec, context)
         coil.setRatedHeatingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'heating_cap', :capacity)
         coil.setRatedHeatingCapacity(capacity) unless capacity.nil?

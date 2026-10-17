@@ -2,25 +2,43 @@ module OpenstudioStandards
   # The HVAC module provides methods create, modify, and get information about HVAC systems in the model
   module HVAC
     # @!group Creator:Coefficients
-    # Resolves a typed coefficient set — a performance curve — from a creator spec into an
-    # OpenStudio curve object, treating a named reference and a user-entered curve identically.
+    # Resolves typed coefficient sets - performance curves and named presets - from a creator spec into
+    # OpenStudio objects, treating a named reference and a user-entered value identically.
     #
     # A curve reference is one of:
     # - a user-entered curve object (Hash) giving +type+ and +coefficients+ directly, or
     # - a named reference: a +[source, key]+ pair or a bare name string, resolved against the
-    #   curves already in the model (the packaged curve library is a future data-backed source).
+    #   curves already in the model.
     #
-    # The user-entered form is built with the shared +HVAC.create_curve_*+ helpers, so every
-    # component consumes "typical vs user-specified" curves the same way.
+    # A preset is a named set of curves and field values packaged as data under
+    # +hvac/components/data/+ (see +coil_presets.json+). Packaged curves use the same definition shape
+    # as a user-entered curve, so both go through {build_curve}.
     module Coefficients
-      # Curve type => the HVAC.create_curve_* method and whether it accepts y-axis limits.
-      CURVE_BUILDERS = {
-        'biquadratic' => { method: :create_curve_biquadratic, two_dimensional: true },
-        'bicubic' => { method: :create_curve_bicubic, two_dimensional: true },
-        'quadratic' => { method: :create_curve_quadratic, two_dimensional: false },
-        'cubic' => { method: :create_curve_cubic, two_dimensional: false },
-        'exponent' => { method: :create_curve_exponent, two_dimensional: false }
+      # Curve type => OpenStudio class and the coefficient setters, in coefficient order.
+      CURVE_TYPES = {
+        'linear' => { klass: 'CurveLinear', setters: ['setCoefficient1Constant', 'setCoefficient2x'] },
+        'quadratic' => { klass: 'CurveQuadratic', setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2'] },
+        'cubic' => { klass: 'CurveCubic', setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2', 'setCoefficient4xPOW3'] },
+        'biquadratic' => { klass: 'CurveBiquadratic',
+                           setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2',
+                                     'setCoefficient4y', 'setCoefficient5yPOW2', 'setCoefficient6xTIMESY'] },
+        'bicubic' => { klass: 'CurveBicubic',
+                       setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2', 'setCoefficient4y',
+                                 'setCoefficient5yPOW2', 'setCoefficient6xTIMESY', 'setCoefficient7xPOW3', 'setCoefficient8yPOW3',
+                                 'setCoefficient9xPOW2TIMESY', 'setCoefficient10xTIMESYPOW2'] },
+        'exponent' => { klass: 'CurveExponent', setters: ['setCoefficient1Constant', 'setCoefficient2Constant', 'setCoefficient3Constant'] },
+        'quadlinear' => { klass: 'CurveQuadLinear',
+                          setters: ['setCoefficient1Constant', 'setCoefficient2w', 'setCoefficient3x', 'setCoefficient4y', 'setCoefficient5z'] },
+        'quintlinear' => { klass: 'CurveQuintLinear',
+                           setters: ['setCoefficient1Constant', 'setCoefficient2v', 'setCoefficient3w', 'setCoefficient4x',
+                                     'setCoefficient5y', 'setCoefficient6z'] }
       }.freeze
+
+      # The independent-variable axes a curve definition may bound with min_<axis> / max_<axis>.
+      AXES = ['v', 'w', 'x', 'y', 'z'].freeze
+
+      # Packaged preset files, by the component types they cover.
+      PRESET_FILES = ['coil_presets.json'].freeze
 
       # Resolve a curve reference into an OpenStudio curve.
       #
@@ -35,7 +53,8 @@ module OpenstudioStandards
         context.curve_by_name(reference)
       end
 
-      # Build a curve from a user-entered curve object.
+      # Build a curve from a user-entered curve object. A curve the user leaves unnamed is named after
+      # its type ("CurveBiquadratic"), so it reads as deliberately created rather than as a default.
       #
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @param spec [Hash] the user curve object (type, coefficients, optional limits and name)
@@ -43,25 +62,156 @@ module OpenstudioStandards
       # @raise [ArgumentError] when the type is unknown or coefficients are missing
       def self.build_user_curve(context, spec)
         spec = ComponentFactory.symbolize(spec)
-        type = spec[:type].to_s.downcase
-        entry = CURVE_BUILDERS[type]
-        raise ArgumentError, "unknown curve type '#{spec[:type]}'" if entry.nil?
+        type = curve_type(spec)
+        build_curve(context, spec.merge(name: spec[:name] || CURVE_TYPES[type][:klass]))
+      end
 
-        coefficients = spec[:coefficients]
-        raise ArgumentError, 'curve requires coefficients' if coefficients.nil?
+      # Build a curve from a curve definition: the shape of a user-entered curve (type, coefficients,
+      # name, min/max per axis, min_out/max_out), plus the packaged-data keys input_unit_type_x,
+      # output_unit_type, and shared. A definition without a name keeps the name OpenStudio generates.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param definition [Hash] the curve definition
+      # @param substitutions [Hash{String=>String}] placeholder => value replacements for the name,
+      #   for example '{coil_name}' => the coil's name
+      # @return [OpenStudio::Model::Curve] the curve
+      # @raise [ArgumentError] when the type is unknown or the coefficient count is wrong
+      def self.build_curve(context, definition, substitutions: {})
+        definition = ComponentFactory.symbolize(definition)
+        type = curve_type(definition)
+        entry = CURVE_TYPES[type]
+        name = definition[:name]&.dup
+        substitutions.each { |placeholder, value| name&.gsub!(placeholder, value.to_s) }
 
-        options = {}
-        options[:name] = spec[:name] if spec[:name]
-        options[:min_x] = spec[:min_x] if spec.key?(:min_x)
-        options[:max_x] = spec[:max_x] if spec.key?(:max_x)
-        options[:min_out] = spec[:min_out] if spec.key?(:min_out)
-        options[:max_out] = spec[:max_out] if spec.key?(:max_out)
-        if entry[:two_dimensional]
-          options[:min_y] = spec[:min_y] if spec.key?(:min_y)
-          options[:max_y] = spec[:max_y] if spec.key?(:max_y)
+        if definition[:shared] && name
+          existing = shared_curve(context.model, name, entry[:klass])
+          return existing unless existing.nil?
         end
 
-        OpenstudioStandards::HVAC.public_send(entry[:method], context.model, coefficients, **options)
+        coefficients = definition[:coefficients]
+        raise ArgumentError, 'curve requires coefficients' if coefficients.nil?
+        unless coefficients.size == entry[:setters].size
+          raise ArgumentError, "a #{type} curve takes #{entry[:setters].size} coefficients, got #{coefficients.size}"
+        end
+
+        curve = OpenStudio::Model.const_get(entry[:klass]).new(context.model)
+        curve.setName(name) unless name.nil?
+        entry[:setters].zip(coefficients).each { |setter, value| curve.public_send(setter, value.to_f) }
+        AXES.each do |axis|
+          min = definition[:"min_#{axis}"]
+          max = definition[:"max_#{axis}"]
+          curve.public_send("setMinimumValueof#{axis}", min.to_f) unless min.nil?
+          curve.public_send("setMaximumValueof#{axis}", max.to_f) unless max.nil?
+        end
+        curve.setMinimumCurveOutput(definition[:min_out].to_f) unless definition[:min_out].nil?
+        curve.setMaximumCurveOutput(definition[:max_out].to_f) unless definition[:max_out].nil?
+        curve.setInputUnitTypeforX(definition[:input_unit_type_x]) if definition[:input_unit_type_x]
+        curve.setOutputUnitType(definition[:output_unit_type]) if definition[:output_unit_type]
+        curve
+      end
+
+      # Whether a preset name resolves for an obj_type, without applying it.
+      #
+      # @param obj_type [String] the component obj_type
+      # @return [Boolean] true when the packaged data carries presets for the type
+      def self.presets_for?(obj_type)
+        preset_data.key?(obj_type.to_s)
+      end
+
+      # The name a component of this type takes from its presets when the spec gives none.
+      #
+      # @param obj_type [String] the component obj_type
+      # @return [String, nil] the default name, or nil when the type has none
+      def self.preset_default_name(obj_type)
+        preset_data.dig(obj_type.to_s, 'default_name')
+      end
+
+      # Apply a named preset to a component: the type-level fields, then the set's curves and fields
+      # (an extended set's first). A name the data does not list resolves to the type's fallback set,
+      # with a warning, so a mistyped preset is visible rather than silently defaulted.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param object [OpenStudio::Model::ModelObject] the component, already named
+      # @param obj_type [String] the component obj_type
+      # @param preset [String] the preset name
+      # @return [String] the name of the set applied
+      # @raise [ArgumentError] when the type has no presets
+      def self.apply_preset(context, object, obj_type, preset)
+        type_data = preset_data[obj_type.to_s]
+        raise ArgumentError, "no presets are packaged for obj_type '#{obj_type}'" if type_data.nil?
+
+        set_name = resolve_set_name(context, type_data, obj_type, preset.to_s)
+        apply_fields(object, type_data['fields'])
+        substitutions = { '{coil_name}' => object.name.get }
+        set_chain(type_data, set_name).each do |set|
+          (set['curves'] || {}).each do |setter, definition|
+            object.public_send(setter, build_curve(context, definition, substitutions: substitutions))
+          end
+          apply_fields(object, set['fields'])
+        end
+        set_name
+      end
+
+      # The packaged preset data, parsed once per process.
+      #
+      # @return [Hash] obj_type => type preset data
+      def self.preset_data
+        @preset_data ||= PRESET_FILES.each_with_object({}) do |file, data|
+          parsed = JSON.parse(File.read(File.join(__dir__, '..', 'components', 'data', file)))
+          parsed.each { |key, value| data[key] = value unless key.start_with?('_') }
+        end
+      end
+
+      # @return [String] the normalized curve type key
+      # @raise [ArgumentError] when the type is unknown
+      def self.curve_type(definition)
+        type = definition[:type].to_s.downcase
+        raise ArgumentError, "unknown curve type '#{definition[:type]}'" unless CURVE_TYPES.key?(type)
+
+        type
+      end
+
+      # An existing curve of the given name and class, for a definition marked shared.
+      #
+      # @return [OpenStudio::Model::Curve, nil]
+      def self.shared_curve(model, name, klass)
+        found = model.getCurveByName(name)
+        return nil unless found.is_initialized
+
+        cast = found.get.public_send("to_#{klass}")
+        cast.is_initialized ? cast.get : nil
+      end
+
+      # @return [String] the set a preset name resolves to
+      def self.resolve_set_name(context, type_data, obj_type, preset)
+        sets = type_data['sets']
+        return preset if sets.key?(preset)
+
+        aliased = sets.find { |_name, set| (set['aliases'] || []).include?(preset) }
+        return aliased.first unless aliased.nil?
+
+        fallback = type_data['fallback']
+        raise ArgumentError, "unknown #{obj_type} preset '#{preset}'" if fallback.nil?
+
+        context.warn("#{obj_type} preset '#{preset}' is not packaged; using the '#{fallback}' set")
+        fallback
+      end
+
+      # @return [Array<Hash>] the set and the sets it extends, base first
+      def self.set_chain(type_data, set_name, seen = [])
+        raise ArgumentError, "preset set '#{set_name}' extends itself" if seen.include?(set_name)
+
+        set = type_data['sets'].fetch(set_name) { raise ArgumentError, "preset set '#{set_name}' is not defined" }
+        base = set['extends'] ? set_chain(type_data, set['extends'], seen + [set_name]) : []
+        base + [set]
+      end
+
+      # Apply setter => value pairs to an object.
+      #
+      # @return [void]
+      def self.apply_fields(object, fields)
+        (fields || {}).each { |setter, value| object.public_send(setter, value) }
+        nil
       end
     end
   end
