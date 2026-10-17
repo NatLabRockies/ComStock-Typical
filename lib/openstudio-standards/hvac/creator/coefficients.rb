@@ -11,7 +11,7 @@ module OpenstudioStandards
     #   curves already in the model.
     #
     # A preset is a named set of curves and field values packaged as data under
-    # +hvac/components/data/+ (see +coil_presets.json+). Packaged curves use the same definition shape
+    # +hvac/components/data/+ (+coil_presets.json+, +vrf_presets.json+). Packaged curves use the same definition shape
     # as a user-entered curve, so both go through {build_curve}.
     module Coefficients
       # Curve type => OpenStudio class and the coefficient setters, in coefficient order.
@@ -38,7 +38,7 @@ module OpenstudioStandards
       AXES = ['v', 'w', 'x', 'y', 'z'].freeze
 
       # Packaged preset files, by the component types they cover.
-      PRESET_FILES = ['coil_presets.json'].freeze
+      PRESET_FILES = ['coil_presets.json', 'vrf_presets.json'].freeze
 
       # Resolve a curve reference into an OpenStudio curve.
       #

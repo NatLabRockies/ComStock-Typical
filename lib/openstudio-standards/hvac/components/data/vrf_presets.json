@@ -1,0 +1,341 @@
+{
+  "_description": "Packaged presets for the variable refrigerant flow condensing unit, in the shape described in coil_presets.json. The vrf_info curve_type key names the set (default: default). Values were extracted from create_air_conditioner_variable_refrigerant_flow, removed in the component builder refactor; test_presets.rb checks them against it at the hvac-creator-pre-cutover tag.",
+  "AirConditionerVariableRefrigerantFlow": {
+    "default_name": "VRF System",
+    "fields": {
+      "setGrossRatedCoolingCOP": 4.287,
+      "setRatedHeatingCOP": 4.147,
+      "setHeatPumpWasteHeatRecovery": true,
+      "setDefrostStrategy": "ReverseCycle",
+      "setMinimumOutdoorTemperatureinCoolingMode": -15.0,
+      "setMaximumOutdoorTemperatureinCoolingMode": 50.0,
+      "setMinimumOutdoorTemperatureinHeatingMode": -25.0,
+      "setMaximumOutdoorTemperatureinHeatingMode": 16.1,
+      "setMinimumOutdoorTemperatureinHeatRecoveryMode": -10.0,
+      "setMaximumOutdoorTemperatureinHeatRecoveryMode": 27.2,
+      "setEquivalentPipingLengthusedforPipingCorrectionFactorinCoolingMode": 30.48,
+      "setEquivalentPipingLengthusedforPipingCorrectionFactorinHeatingMode": 30.48,
+      "setVerticalHeightusedforPipingCorrectionFactor": 10.668
+    },
+    "fallback": "default",
+    "sets": {
+      "OS default": {
+        "description": "The curves OpenStudio constructs the condensing unit with"
+      },
+      "default": {
+        "description": "Packaged air-cooled VRF heat pump with heat recovery, reverse-cycle on-demand defrost",
+        "fields": {
+          "setDefrostControl": "OnDemand"
+        },
+        "curves": {
+          "setCoolingCapacityRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_cool_cap_f_of_low_temp",
+            "coefficients": [
+              -1.69653019339465,
+              0.207248180531939,
+              -0.00343146229659024,
+              0.016381597419714,
+              -0.000067387172629965,
+              -0.000849848402870241
+            ],
+            "min_x": 13.9,
+            "max_x": 23.9,
+            "min_y": -5.0,
+            "max_y": 43.3,
+            "min_out": 0.59,
+            "max_out": 1.33
+          },
+          "setCoolingCapacityRatioBoundaryCurve": {
+            "type": "Cubic",
+            "name": "vrf_cool_cap_ratio_boundary",
+            "coefficients": [
+              25.73,
+              -0.03150043,
+              -0.01416595,
+              0.0
+            ],
+            "min_x": 11.0,
+            "max_x": 30.0
+          },
+          "setCoolingCapacityRatioModifierFunctionofHighTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_cool_cap_f_of_high_temp",
+            "coefficients": [
+              0.6867358,
+              0.0207631,
+              0.0005447,
+              -0.0016218,
+              -0.0000004259,
+              -0.0003392
+            ],
+            "min_x": 15.0,
+            "max_x": 24.0,
+            "min_y": 16.0,
+            "max_y": 43.0
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_cool_eir_f_of_low_temp",
+            "coefficients": [
+              -1.61908214818635,
+              0.185964818731756,
+              -0.00389610393381592,
+              -0.00901995326324613,
+              0.00030340007815629,
+              0.000476048529099348
+            ],
+            "min_x": 13.9,
+            "max_x": 23.9,
+            "min_y": -5.0,
+            "max_y": 43.3,
+            "min_out": 0.27,
+            "max_out": 1.15
+          },
+          "setCoolingEnergyInputRatioBoundaryCurve": {
+            "type": "Cubic",
+            "name": "vrf_cool_eir_ratio_boundary",
+            "coefficients": [
+              25.73473775,
+              -0.03150043,
+              -0.01416595,
+              0.0
+            ],
+            "min_x": 15.0,
+            "max_x": 24.0
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofHighTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_cool_eir_f_of_high_temp",
+            "coefficients": [
+              -1.4395110176,
+              0.1619850459,
+              -0.0034911781,
+              0.0269442645,
+              0.0001346163,
+              -0.0006714941
+            ],
+            "min_x": 15.0,
+            "max_x": 23.9,
+            "min_y": 16.8,
+            "max_y": 43.3
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "vrf_cool_eir_f_of_low_temp",
+            "coefficients": [
+              0.0734992169827752,
+              0.334783365234032,
+              0.591613015486343,
+              0.0
+            ],
+            "min_x": 0.25,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "vrf_cooling_eir_high_plr",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.5
+          },
+          "setCoolingCombinationRatioCorrectionFactorCurve": {
+            "type": "Cubic",
+            "name": "vrf_cooling_comb_ratio",
+            "coefficients": [
+              0.24034,
+              -0.21873,
+              1.97941,
+              -1.02636
+            ],
+            "min_x": 0.5,
+            "max_x": 2.0,
+            "min_out": 0.5,
+            "max_out": 1.056
+          },
+          "setCoolingPartLoadFractionCorrelationCurve": {
+            "type": "Cubic",
+            "name": "vrf_cooling_cplffplr",
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.0
+          },
+          "setHeatingCapacityRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_heat_cap_f_of_low_temp",
+            "coefficients": [
+              0.983220174655636,
+              0.0157167577703294,
+              -0.000835032422884084,
+              0.0522939264581759,
+              -0.000531556035364549,
+              -0.00190605953116024
+            ],
+            "min_x": 16.1,
+            "max_x": 23.9,
+            "min_y": -25.0,
+            "max_y": 13.3,
+            "min_out": 0.515151515151515,
+            "max_out": 1.2
+          },
+          "setHeatingCapacityRatioBoundaryCurve": {
+            "type": "Cubic",
+            "name": "vrf_heat_cap_ratio_boundary",
+            "coefficients": [
+              58.577,
+              -3.0255,
+              0.0193,
+              0.0
+            ],
+            "min_x": 15.0,
+            "max_x": 23.9
+          },
+          "setHeatingCapacityRatioModifierFunctionofHighTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_heat_cap_f_of_high_temp",
+            "coefficients": [
+              2.5859872368,
+              -0.0953227101,
+              0.0009553288,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 21.1,
+            "max_x": 27.2,
+            "min_y": -944.0,
+            "max_y": 15.0
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_heat_eir_f_of_low_temp",
+            "coefficients": [
+              0.756830029796909,
+              0.0457499799042671,
+              -0.00136357240431388,
+              0.0554884599902023,
+              -0.00120700875497686,
+              -0.00303329271420931
+            ],
+            "min_x": 16.1,
+            "max_x": 23.9,
+            "min_y": -25.0,
+            "max_y": 13.3,
+            "min_out": 0.7,
+            "max_out": 1.184
+          },
+          "setHeatingEnergyInputRatioBoundaryCurve": {
+            "type": "Cubic",
+            "name": "vrf_heat_eir_boundary",
+            "coefficients": [
+              58.577,
+              -3.0255,
+              0.0193,
+              0.0
+            ],
+            "min_x": 15.0,
+            "max_x": 23.9
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofHighTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_heat_eir_f_of_high_temp",
+            "coefficients": [
+              1.3885703646,
+              -0.0229771462,
+              0.000537274,
+              -0.0273936962,
+              0.0004030426,
+              -0.000059786
+            ],
+            "min_x": 21.1,
+            "max_x": 27.2,
+            "min_y": 0.0,
+            "max_y": 1.0
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "vrf_heating_eir_low_plr",
+            "coefficients": [
+              0.0724906507105475,
+              0.658189977561701,
+              0.269259536275246,
+              0.0
+            ],
+            "min_x": 0.25,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "vrf_heating_eir_hi_plr",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.5
+          },
+          "setHeatingCombinationRatioCorrectionFactorCurve": {
+            "type": "Cubic",
+            "name": "vrf_heating_comb_ratio",
+            "coefficients": [
+              0.62115,
+              -1.55798,
+              3.36817,
+              -1.4224
+            ],
+            "min_x": 0.5,
+            "max_x": 2.0,
+            "min_out": 0.5,
+            "max_out": 1.155
+          },
+          "setHeatingPartLoadFractionCorrelationCurve": {
+            "type": "Cubic",
+            "name": "vrf_heating_cplffplr",
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.0
+          },
+          "setDefrostEnergyInputRatioModifierFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_defrost_eir_f_of_temp",
+            "coefficients": [
+              -1.61908214818635,
+              0.185964818731756,
+              -0.00389610393381592,
+              -0.00901995326324613,
+              0.00030340007815629,
+              0.000476048529099348
+            ],
+            "min_x": 13.9,
+            "max_x": 23.9,
+            "min_y": -5.0,
+            "max_y": 50.0,
+            "min_out": 0.27,
+            "max_out": 1.155
+          }
+        }
+      }
+    }
+  }
+}

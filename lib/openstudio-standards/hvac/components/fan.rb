@@ -554,25 +554,51 @@ module OpenstudioStandards
     # Creator factory builders for this component (see creator/component_factory.rb): each builds
     # the object from a component spec and returns it disconnected.
     module ComponentFactory
-      # Build a fan from a packaged typical-fan preset, reusing the shared typical-fan creator. The
-      # preset determines the fan class and its packaged efficiency, pressure rise, motor efficiency,
-      # and (for variable-volume fans) power curve.
-      #
-      # @param spec [Hash] a fan spec carrying +preset+
-      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [OpenStudio::Model::ModelObject] the fan
-      # @raise [ArgumentError] when the preset is not found in the packaged fan data
-      def self.build_fan_preset(spec, context)
-        fan = OpenstudioStandards::HVAC.create_typical_fan(context.model, spec[:preset],
-                                                          fan_name: spec[:name],
-                                                          fan_efficiency: spec[:fan_total_eff],
-                                                          pressure_rise: spec[:pressure_rise_inh2o],
-                                                          motor_efficiency: spec[:motor_eff],
-                                                          end_use_subcategory: spec[:enduse_subcat])
-        raise ArgumentError, "unknown fan preset '#{spec[:preset]}'" if fan.nil?
+      # The OpenStudio fan class for each packaged fan preset type.
+      FAN_PRESET_CLASSES = { 'OnOff' => 'FanOnOff', 'ConstantVolume' => 'FanConstantVolume', 'VariableVolume' => 'FanVariableVolume' }.freeze
 
-        # create_typical_fan ignores its pressure_rise argument for non-exhaust fans; an explicit
-        # override sets the pressure rise directly afterward, as the legacy DOAS exhaust fan does.
+      # The packaged fan presets in data/fans.json, by name, parsed once per process.
+      #
+      # @return [Hash{String=>Hash}] preset name => preset data
+      def self.fan_presets
+        @fan_presets ||= JSON.parse(File.read(File.join(__dir__, 'data', 'fans.json')))['fans'].to_h { |fan| [fan['name'], fan] }
+      end
+
+      # Build a fan from a packaged preset in data/fans.json. The preset selects the fan class (so it
+      # wins over the spec's obj_type) and supplies the efficiencies, pressure rise, motor heat fraction
+      # and, for a variable volume fan, the part-load curve control type. The spec's fan_total_eff,
+      # motor_eff, motor_airstream_frac and enduse_subcat apply on top.
+      #
+      # The preset's pressure rise is not overridden by pressure_rise_inh2o or pressure_rise_pa: the
+      # schema documents that a preset's pressure rise wins over them, and the composers rely on it.
+      # pressure_rise_override_inh2o and pressure_rise_override_pa replace it. The preset's minimum
+      # flow fields are not applied either; the curve control type sets the minimum flow fraction.
+      #
+      # @param spec [Hash] a fan spec with a preset
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::StraightComponent] the fan
+      # @raise [ArgumentError] for a preset not in data/fans.json
+      def self.build_fan_preset(spec, context)
+        data = fan_presets[spec[:preset].to_s]
+        raise ArgumentError, "unknown fan preset '#{spec[:preset]}'" if data.nil?
+
+        klass = FAN_PRESET_CLASSES[data['type']]
+        raise ArgumentError, "fan preset '#{spec[:preset]}' has type '#{data['type']}', which no fan class takes" if klass.nil?
+
+        fan = OpenStudio::Model.const_get(klass).new(context.model)
+        fan.setName(spec[:name]) if spec[:name]
+        efficiency = spec[:fan_total_eff] || data['fan_efficiency']
+        fan.setFanEfficiency(efficiency) unless efficiency.nil?
+        fan.setPressureRise(OpenStudio.convert(data['pressure_rise'], 'inH_{2}O', 'Pa').get) unless data['pressure_rise'].nil?
+        motor = spec[:motor_eff] || data['motor_efficiency']
+        fan.setMotorEfficiency(motor) unless motor.nil?
+        airstream = spec[:motor_airstream_frac] || data['motor_in_airstream_fraction']
+        fan.setMotorInAirstreamFraction(airstream) unless airstream.nil?
+        fan.setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
+        if klass == 'FanVariableVolume' && data['fan_curve']
+          OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: data['fan_curve'])
+        end
+
         fan.setPressureRise(OpenStudio.convert(spec[:pressure_rise_override_inh2o], 'inH_{2}O', 'Pa').get) if spec[:pressure_rise_override_inh2o]
         fan.setPressureRise(spec[:pressure_rise_override_pa]) if spec[:pressure_rise_override_pa]
         # The packaged preset carries no flow rate, so an explicit maximum is applied here the same
@@ -621,6 +647,8 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::FanZoneExhaust] the fan
       def self.build_fan_zone_exhaust(spec, context)
         fan = OpenStudio::Model::FanZoneExhaust.new(context.model)
+        fan.setFanEfficiency(spec[:fan_total_eff]) if spec[:fan_total_eff]
+        fan.setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
         pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
         fan.setPressureRise(pressure) unless pressure.nil?
         max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)

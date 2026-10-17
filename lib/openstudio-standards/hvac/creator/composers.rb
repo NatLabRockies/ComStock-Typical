@@ -1475,6 +1475,79 @@ module OpenstudioStandards
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
+      # Compose per-zone residential air-source heat pumps, equivalent to
+      # +model_add_central_air_source_heat_pump+ (adapted from the OpenStudio-BEopt single-speed
+      # air-source heat pump measure).
+      #
+      # One air loop per zone with a unitary system holding a DX heating coil with an electric
+      # supplemental coil (when heating), a DX cooling coil (when cooling), the residential fan, an
+      # uncontrolled diffuser, and an optional outdoor air intake. The zone sizes its air flow with a
+      # floor, as the furnace does.
+      #
+      # @param model [OpenStudio::Model::Model] the model
+      # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] the zones to serve
+      # @param heating [Boolean] include the heat pump heating and supplemental coils
+      # @param cooling [Boolean] include the DX cooling coil
+      # @param ventilation [Boolean] include an outdoor air intake
+      # @return [Array<OpenStudio::Model::AirLoopHVAC>] the created air loops
+      def self.central_air_source_heat_pump(model, thermal_zones, heating: true, cooling: true, ventilation: false)
+        fan_power_w_per_m3s = 0.365 / OpenStudio.convert(1.0, 'cfm', 'm^3/s').get
+
+        air_specs = []
+        zone_specs = []
+        thermal_zones.each do |zone|
+          loop_name = "#{zone.name} Central Air Source HP"
+          air_specs << {
+            name: loop_name,
+            design_info: { use_standard_sizing: true, des_heat_sat_f: 122.0, sizing_option: 'NonCoincident',
+                           all_oa_in_cooling: true, all_oa_in_heating: true },
+            supply_components: [ashp_unitary_spec(loop_name, zone.name.to_s, heating, cooling, ventilation, fan_power_w_per_m3s)],
+            oa_control: ventilation ? { controller_name: "#{loop_name} OA Controller", economizer: { reset_min_db: true } } : nil
+          }.compact
+          zone_specs << {
+            zone_name: zone.name.to_s, air_loop_name: loop_name,
+            # the leading space is the legacy method's, kept so the model is unchanged
+            air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat', name: " #{zone.name} Direct Air" },
+            zone_sizing: { clg_dsgn_airflow_method: 'DesignDayWithLimit' }
+          }
+        end
+
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        air_specs.map { |spec| context.air_loop(spec[:name]) }
+      end
+
+      # The unitary system spec for a residential air-source heat pump air loop.
+      #
+      # @return [Hash] the AirLoopHVACUnitarySystem component spec
+      def self.ashp_unitary_spec(loop_name, zone_name, heating, cooling, ventilation, fan_power_w_per_m3s)
+        components = [{ obj_type: 'FanOnOff', name: "#{loop_name} Supply Fan", preset: 'Residential_HVAC_Fan',
+                        enduse_subcat: 'Residential HVAC Fans', schedule_name: 'AlwaysOn' }]
+        if heating
+          components << { obj_type: 'CoilHeatingDXSingleSpeed', name: "#{loop_name} heating coil", preset: 'Residential Central Air Source HP',
+                          rated_cop: OpenstudioStandards::HVAC.hspf_to_cop_no_fan(7.7), supply_fan_power_w_per_m3s: fan_power_w_per_m3s,
+                          min_oadb_compressor_f: 0.0, max_oadb_defrost_f: 40.0, crankcase_heater_capacity_w: 0.0,
+                          crankcase_max_oat_f: 55.0, reset_defrost_time: true }
+          components << { obj_type: 'CoilHeatingElectric', name: "#{loop_name} Supplemental Htg Coil", role: 'supplemental' }
+        end
+        if cooling
+          components << { obj_type: 'CoilCoolingDXSingleSpeed', name: "#{loop_name} Cooling Coil", preset: 'Residential Central ASHP',
+                          rated_cop: 3.05, sens_heat_ratio: 0.73, condenser_type: 'AirCooled',
+                          evap_fan_power_w_per_m3s: fan_power_w_per_m3s, condensate_removal_time_s: 1000.0, moisture_evap_ratio: 1.5,
+                          max_cycling_rate: 3.0, latent_capacity_time_constant_s: 45.0,
+                          crankcase_heater_capacity_w: 0.0, crankcase_max_oat_f: 55.0 }
+        end
+
+        spec = {
+          obj_type: 'AirLoopHVACUnitarySystem', name: "#{loop_name} Unitary System",
+          # a high supply limit so the supplemental heat is not curtailed into unmet hours
+          schedule_name: 'AlwaysOn', max_supply_air_temp_f: 170.0, supplemental_max_oat_f: 40.0, control_zone_name: zone_name,
+          fan_operation: { placement: 'BlowThrough', op_mode_sch_name: 'AlwaysOff' },
+          components: components
+        }
+        spec[:operating_airflows] = { no_load_m3s: 0.0 } unless ventilation
+        spec
+      end
+
       # The unitary system spec for a furnace / central-AC air loop.
       #
       # @return [Hash] the AirLoopHVACUnitarySystem component spec
@@ -2886,11 +2959,12 @@ module OpenstudioStandards
 
         OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
 
-        # The legacy method creates a disconnected zone exhaust fan per zone; reproduce it directly.
+        # The legacy method creates a zone exhaust fan per zone and leaves it disconnected: it is in
+        # the model but in no zone's equipment, so it does not run. Kept that way so the model is
+        # unchanged; build_component builds a component without placing it.
         thermal_zones.each do |zone|
-          exhaust = OpenstudioStandards::HVAC.create_fan_zone_exhaust(model, fan_name: "#{zone.name} Exhaust Fan",
-                                                                      fan_efficiency: 0.303158, pressure_rise: 233.6875)
-          exhaust.setMaximumFlowRate(flow_m3s)
+          OpenstudioStandards::HVAC.build_component(model, obj_type: 'FanZoneExhaust', name: "#{zone.name} Exhaust Fan",
+                                                           fan_total_eff: 0.303158, pressure_rise_pa: 233.6875, max_airflow_m3s: flow_m3s)
         end
 
         uv_names.map { |name| model.getZoneHVACUnitVentilatorByName(name).get }

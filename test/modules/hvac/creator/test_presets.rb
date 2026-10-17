@@ -92,6 +92,26 @@ class TestHVACCreatorPresets < Minitest::Test
     end
   end
 
+  # The VRF condensing unit is built from vrf_info, not the component registry; its curve_type names the set.
+  def test_every_vrf_set_matches_its_creator
+    preset_data.fetch('AirConditionerVariableRefrigerantFlow').fetch('sets').each_key do |set_name|
+      legacy = OpenStudio::Model::Model.new
+      legacy_hvac.create_air_conditioner_variable_refrigerant_flow(legacy, name: 'Test VRF', type: legacy_type(set_name))
+      composed = OpenStudio::Model::Model.new
+      context = OpenstudioStandards::HVAC::BuildContext.new(composed)
+      OpenstudioStandards::HVAC::ComponentFactory.build_air_conditioner_vrf({ name: 'Test VRF', curve_type: set_name }, context)
+      assert_model_parity(legacy, composed)
+      assert_empty(context.messages, "VRF set #{set_name} should resolve without a warning")
+    end
+  end
+
+  def test_a_water_cooled_vrf_unit_is_refused
+    context = OpenstudioStandards::HVAC::BuildContext.new(OpenStudio::Model::Model.new)
+    assert_raises(ArgumentError) do
+      OpenstudioStandards::HVAC::ComponentFactory.build_air_conditioner_vrf({ name: 'WC', condenser_type: 'WaterCooled' }, context)
+    end
+  end
+
   # An alias names a type string the creator sent to the same branch as its set, so it builds the same coil.
   def test_every_alias_matches_its_creator
     LEGACY_BUILDERS.each_key do |obj_type|

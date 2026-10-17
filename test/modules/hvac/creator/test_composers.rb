@@ -985,6 +985,57 @@ class TestHVACCreatorComposers < Minitest::Test
     assert_equal(0, ft.errors.size, ft.errors.map(&:logMessage).join("\n"))
   end
 
+  # ---- residential central air-source heat pump (per zone) ----
+
+  def build_ashp_pair(**kwargs)
+    legacy, legacy_zones = model_with_zones(2)
+    composed, composed_zones = model_with_zones(2)
+    legacy_hvac.model_add_central_air_source_heat_pump(legacy, legacy_zones, **kwargs)
+    @composers.central_air_source_heat_pump(composed, composed_zones, **kwargs)
+    [legacy, composed]
+  end
+
+  def test_central_ashp_heating_and_cooling_parity
+    legacy, composed = build_ashp_pair
+    assert_model_parity(legacy, composed)
+    assert_equal(2, composed.getAirLoopHVACs.size)
+    assert_equal(2, composed.getCoilHeatingDXSingleSpeeds.size)
+    assert_equal(2, composed.getCoilHeatingElectrics.size)
+    assert_equal(2, composed.getCoilCoolingDXSingleSpeeds.size)
+  end
+
+  def test_central_ashp_heating_only_parity
+    legacy, composed = build_ashp_pair(cooling: false)
+    assert_model_parity(legacy, composed)
+    assert_equal(0, composed.getCoilCoolingDXSingleSpeeds.size)
+  end
+
+  def test_central_ashp_with_ventilation_parity
+    legacy, composed = build_ashp_pair(ventilation: true)
+    assert_model_parity(legacy, composed)
+    assert_equal(2, composed.getAirLoopHVACOutdoorAirSystems.size)
+  end
+
+  def test_central_ashp_heating_coil_checklist
+    _legacy, composed = build_ashp_pair
+    coil = composed.getCoilHeatingDXSingleSpeeds.min_by { |c| c.name.get }
+    assert_in_delta(OpenstudioStandards::HVAC.hspf_to_cop_no_fan(7.7), coil.ratedCOP, 1e-9)
+    assert_in_delta(OpenStudio.convert(40.0, "F", "C").get, coil.maximumOutdoorDryBulbTemperatureforDefrostOperation, 1e-6)
+    assert_in_delta(OpenStudio.convert(55.0, "F", "C").get, coil.maximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation, 1e-6)
+    assert_equal("ReverseCycle", coil.defrostStrategy)
+    unitary = composed.getAirLoopHVACUnitarySystems.first
+    assert(unitary.supplementalHeatingCoil.is_initialized, "the electric coil is the supplemental heater")
+  end
+
+  def test_central_ashp_forward_translates
+    model, zones = model_with_zones(2)
+    @composers.central_air_source_heat_pump(model, zones, ventilation: true)
+    ft = OpenStudio::EnergyPlus::ForwardTranslator.new
+    ft.translateModel(model)
+    assert_equal(0, ft.errors.size, ft.errors.map(&:logMessage).join("
+"))
+  end
+
   # ---- DOAS (dedicated outdoor air system) ----
 
   # Build a model with n thermal zones each carrying a nonzero design outdoor air requirement, so the

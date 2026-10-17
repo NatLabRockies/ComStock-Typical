@@ -1729,7 +1729,7 @@ module OpenstudioStandards
     #
     # @param model [OpenStudio::Model::Model] OpenStudio model object
     # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] array of zones to add fan coil units to.
-    # @param heating [Boolean] if true, the unit will include a NaturalGas heating coil
+    # @param heating [Boolean] if true, the unit will include a DX heating coil and an electric supplemental coil
     # @param cooling [Boolean] if true, the unit will include a DX cooling coil
     # @param ventilation [Boolean] if true, the unit will include an OA intake
     # @return [Array<OpenStudio::Model::AirLoopHVAC>] and array of air loops representing the heat pumps
@@ -1738,134 +1738,7 @@ module OpenstudioStandards
                                                     heating: true,
                                                     cooling: true,
                                                     ventilation: false)
-      # defaults
-      hspf = 7.7
-      # seer = 13.0
-      # eer = 11.4
-      cop = 3.05
-      shr = 0.73
-      ac_w_per_cfm = 0.365
-      min_hp_oat_f = 0.0
-      crank_case_heat_w = 0.0
-      crank_case_max_temp_f = 55
-
-      # default design temperatures across all air loops
-      dsgn_temps = OpenstudioStandards::HVAC.standard_air_loop_design_sizing_temperatures
-
-      # adjusted temperatures for furnace_central_ac
-      dsgn_temps['zn_htg_dsgn_sup_air_temp_f'] = 122.0
-      dsgn_temps['zn_htg_dsgn_sup_air_temp_c'] = OpenStudio.convert(dsgn_temps['zn_htg_dsgn_sup_air_temp_f'], 'F', 'C').get
-      dsgn_temps['htg_dsgn_sup_air_temp_f'] = dsgn_temps['zn_htg_dsgn_sup_air_temp_f']
-      dsgn_temps['htg_dsgn_sup_air_temp_c'] = dsgn_temps['zn_htg_dsgn_sup_air_temp_c']
-
-      hps = []
-      thermal_zones.each do |zone|
-        OpenStudio.logFree(OpenStudio::Info, 'openstudio.Model.Model', "Adding Central Air Source HP for #{zone.name}.")
-
-        air_loop = OpenStudio::Model::AirLoopHVAC.new(model)
-        air_loop.setName("#{zone.name} Central Air Source HP")
-
-        # default design settings used across all air loops
-        sizing_system = OpenstudioStandards::HVAC.set_air_loop_system_sizing(air_loop, dsgn_temps, sizing_option: 'NonCoincident')
-        sizing_system.setAllOutdoorAirinCooling(true)
-        sizing_system.setAllOutdoorAirinHeating(true)
-
-        # a zone with no design load still needs air flow for its own unit, see model_add_furnace_central_ac
-        OpenstudioStandards::HVAC.thermal_zone_apply_residential_air_flow_floor(zone)
-
-        # create heating coil
-        htg_coil = nil
-        supplemental_htg_coil = nil
-        if heating
-          htg_coil = OpenstudioStandards::HVAC.create_coil_heating_dx_single_speed(model,
-                                                                                   name: "#{air_loop.name} heating coil",
-                                                                                   type: 'Residential Central Air Source HP',
-                                                                                   cop: OpenstudioStandards::HVAC.hspf_to_cop_no_fan(hspf))
-          if model.version < OpenStudio::VersionString.new('3.5.0')
-            htg_coil.setRatedSupplyFanPowerPerVolumeFlowRate(ac_w_per_cfm / OpenStudio.convert(1.0, 'cfm', 'm^3/s').get)
-          else
-            htg_coil.setRatedSupplyFanPowerPerVolumeFlowRate2017(ac_w_per_cfm / OpenStudio.convert(1.0, 'cfm', 'm^3/s').get)
-          end
-          htg_coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(OpenStudio.convert(min_hp_oat_f, 'F', 'C').get)
-          htg_coil.setMaximumOutdoorDryBulbTemperatureforDefrostOperation(OpenStudio.convert(40.0, 'F', 'C').get)
-          htg_coil.setCrankcaseHeaterCapacity(crank_case_heat_w)
-          htg_coil.setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation(OpenStudio.convert(crank_case_max_temp_f, 'F', 'C').get)
-          htg_coil.setDefrostStrategy('ReverseCycle')
-          htg_coil.setDefrostControl('OnDemand')
-          htg_coil.resetDefrostTimePeriodFraction
-
-          # Supplemental Heating Coil
-
-          # create supplemental heating coil
-          supplemental_htg_coil = OpenstudioStandards::HVAC.create_coil_heating_electric(model,
-                                                                                         name: "#{air_loop.name} Supplemental Htg Coil")
-        end
-
-        # create cooling coil
-        clg_coil = nil
-        if cooling
-          clg_coil = OpenstudioStandards::HVAC.create_coil_cooling_dx_single_speed(model,
-                                                                                   name: "#{air_loop.name} Cooling Coil",
-                                                                                   type: 'Residential Central ASHP',
-                                                                                   cop: cop)
-          clg_coil.setRatedSensibleHeatRatio(shr)
-          clg_coil.setRatedEvaporatorFanPowerPerVolumeFlowRate(OpenStudio::OptionalDouble.new(ac_w_per_cfm / OpenStudio.convert(1.0, 'cfm', 'm^3/s').get))
-          clg_coil.setNominalTimeForCondensateRemovalToBegin(OpenStudio::OptionalDouble.new(1000.0))
-          clg_coil.setRatioOfInitialMoistureEvaporationRateAndSteadyStateLatentCapacity(OpenStudio::OptionalDouble.new(1.5))
-          clg_coil.setMaximumCyclingRate(OpenStudio::OptionalDouble.new(3.0))
-          clg_coil.setLatentCapacityTimeConstant(OpenStudio::OptionalDouble.new(45.0))
-          clg_coil.setCondenserType('AirCooled')
-          clg_coil.setCrankcaseHeaterCapacity(OpenStudio::OptionalDouble.new(crank_case_heat_w))
-          clg_coil.setMaximumOutdoorDryBulbTemperatureForCrankcaseHeaterOperation(OpenStudio::OptionalDouble.new(OpenStudio.convert(crank_case_max_temp_f, 'F', 'C').get))
-        end
-
-        # create fan
-        fan = OpenstudioStandards::HVAC.create_typical_fan(model,
-                                                           'Residential_HVAC_Fan',
-                                                           fan_name: "#{air_loop.name} Supply Fan",
-                                                           end_use_subcategory: 'Residential HVAC Fans')
-        fan.setAvailabilitySchedule(model.alwaysOnDiscreteSchedule)
-
-        # create outdoor air intake
-        if ventilation
-          oa_intake_controller = OpenStudio::Model::ControllerOutdoorAir.new(model)
-          oa_intake_controller.setName("#{air_loop.name} OA Controller")
-          oa_intake_controller.autosizeMinimumOutdoorAirFlowRate
-          oa_intake_controller.resetEconomizerMinimumLimitDryBulbTemperature
-          oa_intake = OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(model, oa_intake_controller)
-          oa_intake.setName("#{air_loop.name} OA System")
-          oa_intake.addToNode(air_loop.supplyInletNode)
-        end
-
-        # create unitary system (holds the coils and fan)
-        unitary = OpenStudio::Model::AirLoopHVACUnitarySystem.new(model)
-        unitary.setName("#{air_loop.name} Unitary System")
-        unitary.setAvailabilitySchedule(model.alwaysOnDiscreteSchedule)
-        unitary.setMaximumSupplyAirTemperature(OpenStudio.convert(170.0, 'F', 'C').get) # higher temp for supplemental heat as to not severely limit its use, resulting in unmet hours.
-        unitary.setMaximumOutdoorDryBulbTemperatureforSupplementalHeaterOperation(OpenStudio.convert(40.0, 'F', 'C').get)
-        unitary.setControllingZoneorThermostatLocation(zone)
-        unitary.addToNode(air_loop.supplyInletNode)
-
-        # set flow rates during different conditions
-        unitary.setSupplyAirFlowRateWhenNoCoolingorHeatingisRequired(0.0) unless ventilation
-
-        # attach the coils and fan
-        unitary.setHeatingCoil(htg_coil) if htg_coil
-        unitary.setCoolingCoil(clg_coil) if clg_coil
-        unitary.setSupplementalHeatingCoil(supplemental_htg_coil) if supplemental_htg_coil
-        unitary.setSupplyFan(fan)
-        unitary.setFanPlacement('BlowThrough')
-        unitary.setSupplyAirFanOperatingModeSchedule(model.alwaysOffDiscreteSchedule)
-
-        # create a diffuser
-        diffuser = OpenStudio::Model::AirTerminalSingleDuctUncontrolled.new(model, model.alwaysOnDiscreteSchedule)
-        diffuser.setName(" #{zone.name} Direct Air")
-        air_loop.multiAddBranchForZone(zone, diffuser.to_HVACComponent.get)
-
-        hps << air_loop
-      end
-
-      return hps
+      Composers.central_air_source_heat_pump(model, thermal_zones, heating: heating, cooling: cooling, ventilation: ventilation)
     end
 
     # Adds zone level water-to-air heat pumps for each zone.

@@ -1229,6 +1229,9 @@
         "max_oadb_defrost_f": { "type": "number", "description": "Maximum outdoor dry-bulb for defrost operation (F)" },
         "max_oadb_defrost_c": { "type": "number" },
         "crankcase_heater_capacity_w": { "type": "number", "description": "Crankcase heater capacity (W)" },
+        "crankcase_max_oat_f": { "type": "number", "description": "Maximum outdoor dry-bulb for crankcase heater operation (F)" },
+        "crankcase_max_oat_c": { "type": "number" },
+        "supply_fan_power_w_per_m3s": { "type": "number", "description": "Rated supply fan power per volume flow rate, 2017 rating (W/(m3/s))" },
         "reset_defrost_time": { "type": "boolean", "description": "Reset the defrost time period fraction to its default" }
       }
     },

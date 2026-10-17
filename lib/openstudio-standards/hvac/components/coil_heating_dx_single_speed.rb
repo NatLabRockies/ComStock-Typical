@@ -247,6 +247,9 @@ module OpenstudioStandards
         max_defrost = Quantities.resolve(spec, 'max_oadb_defrost', :temperature)
         coil.setMaximumOutdoorDryBulbTemperatureforDefrostOperation(max_defrost) unless max_defrost.nil?
         coil.setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) unless spec[:crankcase_heater_capacity_w].nil?
+        crankcase_max = Quantities.resolve(spec, 'crankcase_max_oat', :temperature)
+        coil.setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation(crankcase_max) unless crankcase_max.nil?
+        coil.setRatedSupplyFanPowerPerVolumeFlowRate2017(spec[:supply_fan_power_w_per_m3s]) unless spec[:supply_fan_power_w_per_m3s].nil?
         coil.resetDefrostTimePeriodFraction if spec[:reset_defrost_time]
         nil
       end

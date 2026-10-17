@@ -478,5 +478,74 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # Build a variable refrigerant flow condensing unit from a vrf_info (vrfSystem) spec. Not in the
+      # component registry: vrf_info is its own section of the spec, and VrfBuilder registers the unit
+      # by name so the terminals can find it.
+      #
+      # The packaged preset named by curve_type (default 'default') supplies the performance curves,
+      # rated COPs, operating temperature limits and piping correction lengths; explicit keys apply on
+      # top.
+      #
+      # @param spec [Hash] a vrfSystem spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
+      # @raise [ArgumentError] for a water-cooled unit, whose condenser loop vrf_info cannot name
+      def self.build_air_conditioner_vrf(spec, context)
+        obj_type = 'AirConditionerVariableRefrigerantFlow'
+        unit = OpenStudio::Model::AirConditionerVariableRefrigerantFlow.new(context.model)
+        unit.setName(spec[:name] || Coefficients.preset_default_name(obj_type))
+        Coefficients.apply_preset(context, unit, obj_type, spec[:curve_type] || 'default')
+
+        unit.setAvailabilitySchedule(context.schedule(spec[:schedule_name])) if spec[:schedule_name]
+        unit.setGrossRatedCoolingCOP(spec[:cooling_cop]) if spec[:cooling_cop]
+        unit.setRatedHeatingCOP(spec[:heating_cop]) if spec[:heating_cop]
+        unit.setHeatPumpWasteHeatRecovery(spec[:heat_recovery]) unless spec[:heat_recovery].nil?
+        condenser_type = spec[:condenser_type] || 'AirCooled'
+        if condenser_type == 'WaterCooled'
+          raise ArgumentError, "VRF condensing unit '#{unit.name}' is WaterCooled, but vrf_info has no key for its condenser loop"
+        end
+
+        unit.setCondenserType(condenser_type) unless condenser_type == 'AirCooled'
+        if spec[:master_zone_name]
+          unit.setZoneforMasterThermostatLocation(context.zone(spec[:master_zone_name]))
+          unit.setMasterThermostatPriorityControlType(spec[:priority_control_type] || 'LoadPriority')
+        end
+        apply_vrf_capacities(unit, spec)
+        apply_vrf_temperatures(unit, spec)
+        unit
+      end
+
+      # Apply rated cooling and heating capacities.
+      #
+      # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
+      # @param spec [Hash] the vrfSystem spec
+      # @return [void]
+      def self.apply_vrf_capacities(unit, spec)
+        cooling = Quantities.resolve(spec, 'cooling_rated_total_capacity', :capacity)
+        unit.setGrossRatedTotalCoolingCapacity(cooling) unless cooling.nil?
+        heating = Quantities.resolve(spec, 'heating_rated_total_capacity', :capacity)
+        unit.setGrossRatedHeatingCapacity(heating) unless heating.nil?
+        nil
+      end
+
+      # Apply minimum outdoor operating temperatures.
+      #
+      # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
+      # @param spec [Hash] the vrfSystem spec
+      # @return [void]
+      def self.apply_vrf_temperatures(unit, spec)
+        cooling = Quantities.resolve(spec, 'min_oa_temp_cooling', :temperature)
+        unit.setMinimumOutdoorTemperatureinCoolingMode(cooling) unless cooling.nil?
+        heating = Quantities.resolve(spec, 'min_oa_temp_heating', :temperature)
+        unit.setMinimumOutdoorTemperatureinHeatingMode(heating) unless heating.nil?
+        recovery = Quantities.resolve(spec, 'min_oa_temp_hr', :temperature)
+        unit.setMinimumOutdoorTemperatureinHeatRecoveryMode(recovery) unless recovery.nil?
+        nil
+      end
+    end
   end
 end
