@@ -17,15 +17,24 @@ class TestHVACCreatorComponentFactory < Minitest::Test
     assert_in_delta(0.47195, fan.maximumFlowRate.get, 0.0001)
   end
 
-  def test_fan_preset_resolves_via_typical_fan
+  def test_fan_preset_resolves_from_the_packaged_data
     fan = @factory.build({ obj_type: 'FanOnOff', name: 'AHU Fan', preset: 'Packaged_RTU_SZ_AC_CAV_OnOff_Fan' }, @ctx)
     assert(fan.to_FanOnOff.is_initialized, 'the preset selects the packaged fan class')
     fan = fan.to_FanOnOff.get
     assert_equal('AHU Fan', fan.name.get)
-    reference = OpenstudioStandards::HVAC.create_typical_fan(@model, 'Packaged_RTU_SZ_AC_CAV_OnOff_Fan', fan_name: 'Ref').to_FanOnOff.get
-    assert_in_delta(reference.fanEfficiency, fan.fanEfficiency, 1e-6)
-    assert_in_delta(reference.pressureRise, fan.pressureRise, 1e-3)
-    assert_in_delta(reference.motorEfficiency, fan.motorEfficiency, 1e-6)
+    preset = OpenstudioStandards::HVAC::ComponentFactory.fan_presets.fetch('Packaged_RTU_SZ_AC_CAV_OnOff_Fan')
+    assert_in_delta(preset['fan_efficiency'], fan.fanEfficiency, 1e-6)
+    assert_in_delta(OpenStudio.convert(preset['pressure_rise'], 'inH_{2}O', 'Pa').get, fan.pressureRise, 1e-3)
+    assert_in_delta(preset['motor_efficiency'], fan.motorEfficiency, 1e-6)
+  end
+
+  # A preset's pressure rise wins over pressure_rise_*; only pressure_rise_override_* replaces it.
+  def test_fan_preset_pressure_rise_follows_the_documented_rule
+    preset_pa = OpenStudio.convert(OpenstudioStandards::HVAC::ComponentFactory.fan_presets.fetch('VAV_System_Fan')['pressure_rise'], 'inH_{2}O', 'Pa').get
+    fan = @factory.build({ obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan', pressure_rise_inh2o: 4.0 }, @ctx).to_FanVariableVolume.get
+    assert_in_delta(preset_pa, fan.pressureRise, 1e-3)
+    fan = @factory.build({ obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan', pressure_rise_override_inh2o: 4.0 }, @ctx).to_FanVariableVolume.get
+    assert_in_delta(OpenStudio.convert(4.0, 'inH_{2}O', 'Pa').get, fan.pressureRise, 1e-3)
   end
 
   def test_unknown_fan_preset_raises

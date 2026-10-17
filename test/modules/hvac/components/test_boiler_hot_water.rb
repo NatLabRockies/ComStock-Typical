@@ -5,10 +5,10 @@ class TestHVACBoilerHotWater < Minitest::Test
     @hvac = OpenstudioStandards::HVAC
   end
 
-  def test_create_boiler_hot_water
+  def test_build_boiler_hot_water
     model = OpenStudio::Model::Model.new
 
-    boiler = @hvac.create_boiler_hot_water(model)
+    boiler = @hvac.build_component(model, obj_type: 'BoilerHotWater').to_BoilerHotWater.get
     assert(boiler.is_a?(OpenStudio::Model::BoilerHotWater), 'Expected boiler to be a BoilerHotWater object')
     assert_equal('Boiler', boiler.name.to_s, 'Expected boiler name to be Boiler')
     assert_equal('NaturalGas', boiler.fuelType.to_s, 'Expected boiler fuel type to be NaturalGas')
@@ -24,7 +24,7 @@ class TestHVACBoilerHotWater < Minitest::Test
 
   def test_boiler_hot_water_get_capacity
     model = OpenStudio::Model::Model.new
-    boiler = @hvac.create_boiler_hot_water(model)
+    boiler = @hvac.build_component(model, obj_type: 'BoilerHotWater').to_BoilerHotWater.get
 
     # Set a nominal capacity for the boiler
     boiler.setNominalCapacity(10000.0)
@@ -37,7 +37,7 @@ class TestHVACBoilerHotWater < Minitest::Test
 
   def test_boiler_hot_water_get_water_flow_rate
     model = OpenStudio::Model::Model.new
-    boiler = @hvac.create_boiler_hot_water(model)
+    boiler = @hvac.build_component(model, obj_type: 'BoilerHotWater').to_BoilerHotWater.get
 
     # Set a design water flow rate
     boiler.setDesignWaterFlowRate(0.1) # m^3/s

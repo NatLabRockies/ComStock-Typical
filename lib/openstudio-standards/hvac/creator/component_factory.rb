@@ -103,12 +103,11 @@ module OpenstudioStandards
         # enclosing air/zone connection remains the system builders' responsibility. plant_loop_name
         # connects a water coil's water side; condenser_loop_name connects a water-cooled chiller's
         # condenser side. OpenStudio wires the correct side based on the component type.
-        # Skip when the builder already connected the component (a preset water-to-air heat-pump coil
-        # delegates to a shared creator that connects it), so it is not double-branched.
+        # Skip when the builder already connected the component, so it is not double-branched.
         if spec[:plant_loop_name] && !plant_connected?(object)
           context.plant_loop(spec[:plant_loop_name]).addDemandBranchForComponent(object)
           # A water coil's controller exists only once the coil is on a plant loop; configure it here
-          # (it persists through the later air-side connection) to match the shared coil creators.
+          # (it persists through the later air-side connection).
           setup_water_coil_controller(object, spec)
         end
         if spec[:condenser_loop_name]
@@ -130,8 +129,8 @@ module OpenstudioStandards
         object.respond_to?(:plantLoop) && object.plantLoop.is_initialized
       end
 
-      # Configure a water coil's controller after it has been connected to a plant loop, matching the
-      # shared coil creators: a name derived from the coil, zero minimum actuated flow, reverse action
+      # Configure a water coil's controller after it has been connected to a plant loop: a name
+      # derived from the coil, zero minimum actuated flow, reverse action
       # for a cooling coil, and a 0.1 convergence tolerance for a heating coil. A no-op for anything
       # that is not a water coil.
       #

@@ -5,16 +5,16 @@ class TestHVACCoilHeatingGas < Minitest::Test
     @hvac = OpenstudioStandards::HVAC
   end
 
-  def test_create_coil_heating_gas
+  def test_build_coil_heating_gas
     model = OpenStudio::Model::Model.new
 
-    coil = @hvac.create_coil_heating_gas(model)
+    coil = @hvac.build_component(model, obj_type: 'CoilHeatingGas').to_CoilHeatingGas.get
     assert(coil.is_a?(OpenStudio::Model::CoilHeatingGas), 'Expected coil to be a CoilHeatingGas object')
   end
 
   def test_coil_heating_gas_get_capacity
     model = OpenStudio::Model::Model.new
-    coil = @hvac.create_coil_heating_gas(model)
+    coil = @hvac.build_component(model, obj_type: 'CoilHeatingGas').to_CoilHeatingGas.get
 
     # Set a nominal capacity for the coil
     coil.setNominalCapacity(10000.0) # W

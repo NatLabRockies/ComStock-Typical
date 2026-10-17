@@ -114,7 +114,7 @@ module OpenstudioStandards
             name: "#{loop_name} Water to Water Heat Pump",
             condenser_loop_name: ambient.name.get }
         when 'AirSourceHeatPump', 'ASHP'
-          # No name key: the shared creator applies an EMS-friendly name derived from the loop, which
+          # No name key: the builder applies an EMS-friendly name derived from the loop, which
           # the EMS program references. plant_loop_name lets the self-placing component find its loop.
           { obj_type: 'AirSourceHeatPump', plant_loop_name: loop_name }
         else
@@ -627,7 +627,7 @@ module OpenstudioStandards
         when 'AirSourceHeatPump', 'ASHP'
           # The heat pump is an EMS PlantComponentUserDefined proxy that places itself on the loop and
           # takes an EMS-friendly name derived from it; that name is what the spm_node override
-          # resolves against. No name key: the shared creator applies the name the EMS program uses.
+          # resolves against. No name key: the builder applies the name the EMS program uses.
           equipment_name = OpenstudioStandards::HVAC.ems_friendly_name("#{loop_name} Central Air Source Heat Pump")
           [{ obj_type: 'AirSourceHeatPump', plant_loop_name: loop_name },
            "#{loop_name} ASHP Scheduled Dual Setpoint", equipment_name]

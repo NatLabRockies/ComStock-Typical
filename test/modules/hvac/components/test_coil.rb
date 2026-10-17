@@ -8,7 +8,7 @@ class TestHVACCoil < Minitest::Test
 
   def test_coil_dx_subcategory
     model = OpenStudio::Model::Model.new
-    coil = @hvac.create_coil_cooling_dx_two_speed(model)
+    coil = @hvac.build_component(model, obj_type: 'CoilCoolingDXTwoSpeed', preset: 'default').to_CoilCoolingDXTwoSpeed.get
     coil.setName('Single Package')
     assert('Single Package', @hvac.coil_dx_subcategory(coil))
 

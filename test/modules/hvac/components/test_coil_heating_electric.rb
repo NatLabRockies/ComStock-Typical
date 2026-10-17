@@ -5,10 +5,10 @@ class TestHVACCoilHeatingElectric < Minitest::Test
     @hvac = OpenstudioStandards::HVAC
   end
 
-  def test_create_coil_heating_electric
+  def test_build_coil_heating_electric
     model = OpenStudio::Model::Model.new
 
-    coil = @hvac.create_coil_heating_electric(model)
+    coil = @hvac.build_component(model, obj_type: 'CoilHeatingElectric').to_CoilHeatingElectric.get
     assert(coil.is_a?(OpenStudio::Model::CoilHeatingElectric), 'Expected coil to be a CoilHeatingElectric object')
   end
 end

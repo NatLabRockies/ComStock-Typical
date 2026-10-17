@@ -1861,7 +1861,7 @@ module OpenstudioStandards
     # @param flow_fraction_schedule [OpenStudio::Model::Schedule] OpenStudio Schedule object for the flow fraction schedule
     # @param balanced_exhaust_fraction_schedule [OpenStudio::Model::Schedule] OpenStudio Schedule object for the the balanced exhaust fraction schedule
     # @return [Array<OpenStudio::Model::FanZoneExhaust>] an array of exhaust fans created
-    # @todo use the create_fan_zone_exhaust method, default to 1.25 inH2O pressure rise and fan efficiency of 0.6
+    # @todo build the fan from a FanZoneExhaust component spec, default to 1.25 inH2O pressure rise and fan efficiency of 0.6
     def self.model_add_exhaust_fan(model,
                                    thermal_zones,
                                    flow_rate: nil,

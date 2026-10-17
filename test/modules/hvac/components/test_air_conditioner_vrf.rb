@@ -5,17 +5,22 @@ class TestHVACAirConditionerVRF < Minitest::Test
     @hvac = OpenstudioStandards::HVAC
   end
 
-  def test_create_air_conditioner_variable_refrigerant_flow
+  # The condensing unit is built from a vrf_info spec rather than through the component registry.
+  def build_vrf(model, spec = {})
+    @hvac::ComponentFactory.build_air_conditioner_vrf(spec, @hvac::BuildContext.new(model))
+  end
+
+  def test_build_air_conditioner_variable_refrigerant_flow
     model = OpenStudio::Model::Model.new
     thermal_zone = OpenStudio::Model::ThermalZone.new(model)
     thermal_zone.setName('VRF Master Thermal Zone')
 
-    vrf = @hvac.create_air_conditioner_variable_refrigerant_flow(model)
+    vrf = build_vrf(model)
     assert(vrf.is_a?(OpenStudio::Model::AirConditionerVariableRefrigerantFlow), 'Expected vrf to be an AirConditionerVariableRefrigerantFlow object')
     assert_equal('VRF System', vrf.name.to_s, "Expected AirConditionerVariableRefrigerantFlow name to be 'VRF System'")
     assert_equal('ReverseCycle', vrf.defrostStrategy, "Expected defrost strategy should be 'Resistive'")
 
-    vrf = @hvac.create_air_conditioner_variable_refrigerant_flow(model, master_zone: thermal_zone)
+    vrf = build_vrf(model, master_zone_name: 'VRF Master Thermal Zone')
     assert(vrf.is_a?(OpenStudio::Model::AirConditionerVariableRefrigerantFlow), 'Expected vrf to be an AirConditionerVariableRefrigerantFlow object')
     assert_equal('VRF Master Thermal Zone', vrf.zoneforMasterThermostatLocation.get.name.to_s, "Expected master zone to be 'VRF Master Thermal Zone'")
   end
@@ -25,7 +30,7 @@ class TestHVACAirConditionerVRF < Minitest::Test
     thermal_zone = OpenStudio::Model::ThermalZone.new(model)
     thermal_zone.setName('VRF Master Thermal Zone')
 
-    vrf = @hvac.create_air_conditioner_variable_refrigerant_flow(model, master_zone: thermal_zone)
+    vrf = build_vrf(model, master_zone_name: 'VRF Master Thermal Zone')
     vrf.setGrossRatedTotalCoolingCapacity(10000.0) # Set a nominal capacity for the VRF system
 
     # Get the capacity using the helper method
@@ -39,7 +44,7 @@ class TestHVACAirConditionerVRF < Minitest::Test
     thermal_zone = OpenStudio::Model::ThermalZone.new(model)
     thermal_zone.setName('VRF Master Thermal Zone')
 
-    vrf = @hvac.create_air_conditioner_variable_refrigerant_flow(model, master_zone: thermal_zone)
+    vrf = build_vrf(model, master_zone_name: 'VRF Master Thermal Zone')
     vrf.setGrossRatedHeatingCapacity(10000.0) # Set a nominal capacity for the VRF system
 
     # Get the capacity using the helper method
