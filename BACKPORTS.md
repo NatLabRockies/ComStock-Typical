@@ -50,6 +50,13 @@ flows to or from `v1.0.0-alpha`; a `develop` patch to `Prototype.hvac_systems.rb
 moved queries has to be re-targeted by hand. `Standards.HVACCompatibility.rb` keeps six of the
 old `Standard` receivers for one cycle because ComStock's measures call them.
 
+The component creators are gone here too. `create_boiler_hot_water`, the coil, fan, heat exchanger,
+plant heat pump and VRF `create_*` methods, and `create_typical_fan` exist on `v1.0.0-alpha` but
+not in this fork: each component has one builder, `build_<component>`, in its component file, and
+the curve sets the creators wrote out in code are JSON presets under `hvac/components/data/`. A
+patch to a creator is re-targeted at the builder, or at the preset data when it changes
+coefficients.
+
 Two library signatures also differ, because the NECB removal took the `necb_ref_hp` parameter
 with it: `coil_dx_find_search_criteria`, `coil_{cooling,heating}_dx_single_speed_standard_minimum_cop`,
 `coil_{cooling,heating}_dx_single_speed_apply_efficiency_and_curves` and

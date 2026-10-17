@@ -300,7 +300,6 @@ module OpenstudioStandards
 
         :other
       end
-
     end
   end
 end

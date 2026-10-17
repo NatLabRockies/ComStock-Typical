@@ -92,8 +92,24 @@ A component is an object with an `obj_type` naming an OpenStudio class; a setpoi
 `spm_type`. Every value either enum accepts has a builder — the test suite asserts the schema and
 the registries agree, in both directions.
 
-A component may carry a `preset`, which selects a packaged set of performance curves or fan data
-rather than spelling out coefficients. Performance curves can also be given directly:
+Each component type has one builder, which builds the object from its spec and returns it
+disconnected; the system sections place it. The builder lives in the component's own file under
+`hvac/components/`, beside the methods that query that component.
+
+A component may carry a `preset`, which selects a packaged set of performance data rather than
+spelling out coefficients. The preset applies first and every explicit key in the spec applies on
+top of it. One documented exception: a fan preset's pressure rise wins over `pressure_rise_*`, and
+only `pressure_rise_override_*` replaces it. The packaged presets are data under
+`hvac/components/data/`:
+
+| File | Presets for |
+| --- | --- |
+| `fans.json` | Fans; the preset also selects the fan class |
+| `coil_presets.json` | Single- and two-speed DX coils, DX heating coils, water-to-air heat pump coils |
+| `vrf_presets.json` | The VRF condensing unit, named by `curve_type` in `vrf_info` |
+
+A preset name the data does not list builds the type's default set and logs a warning, so a
+mistyped name is visible. Performance curves can also be given directly:
 
 ```json
 "fan_power_ratio_curve": {
@@ -105,6 +121,14 @@ rather than spelling out coefficients. Performance curves can also be given dire
 
 By default a setpoint manager is placed on its loop's supply outlet node. `spm_node` places it
 elsewhere, naming the component whose outlet it should sit on.
+
+To build a single component without a whole spec, for example in a measure, use
+`build_component`. Names in the component spec resolve against the model:
+
+```ruby
+coil = OpenstudioStandards::HVAC.build_component(model, obj_type: 'CoilHeatingDXSingleSpeed',
+                                                        name: 'Zone 1 HP Htg Coil', preset: 'default', rated_cop: 3.6)
+```
 
 ## The examples
 

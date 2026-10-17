@@ -68,6 +68,21 @@ class TestHVACCreatorSchema < Minitest::Test
     assert_empty((registered - declared).to_a, 'registered builders missing from the obj_type enum')
   end
 
+  # A builder's documented defaults name schema keys, so a default cannot drift onto a key the
+  # schema does not declare (and a spec author can find what each default applies to).
+  BUILDER_DEFAULTS = { 'BOILER_DEFAULTS' => 'BoilerHotWater' }.freeze
+
+  def test_builder_defaults_name_schema_keys
+    factory = OpenstudioStandards::HVAC::ComponentFactory
+    declared = factory.constants.map(&:to_s).grep(/_DEFAULTS\z/)
+    assert_equal(BUILDER_DEFAULTS.keys.sort, declared.sort, 'list every *_DEFAULTS constant here with its obj_type')
+    BUILDER_DEFAULTS.each do |constant, obj_type|
+      allowed = factory.allowed_keys_for(obj_type)
+      unknown = factory.const_get(constant).keys.map(&:to_s).reject { |key| allowed.include?(key) }
+      assert_empty(unknown, "#{constant} names keys the #{obj_type} schema does not declare: #{unknown.join(', ')}")
+    end
+  end
+
   def test_spm_type_enum_matches_the_registry
     registered = OpenstudioStandards::HVAC::SetpointManagerFactory::SETPOINTMANAGER_BUILDERS.keys.to_set
     declared = @schema['$defs']['setpointManager']['properties']['spm_type']['enum'].to_set

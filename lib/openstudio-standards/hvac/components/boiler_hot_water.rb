@@ -45,7 +45,7 @@ module OpenstudioStandards
     module ComponentFactory
       # Defaults applied to a boiler spec that leaves a key out.
       BOILER_DEFAULTS = {
-        name: 'Boiler', fuel_type: 'NaturalGas', draft_type: 'Natural', eff: 0.80,
+        name: 'Boiler', fuel_type: 'NaturalGas', eff: 0.80,
         flow_mode: 'LeavingSetpointModulated', outlet_temp_limit_f: 203.0,
         min_plr: 0.0, max_plr: 1.2, opt_plr: 1.0
       }.freeze
@@ -53,8 +53,10 @@ module OpenstudioStandards
       # @param spec [Hash] a BoilerHotWater spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::BoilerHotWater] the boiler (the BoilerHotWater default curves)
-      # @note A condensing boiler takes the 'EnteringBoiler' efficiency curve evaluation variable unless
-      #   the spec says otherwise, but keeps the 0.80 default efficiency: give eff for a condensing boiler.
+      # @note A condensing boiler (type 'Condensing') takes the 'EnteringBoiler' efficiency curve
+      #   evaluation variable unless the spec says otherwise, but keeps the 0.80 default efficiency: give
+      #   eff for a condensing boiler. draft_type and leaving_temp_design have no effect; a boiler has
+      #   no draft field, and OpenStudio 3.0 removed its design outlet temperature.
       def self.build_boiler_hot_water(spec, context)
         boiler = OpenStudio::Model::BoilerHotWater.new(context.model)
         boiler.setName(spec[:name] || BOILER_DEFAULTS[:name])
