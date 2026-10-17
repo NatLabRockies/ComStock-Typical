@@ -163,32 +163,34 @@ module OpenstudioStandards
     # Creator factory builders for this component (see creator/component_factory.rb): each builds
     # the object from a component spec and returns it disconnected.
     module ComponentFactory
+      # Defaults applied to a boiler spec that leaves a key out.
+      BOILER_DEFAULTS = {
+        name: 'Boiler', fuel_type: 'NaturalGas', draft_type: 'Natural', eff: 0.80,
+        flow_mode: 'LeavingSetpointModulated', outlet_temp_limit_f: 203.0,
+        min_plr: 0.0, max_plr: 1.2, opt_plr: 1.0
+      }.freeze
+
       # @param spec [Hash] a BoilerHotWater spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [OpenStudio::Model::BoilerHotWater] the boiler
+      # @return [OpenStudio::Model::BoilerHotWater] the boiler (the BoilerHotWater default curves)
+      # @note A condensing boiler takes the 'EnteringBoiler' efficiency curve evaluation variable unless
+      #   the spec says otherwise, but keeps the 0.80 default efficiency: give eff for a condensing boiler.
       def self.build_boiler_hot_water(spec, context)
-        # Reuse the shared boiler creator for its scalar defaults (fuel type, efficiency curve
-        # evaluation variable, flow mode, temperature limits, part-load ratios); pass no loop so it
-        # stays disconnected (the plant builder owns placement). The performance curves are the
-        # BoilerHotWater default set either way.
+        boiler = OpenStudio::Model::BoilerHotWater.new(context.model)
+        boiler.setName(spec[:name] || BOILER_DEFAULTS[:name])
+        boiler.setFuelType(boiler_fuel_type(spec[:fuel_type] || BOILER_DEFAULTS[:fuel_type]))
+        boiler.setNominalThermalEfficiency(spec[:eff] || BOILER_DEFAULTS[:eff])
         eval_var = spec[:eff_curve_temp_eval_var]
         eval_var ||= 'EnteringBoiler' if spec[:type] == 'Condensing'
-        boiler = OpenstudioStandards::HVAC.create_boiler_hot_water(
-          context.model,
-          hot_water_loop: nil,
-          name: spec[:name],
-          fuel_type: spec[:fuel_type] || 'NaturalGas',
-          draft_type: spec[:draft_type] || 'Natural',
-          nominal_thermal_efficiency: spec[:eff] || 0.80,
-          eff_curve_temp_eval_var: eval_var || 'LeavingBoiler',
-          flow_mode: spec[:flow_mode] || 'LeavingSetpointModulated',
-          lvg_temp_dsgn_f: leaving_temp_f(spec),
-          out_temp_lmt_f: outlet_limit_f(spec),
-          min_plr: spec[:min_plr] || 0.0,
-          max_plr: spec[:max_plr] || 1.2,
-          opt_plr: spec[:opt_plr] || 1.0,
-          sizing_factor: spec[:sizing_factor]
-        )
+        boiler.setEfficiencyCurveTemperatureEvaluationVariable(eval_var || 'LeavingBoiler')
+        boiler.setBoilerFlowMode(spec[:flow_mode] || BOILER_DEFAULTS[:flow_mode])
+        outlet_limit = Quantities.resolve(spec, 'outlet_temp_limit', :temperature,
+                                          default: OpenStudio.convert(BOILER_DEFAULTS[:outlet_temp_limit_f], 'F', 'C').get)
+        boiler.setWaterOutletUpperTemperatureLimit(outlet_limit)
+        boiler.setMinimumPartLoadRatio(spec[:min_plr] || BOILER_DEFAULTS[:min_plr])
+        boiler.setMaximumPartLoadRatio(spec[:max_plr] || BOILER_DEFAULTS[:max_plr])
+        boiler.setOptimumPartLoadRatio(spec[:opt_plr] || BOILER_DEFAULTS[:opt_plr])
+        boiler.setSizingFactor(spec[:sizing_factor]) unless spec[:sizing_factor].nil?
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         boiler.setNominalCapacity(capacity) unless capacity.nil?
         flow = Quantities.resolve(spec, 'water_flow', :water_flow)
@@ -196,22 +198,16 @@ module OpenstudioStandards
         boiler
       end
 
-      # Resolve a boiler's design leaving water temperature (F), defaulting to 180 F.
+      # The OpenStudio fuel type for a boiler fuel spelling: 'Gas' is natural gas, 'PropaneGas' propane.
       #
-      # @param spec [Hash] a BoilerHotWater spec
-      # @return [Float] the design leaving water temperature in degrees Fahrenheit
-      def self.leaving_temp_f(spec)
-        value_c = Quantities.resolve(spec, 'leaving_temp_design', :temperature)
-        value_c.nil? ? 180.0 : OpenStudio.convert(value_c, 'C', 'F').get
-      end
-
-      # Resolve a boiler's water outlet upper temperature limit (F), defaulting to 203 F.
-      #
-      # @param spec [Hash] a BoilerHotWater spec
-      # @return [Float] the water outlet upper temperature limit in degrees Fahrenheit
-      def self.outlet_limit_f(spec)
-        value_c = Quantities.resolve(spec, 'outlet_temp_limit', :temperature)
-        value_c.nil? ? 203.0 : OpenStudio.convert(value_c, 'C', 'F').get
+      # @param fuel_type [String] the fuel type as given
+      # @return [String] the OpenStudio fuel type
+      def self.boiler_fuel_type(fuel_type)
+        case fuel_type
+        when 'Gas' then 'NaturalGas'
+        when 'PropaneGas' then 'Propane'
+        else fuel_type
+        end
       end
     end
   end
