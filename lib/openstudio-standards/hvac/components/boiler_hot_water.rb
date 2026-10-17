@@ -159,5 +159,60 @@ module OpenstudioStandards
 
       return design_water_flow_rate_m3_per_s
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a BoilerHotWater spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::BoilerHotWater] the boiler
+      def self.build_boiler_hot_water(spec, context)
+        # Reuse the shared boiler creator for its scalar defaults (fuel type, efficiency curve
+        # evaluation variable, flow mode, temperature limits, part-load ratios); pass no loop so it
+        # stays disconnected (the plant builder owns placement). The performance curves are the
+        # BoilerHotWater default set either way.
+        eval_var = spec[:eff_curve_temp_eval_var]
+        eval_var ||= 'EnteringBoiler' if spec[:type] == 'Condensing'
+        boiler = OpenstudioStandards::HVAC.create_boiler_hot_water(
+          context.model,
+          hot_water_loop: nil,
+          name: spec[:name],
+          fuel_type: spec[:fuel_type] || 'NaturalGas',
+          draft_type: spec[:draft_type] || 'Natural',
+          nominal_thermal_efficiency: spec[:eff] || 0.80,
+          eff_curve_temp_eval_var: eval_var || 'LeavingBoiler',
+          flow_mode: spec[:flow_mode] || 'LeavingSetpointModulated',
+          lvg_temp_dsgn_f: leaving_temp_f(spec),
+          out_temp_lmt_f: outlet_limit_f(spec),
+          min_plr: spec[:min_plr] || 0.0,
+          max_plr: spec[:max_plr] || 1.2,
+          opt_plr: spec[:opt_plr] || 1.0,
+          sizing_factor: spec[:sizing_factor]
+        )
+        capacity = Quantities.resolve(spec, 'capacity', :capacity)
+        boiler.setNominalCapacity(capacity) unless capacity.nil?
+        flow = Quantities.resolve(spec, 'water_flow', :water_flow)
+        boiler.setDesignWaterFlowRate(flow) unless flow.nil?
+        boiler
+      end
+
+      # Resolve a boiler's design leaving water temperature (F), defaulting to 180 F.
+      #
+      # @param spec [Hash] a BoilerHotWater spec
+      # @return [Float] the design leaving water temperature in degrees Fahrenheit
+      def self.leaving_temp_f(spec)
+        value_c = Quantities.resolve(spec, 'leaving_temp_design', :temperature)
+        value_c.nil? ? 180.0 : OpenStudio.convert(value_c, 'C', 'F').get
+      end
+
+      # Resolve a boiler's water outlet upper temperature limit (F), defaulting to 203 F.
+      #
+      # @param spec [Hash] a BoilerHotWater spec
+      # @return [Float] the water outlet upper temperature limit in degrees Fahrenheit
+      def self.outlet_limit_f(spec)
+        value_c = Quantities.resolve(spec, 'outlet_temp_limit', :temperature)
+        value_c.nil? ? 203.0 : OpenStudio.convert(value_c, 'C', 'F').get
+      end
+    end
   end
 end

@@ -86,5 +86,32 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a CoilHeatingGas spec (an optional +plf_curve_coeffs+ four-element cubic
+      #   sets a part-load fraction correlation curve)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilHeatingGas] the coil
+      def self.build_coil_heating_gas(spec, context)
+        coil = OpenStudio::Model::CoilHeatingGas.new(context.model)
+        efficiency = spec[:eff_percent]
+        efficiency /= 100.0 if efficiency && efficiency > 1.0
+        coil.setGasBurnerEfficiency(efficiency || 0.80)
+        if spec[:plf_curve_coeffs]
+          coeffs = spec[:plf_curve_coeffs]
+          curve = OpenStudio::Model::CurveCubic.new(context.model)
+          curve.setCoefficient1Constant(coeffs[0])
+          curve.setCoefficient2x(coeffs[1])
+          curve.setCoefficient3xPOW2(coeffs[2])
+          curve.setCoefficient4xPOW3(coeffs[3])
+          curve.setMinimumValueofx(spec[:plf_curve_min_x] || 0.0)
+          curve.setMaximumValueofx(spec[:plf_curve_max_x] || 1.0)
+          coil.setPartLoadFractionCorrelationCurve(curve)
+        end
+        coil
+      end
+    end
   end
 end

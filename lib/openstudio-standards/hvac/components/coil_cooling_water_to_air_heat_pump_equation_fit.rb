@@ -178,5 +178,25 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @return [OpenStudio::Model::ModelObject] the cooling water-to-air heat pump coil
+      def self.build_coil_cooling_wahp(spec, context)
+        if spec[:obj_type] == 'CoilCoolingWaterToAirHeatPumpVariableSpeed'
+          return OpenStudio::Model::CoilCoolingWaterToAirHeatPumpVariableSpeedEquationFit.new(context.model)
+        end
+
+        # A preset applies the packaged curve set, whose curves every water-to-air coil in the model
+        # shares, and the rated COP. The water side is connected by apply_common like any water coil.
+        coil = OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit.new(context.model)
+        apply_coil_preset(coil, spec, context)
+        coil.setRatedCoolingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
+        total = Quantities.resolve(spec, 'cooling_cap_total', :capacity)
+        coil.setRatedTotalCoolingCapacity(total) unless total.nil?
+        coil
+      end
+    end
   end
 end

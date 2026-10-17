@@ -52,5 +52,23 @@ module OpenstudioStandards
 
       return htg_coil
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a CoilHeatingElectric spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilHeatingElectric] the coil
+      def self.build_coil_heating_electric(spec, context)
+        coil = OpenStudio::Model::CoilHeatingElectric.new(context.model)
+        capacity = Quantities.resolve(spec, 'capacity', :capacity)
+        coil.setNominalCapacity(capacity) unless capacity.nil?
+        # Written explicitly, as the shared creator does. It is also the OpenStudio default, so the
+        # model behaves the same either way, but a coil that leaves the field blank does not match
+        # the checked-in prototype models object for object.
+        coil.setEfficiency(spec[:efficiency] || 1.0)
+        coil
+      end
+    end
   end
 end

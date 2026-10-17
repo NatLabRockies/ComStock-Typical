@@ -177,5 +177,74 @@ module OpenstudioStandards
 
       return true
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a PumpVariableSpeed spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::PumpVariableSpeed] the pump
+      def self.build_pump_variable_speed(spec, context)
+        pump = OpenStudio::Model::PumpVariableSpeed.new(context.model)
+        apply_pump_common(pump, spec)
+        if spec[:plr_coeffs]
+          set_pump_plr_coefficients(pump, spec[:plr_coeffs])
+        elsif spec[:vsd_control_type]
+          # A named control type is a typed coefficient set: the key expands to part-load curve coefficients.
+          OpenstudioStandards::HVAC.pump_variable_speed_set_control_type(pump, control_type: spec[:vsd_control_type])
+        end
+        pump.setFractionofMotorInefficienciestoFluidStream(spec[:frac_motor_to_fluid]) if spec[:frac_motor_to_fluid]
+        pump
+      end
+
+      # @param spec [Hash] a PumpConstantSpeed spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::PumpConstantSpeed] the pump
+      def self.build_pump_constant_speed(spec, context)
+        apply_pump_common(OpenStudio::Model::PumpConstantSpeed.new(context.model), spec)
+      end
+
+      # @return [OpenStudio::Model::ModelObject] the headered pumps object
+      def self.build_headered_pumps(spec, context)
+        pumps = spec[:obj_type] == 'HeaderedPumpsConstantSpeed' ? OpenStudio::Model::HeaderedPumpsConstantSpeed.new(context.model) : OpenStudio::Model::HeaderedPumpsVariableSpeed.new(context.model)
+        pumps.setNumberofPumpsinBank(spec[:num_pumps]) if spec[:num_pumps]
+        head = Quantities.resolve(spec, 'pump_head', :pump_head)
+        pumps.setRatedPumpHead(head) unless head.nil?
+        flow = Quantities.resolve(spec, 'pump_flow', :water_flow)
+        pumps.setTotalRatedFlowRate(flow) unless flow.nil?
+        pumps.setMotorEfficiency(spec[:motor_efficiency]) if spec[:motor_efficiency]
+        pumps.setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
+        pumps
+      end
+
+      # Apply the fields shared by the single pump types from the spec.
+      #
+      # @param pump [OpenStudio::Model::ModelObject] a PumpVariableSpeed or PumpConstantSpeed
+      # @param spec [Hash] the component spec
+      # @return [OpenStudio::Model::ModelObject] the pump
+      def self.apply_pump_common(pump, spec)
+        head = Quantities.resolve(spec, 'pump_head', :pump_head)
+        pump.setRatedPumpHead(head) unless head.nil?
+        flow = Quantities.resolve(spec, 'pump_flow', :water_flow)
+        pump.setRatedFlowRate(flow) unless flow.nil?
+        pump.setRatedPowerConsumption(spec[:pump_power_w]) if spec[:pump_power_w]
+        pump.setMotorEfficiency(spec[:motor_efficiency]) if spec[:motor_efficiency]
+        pump.setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
+        pump
+      end
+
+      # Set a variable speed pump's part-load performance curve from explicit user coefficients.
+      #
+      # @param pump [OpenStudio::Model::PumpVariableSpeed] the pump
+      # @param coeffs [Array<Numeric>] the four part-load curve coefficients
+      # @return [void]
+      def self.set_pump_plr_coefficients(pump, coeffs)
+        pump.setCoefficient1ofthePartLoadPerformanceCurve(coeffs[0])
+        pump.setCoefficient2ofthePartLoadPerformanceCurve(coeffs[1])
+        pump.setCoefficient3ofthePartLoadPerformanceCurve(coeffs[2])
+        pump.setCoefficient4ofthePartLoadPerformanceCurve(coeffs[3])
+        nil
+      end
+    end
   end
 end

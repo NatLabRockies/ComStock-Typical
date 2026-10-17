@@ -183,5 +183,24 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @return [OpenStudio::Model::CoilCoolingDXTwoSpeed] the coil (default curves)
+      def self.build_coil_cooling_dx_two_speed(spec, context)
+        # A preset applies a packaged curve set and its low-speed and basin heater settings; 'default'
+        # is the packaged two-speed set. Explicit keys apply on top.
+        coil = OpenStudio::Model::CoilCoolingDXTwoSpeed.new(context.model)
+        apply_coil_preset(coil, spec, context)
+        high = Quantities.resolve(spec, 'hs_rated_capacity', :capacity)
+        coil.setRatedHighSpeedTotalCoolingCapacity(high) unless high.nil?
+        coil.setRatedHighSpeedCOP(spec[:hs_rated_cop]) if spec[:hs_rated_cop]
+        low = Quantities.resolve(spec, 'ls_rated_capacity', :capacity)
+        coil.setRatedLowSpeedTotalCoolingCapacity(low) unless low.nil?
+        coil.setRatedLowSpeedCOP(spec[:ls_rated_cop]) if spec[:ls_rated_cop]
+        coil
+      end
+    end
   end
 end

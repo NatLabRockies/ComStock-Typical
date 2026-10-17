@@ -199,5 +199,39 @@ module OpenstudioStandards
 
       return heat_exchanger
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a HeatExchangerAirToAirSensibleAndLatent spec. When +hx_type+ is given the
+      #   heat exchanger (and its effectiveness lookup tables) is built through the shared creator so
+      #   it is byte-identical; frost control, defrost timing, and availability are applied on top.
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      def self.build_hx_air_to_air(spec, context)
+        hx =
+          if spec[:hx_type]
+            OpenstudioStandards::HVAC.create_heat_exchanger_air_to_air_sensible_and_latent(
+              context.model, name: spec[:name], type: spec[:hx_type],
+              economizer_lockout: spec[:economizer_lockout], supply_air_outlet_temperature_control: spec[:sa_temp_ctrl],
+              frost_control_type: spec[:frost_control_type],
+              sensible_heating_100_eff: spec[:sens_eff_heat_100], sensible_heating_75_eff: spec[:sens_eff_heat_75],
+              latent_heating_100_eff: spec[:lat_eff_heat_100], latent_heating_75_eff: spec[:lat_eff_heat_75],
+              sensible_cooling_100_eff: spec[:sens_eff_cool_100], sensible_cooling_75_eff: spec[:sens_eff_cool_75],
+              latent_cooling_100_eff: spec[:lat_eff_cool_100], latent_cooling_75_eff: spec[:lat_eff_cool_75]
+            )
+          else
+            OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.new(context.model)
+          end
+        nominal_flow = Quantities.resolve(spec, 'nom_flow', :air_flow)
+        hx.setNominalSupplyAirFlowRate(nominal_flow) unless nominal_flow.nil?
+        hx.setSupplyAirOutletTemperatureControl(spec[:sa_temp_ctrl] == true) unless spec[:sa_temp_ctrl].nil? || spec[:hx_type]
+        threshold = Quantities.resolve(spec, 'threshold_temp', :temperature)
+        hx.setThresholdTemperature(threshold) unless threshold.nil?
+        hx.setInitialDefrostTimeFraction(spec[:initial_defrost_time_fraction]) if spec[:initial_defrost_time_fraction]
+        hx.setRateofDefrostTimeFractionIncrease(spec[:defrost_time_increase_rate]) if spec[:defrost_time_increase_rate]
+        hx
+      end
+    end
   end
 end

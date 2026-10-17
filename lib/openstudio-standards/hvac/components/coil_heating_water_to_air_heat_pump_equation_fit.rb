@@ -143,5 +143,21 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @return [OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit] the heating coil
+      def self.build_coil_heating_wahp(spec, context)
+        # A preset applies the packaged, model-shared curve set and the rated COP; the water side is
+        # connected by apply_common.
+        coil = OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit.new(context.model)
+        apply_coil_preset(coil, spec, context)
+        coil.setRatedHeatingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
+        capacity = Quantities.resolve(spec, 'heating_cap', :capacity)
+        coil.setRatedHeatingCapacity(capacity) unless capacity.nil?
+        coil
+      end
+    end
   end
 end

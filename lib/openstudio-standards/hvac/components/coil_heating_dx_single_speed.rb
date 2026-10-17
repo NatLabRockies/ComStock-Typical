@@ -216,5 +216,40 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @return [OpenStudio::Model::CoilHeatingDXSingleSpeed] the coil (default curves)
+      def self.build_coil_heating_dx_single_speed(spec, context)
+        # A preset applies a packaged curve set and the heat pump defaults (rated COP, reverse-cycle
+        # on-demand defrost); 'default' is the packaged air-source heat pump set. Explicit keys apply on top.
+        coil = OpenStudio::Model::CoilHeatingDXSingleSpeed.new(context.model)
+        apply_coil_preset(coil, spec, context)
+        coil.setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
+        capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
+        coil.setRatedTotalHeatingCapacity(capacity) unless capacity.nil?
+        airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
+        coil.setRatedAirFlowRate(airflow) unless airflow.nil?
+        apply_dx_single_speed_heating_overrides(coil, spec)
+        coil
+      end
+
+      # Apply the optional single-speed DX heating coil overrides (compressor/defrost operating limits,
+      # crankcase heater, defrost time-period reset) a minisplit heat pump sets.
+      #
+      # @param coil [OpenStudio::Model::CoilHeatingDXSingleSpeed] the coil
+      # @param spec [Hash] the coil spec
+      # @return [void]
+      def self.apply_dx_single_speed_heating_overrides(coil, spec)
+        min_oadb = Quantities.resolve(spec, 'min_oadb_compressor', :temperature)
+        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        max_defrost = Quantities.resolve(spec, 'max_oadb_defrost', :temperature)
+        coil.setMaximumOutdoorDryBulbTemperatureforDefrostOperation(max_defrost) unless max_defrost.nil?
+        coil.setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) unless spec[:crankcase_heater_capacity_w].nil?
+        coil.resetDefrostTimePeriodFraction if spec[:reset_defrost_time]
+        nil
+      end
+    end
   end
 end

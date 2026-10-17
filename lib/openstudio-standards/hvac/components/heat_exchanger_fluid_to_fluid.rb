@@ -1,0 +1,17 @@
+module OpenstudioStandards
+  # The HVAC module provides methods create, modify, and get information about HVAC systems in the model
+  module HVAC
+    # @!group Component:HeatExchanger
+    # Creator factory builders (see creator/component_factory.rb): each builds the object from a
+    # component spec and returns it disconnected.
+    module ComponentFactory
+      # @return [OpenStudio::Model::HeatExchangerFluidToFluid] the heat exchanger
+      def self.build_hx_fluid_to_fluid(spec, context)
+        hx = OpenStudio::Model::HeatExchangerFluidToFluid.new(context.model)
+        hx.setHeatExchangeModelType(spec[:hx_mode_type]) if spec[:hx_mode_type]
+        hx.setControlType(spec[:control_type]) if spec[:control_type]
+        hx
+      end
+    end
+  end
+end

@@ -216,5 +216,19 @@ module OpenstudioStandards
 
       return plant_comp
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] an AirSourceHeatPump spec (plant_loop_name, cop)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::PlantComponentUserDefined] the heat pump proxy (self-placed on the loop)
+      # @note This is a self-placing plant component: the EMS-based creator adds it to its loop and
+      #   sets up its heating program. The plant builder skips re-placing components already on a loop.
+      def self.build_air_source_heat_pump(spec, context)
+        loop = context.plant_loop(spec[:plant_loop_name])
+        OpenstudioStandards::HVAC.create_central_air_source_heat_pump(context.model, loop, cop: spec[:cop] || 3.65)
+      end
+    end
   end
 end

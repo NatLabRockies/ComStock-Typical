@@ -93,4 +93,19 @@ class TestHVACCreatorComponentFactory < Minitest::Test
     assert_includes(keys, 'fan_total_eff')  # fanCommon (mixed into fanBasicObj)
     assert_includes(keys, 'curve_type')     # fanBasicObj
   end
+  def test_build_component_builds_one_component_against_the_model
+    model = OpenStudio::Model::Model.new
+    boiler = OpenstudioStandards::HVAC.build_component(model, 'obj_type' => 'BoilerHotWater', 'name' => 'B1', 'fuel_type' => 'Electricity')
+    assert_equal('B1', boiler.name.get)
+    assert_equal('Electricity', boiler.to_BoilerHotWater.get.fuelType)
+    assert(boiler.to_BoilerHotWater.get.plantLoop.empty?, 'a component without a plant loop name stays disconnected')
+  end
+
+  def test_build_component_resolves_a_plant_loop_from_the_model
+    model = OpenStudio::Model::Model.new
+    OpenStudio::Model::PlantLoop.new(model).setName('Condenser Loop')
+    coil = OpenstudioStandards::HVAC.build_component(model, obj_type: 'CoilHeatingWaterToAirHeatPump', name: 'WAHP Htg',
+                                                            preset: 'default', plant_loop_name: 'Condenser Loop')
+    assert_equal('Condenser Loop', coil.to_CoilHeatingWaterToAirHeatPumpEquationFit.get.plantLoop.get.name.get)
+  end
 end

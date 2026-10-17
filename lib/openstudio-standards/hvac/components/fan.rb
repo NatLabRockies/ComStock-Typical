@@ -550,5 +550,105 @@ module OpenstudioStandards
 
       return rated_w_per_cfm
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # Build a fan from a packaged typical-fan preset, reusing the shared typical-fan creator. The
+      # preset determines the fan class and its packaged efficiency, pressure rise, motor efficiency,
+      # and (for variable-volume fans) power curve.
+      #
+      # @param spec [Hash] a fan spec carrying +preset+
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::ModelObject] the fan
+      # @raise [ArgumentError] when the preset is not found in the packaged fan data
+      def self.build_fan_preset(spec, context)
+        fan = OpenstudioStandards::HVAC.create_typical_fan(context.model, spec[:preset],
+                                                          fan_name: spec[:name],
+                                                          fan_efficiency: spec[:fan_total_eff],
+                                                          pressure_rise: spec[:pressure_rise_inh2o],
+                                                          motor_efficiency: spec[:motor_eff],
+                                                          end_use_subcategory: spec[:enduse_subcat])
+        raise ArgumentError, "unknown fan preset '#{spec[:preset]}'" if fan.nil?
+
+        # create_typical_fan ignores its pressure_rise argument for non-exhaust fans; an explicit
+        # override sets the pressure rise directly afterward, as the legacy DOAS exhaust fan does.
+        fan.setPressureRise(OpenStudio.convert(spec[:pressure_rise_override_inh2o], 'inH_{2}O', 'Pa').get) if spec[:pressure_rise_override_inh2o]
+        fan.setPressureRise(spec[:pressure_rise_override_pa]) if spec[:pressure_rise_override_pa]
+        # The packaged preset carries no flow rate, so an explicit maximum is applied here the same
+        # way {apply_fan_fields} applies it to a bare fan.
+        max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
+        fan.setMaximumFlowRate(max_flow) unless max_flow.nil?
+        fan
+      end
+
+      # @param spec [Hash] a FanOnOff spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::FanOnOff] the fan
+      def self.build_fan_on_off(spec, context)
+        apply_fan_fields(OpenStudio::Model::FanOnOff.new(context.model), spec)
+      end
+
+      # @param spec [Hash] a FanConstantVolume spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::FanConstantVolume] the fan
+      def self.build_fan_constant_volume(spec, context)
+        apply_fan_fields(OpenStudio::Model::FanConstantVolume.new(context.model), spec)
+      end
+
+      # @param spec [Hash] a FanVariableVolume spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::FanVariableVolume] the fan
+      def self.build_fan_variable_volume(spec, context)
+        fan = apply_fan_fields(OpenStudio::Model::FanVariableVolume.new(context.model), spec)
+        # A named fan curve is a typed coefficient set: the key expands to power-curve coefficients.
+        OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: spec[:curve_type]) if spec[:curve_type]
+        fan
+      end
+
+      # @return [OpenStudio::Model::FanSystemModel] the fan
+      def self.build_fan_system_model(spec, context)
+        fan = OpenStudio::Model::FanSystemModel.new(context.model)
+        pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
+        fan.setDesignPressureRise(pressure) unless pressure.nil?
+        fan.setMotorEfficiency(spec[:motor_eff]) if spec[:motor_eff]
+        fan.setSpeedControlMethod(spec[:speed_ctrl_method]) if spec[:speed_ctrl_method]
+        max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
+        fan.setDesignMaximumAirFlowRate(max_flow) unless max_flow.nil?
+        fan
+      end
+
+      # @return [OpenStudio::Model::FanZoneExhaust] the fan
+      def self.build_fan_zone_exhaust(spec, context)
+        fan = OpenStudio::Model::FanZoneExhaust.new(context.model)
+        pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
+        fan.setPressureRise(pressure) unless pressure.nil?
+        max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
+        fan.setMaximumFlowRate(max_flow) unless max_flow.nil?
+        fan.setFlowFractionSchedule(context.schedule(spec[:flow_fraction_sch_name])) if spec[:flow_fraction_sch_name]
+        fan.setSystemAvailabilityManagerCouplingMode(spec[:system_availability_coupling_mode]) if spec[:system_availability_coupling_mode]
+        if spec[:balanced_exhaust_fraction_sch_name]
+          fan.setBalancedExhaustFractionSchedule(context.schedule(spec[:balanced_exhaust_fraction_sch_name]))
+        end
+        fan
+      end
+
+      # Apply the fields shared by the simple fan types directly from the spec.
+      #
+      # @param fan [OpenStudio::Model::ModelObject] a FanOnOff, FanConstantVolume, or FanVariableVolume
+      # @param spec [Hash] the component spec
+      # @return [OpenStudio::Model::ModelObject] the fan
+      def self.apply_fan_fields(fan, spec)
+        fan.setFanEfficiency(spec[:fan_total_eff]) if spec[:fan_total_eff]
+        fan.setMotorEfficiency(spec[:motor_eff]) if spec[:motor_eff]
+        fan.setMotorInAirstreamFraction(spec[:motor_airstream_frac]) if spec[:motor_airstream_frac]
+        fan.setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
+        pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
+        fan.setPressureRise(pressure) unless pressure.nil?
+        max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
+        fan.setMaximumFlowRate(max_flow) unless max_flow.nil?
+        fan
+      end
+    end
   end
 end
