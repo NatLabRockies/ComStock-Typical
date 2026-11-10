@@ -32,7 +32,7 @@ module OpenstudioStandards
         apply_load_distribution(zone, spec[:load_distribution])
         apply_zone_sizing(zone, spec[:zone_sizing]) if spec[:zone_sizing]
         apply_humidistat(zone, spec[:humidistat], context) if spec[:humidistat]
-        zone.setReturnPlenum(context.zone(spec[:return_plenum_name])) if spec[:return_plenum_name]
+        apply_air_path(zone, spec, context)
 
         zone
       end
@@ -40,16 +40,98 @@ module OpenstudioStandards
       # Attach a zone control humidistat (with humidifying and/or dehumidifying relative-humidity
       # setpoint schedules) to the zone.
       #
+      # Each setpoint is a schedule name or a constant percent; the schedule wins when both are
+      # given. The +*_rh_sch_name+ keys are the names the legacy system composers used and are still
+      # read.
+      #
       # @param zone [OpenStudio::Model::ThermalZone] the zone
       # @param spec [Hash] the humidistat spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.apply_humidistat(zone, spec, context)
         humidistat = OpenStudio::Model::ZoneControlHumidistat.new(context.model)
-        humidistat.setHumidifyingRelativeHumiditySetpointSchedule(context.schedule(spec[:humidifying_rh_sch_name])) if spec[:humidifying_rh_sch_name]
-        humidistat.setDehumidifyingRelativeHumiditySetpointSchedule(context.schedule(spec[:dehumidifying_rh_sch_name])) if spec[:dehumidifying_rh_sch_name]
+        humidifying = humidistat_schedule(zone, spec, 'humidifying', context)
+        humidistat.setHumidifyingRelativeHumiditySetpointSchedule(humidifying) if humidifying
+        dehumidifying = humidistat_schedule(zone, spec, 'dehumidifying', context)
+        humidistat.setDehumidifyingRelativeHumiditySetpointSchedule(dehumidifying) if dehumidifying
         zone.setZoneControlHumidistat(humidistat)
         nil
+      end
+
+      # The humidifying or dehumidifying setpoint schedule a humidistat spec asks for: the named
+      # schedule, or a constant one at the given percent.
+      #
+      # @param zone [OpenStudio::Model::ThermalZone] the zone, for naming a constant schedule
+      # @param spec [Hash] the humidistat spec
+      # @param side [String] 'humidifying' or 'dehumidifying'
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::Schedule, nil] the schedule, or nil when the spec sets neither
+      def self.humidistat_schedule(zone, spec, side, context)
+        name = spec[:"#{side}_sch_name"] || spec[:"#{side}_rh_sch_name"]
+        return context.schedule(name) if name
+
+        percent = spec[:"#{side}_rel_hum_pct"]
+        return nil if percent.nil?
+
+        OpenstudioStandards::Schedules.create_constant_schedule_ruleset(context.model, percent,
+                                                                        name: "#{zone.name} #{side.capitalize} RH Setpoint #{percent}%")
+      end
+
+      # Apply the zone's air path: its return and supply plenums and any zone mixing.
+      #
+      # Plenums attach only once the zone is on an air loop, so a rejected plenum raises rather than
+      # leaving the zone without one. A top-level +return_plenum_name+ is the key the legacy system
+      # composers used and is still read.
+      #
+      # @param zone [OpenStudio::Model::ThermalZone] the zone
+      # @param spec [Hash] the zoneHvac spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] when OpenStudio rejects a plenum
+      def self.apply_air_path(zone, spec, context)
+        path = spec[:air_path] || {}
+        return_plenum = path[:return_plenum] || spec[:return_plenum_name]
+        if return_plenum && !zone.setReturnPlenum(context.zone(return_plenum))
+          raise ArgumentError, "zone '#{zone.name}' could not take return plenum '#{return_plenum}' (the zone must be on an air loop)"
+        end
+        if path[:supply_plenum] && !zone.setSupplyPlenum(context.zone(path[:supply_plenum]))
+          raise ArgumentError, "zone '#{zone.name}' could not take supply plenum '#{path[:supply_plenum]}' (the zone must be on an air loop)"
+        end
+        apply_zone_mixing(zone, path, context) if path[:mixing_source]
+        nil
+      end
+
+      # Add zone mixing from a source zone into this zone, optionally with the balancing exhaust fan
+      # in the source zone that removes the transferred air there (as the typical exhaust fans do for
+      # makeup air).
+      #
+      # @param zone [OpenStudio::Model::ThermalZone] the receiving zone
+      # @param path [Hash] the air_path spec (mixing_source, sch_name, flow, exhaust_from_source)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::ZoneMixing] the zone mixing object
+      # @raise [ArgumentError] when exhaust_from_source is asked for without a flow
+      def self.apply_zone_mixing(zone, path, context)
+        source = context.zone(path[:mixing_source])
+        mixing = OpenStudio::Model::ZoneMixing.new(zone)
+        mixing.setName("#{zone.name} Mixing from #{source.name}")
+        mixing.setSourceZone(source)
+        schedule = path[:sch_name] ? context.schedule(path[:sch_name]) : context.model.alwaysOnDiscreteSchedule
+        mixing.setSchedule(schedule)
+        flow = Quantities.resolve(path, 'flow', :air_flow)
+        mixing.setDesignFlowRate(flow) unless flow.nil?
+        if path[:exhaust_from_source]
+          raise ArgumentError, "zone '#{zone.name}': exhaust_from_source needs a mixing flow" if flow.nil?
+
+          exhaust = OpenStudio::Model::FanZoneExhaust.new(context.model)
+          exhaust.setName("#{zone.name} Transfer Air Source")
+          exhaust.setAvailabilitySchedule(schedule)
+          exhaust.setMaximumFlowRate(flow)
+          exhaust.setFanEfficiency(1.0)
+          exhaust.setPressureRise(0.0)
+          exhaust.setEndUseSubcategory('Zone Exhaust Fans')
+          exhaust.addToThermalZone(source)
+        end
+        mixing
       end
 
       # Build the air terminal and attach the zone to its air loop.
@@ -77,10 +159,9 @@ module OpenstudioStandards
       # @param info [Hash] the air_terminal_info spec
       # @return [void]
       def self.apply_terminal_zone_control(zone, terminal, info)
-        zone.setCoolingPriority(terminal, info[:cool_priority]) if info[:cool_priority]
-        zone.setHeatingPriority(terminal, info[:heat_priority]) if info[:heat_priority]
-        zone.setSequentialCoolingFraction(terminal, info[:sequential_cooling_fraction]) unless info[:sequential_cooling_fraction].nil?
-        zone.setSequentialHeatingFraction(terminal, info[:sequential_heating_fraction]) unless info[:sequential_heating_fraction].nil?
+        # The schema nests the placement under equipment_list_position, as zone equipment does; the
+        # legacy composers set the same keys directly on the terminal spec, which is still read.
+        apply_equipment_priorities(zone, terminal, info[:equipment_list_position] || info)
         # A second cooling-fraction assignment (the legacy DOAS overrides 0 with 1 when economizing);
         # the value setter creates a fresh fraction schedule each call, so both are applied in order.
         zone.setSequentialCoolingFraction(terminal, info[:sequential_cooling_fraction_override]) unless info[:sequential_cooling_fraction_override].nil?
@@ -259,8 +340,11 @@ module OpenstudioStandards
 
         zone.setCoolingPriority(equipment, position[:cool_priority]) if position[:cool_priority]
         zone.setHeatingPriority(equipment, position[:heat_priority]) if position[:heat_priority]
-        zone.setSequentialCoolingFraction(equipment, position[:sequential_cooling_fraction]) unless position[:sequential_cooling_fraction].nil?
-        zone.setSequentialHeatingFraction(equipment, position[:sequential_heating_fraction]) unless position[:sequential_heating_fraction].nil?
+        # sequential_*_fraction are the schema names; sequential_*ing_fraction the legacy composers' names.
+        cooling_fraction = position.fetch(:sequential_cool_fraction, position[:sequential_cooling_fraction])
+        zone.setSequentialCoolingFraction(equipment, cooling_fraction) unless cooling_fraction.nil?
+        heating_fraction = position.fetch(:sequential_heat_fraction, position[:sequential_heating_fraction])
+        zone.setSequentialHeatingFraction(equipment, heating_fraction) unless heating_fraction.nil?
         nil
       end
 

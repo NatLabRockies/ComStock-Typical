@@ -22,9 +22,15 @@ module OpenstudioStandards
       # @return [Array<Hash>] collected log messages, each { level:, message: }
       attr_reader :messages
 
+      # @return [Boolean] whether a warning raises instead of being logged (see {#warn})
+      attr_reader :strict
+
       # @param model [OpenStudio::Model::Model] the model under construction
-      def initialize(model)
+      # @param strict [Boolean] raise on the first warning: something in the spec is unrecognized or
+      #   cannot take effect, so the model would not be the one the spec describes
+      def initialize(model, strict: false)
         @model = model
+        @strict = strict
         @plant_loops = {}
         @air_loops = {}
         @vrf_units = {}
@@ -182,12 +188,15 @@ module OpenstudioStandards
         resolved.get
       end
 
-      # Record a warning, emitting it to the OpenStudio log.
+      # Record a warning, emitting it to the OpenStudio log. In a strict context the warning is
+      # raised instead, since every creator warning reports part of the spec that has no effect.
       #
       # @param message [String] the warning message
       # @return [void]
+      # @raise [ArgumentError] in a strict context
       def warn(message)
         log(OpenStudio::Warn, message)
+        raise ArgumentError, "strict HVAC creator spec: #{message}" if @strict
       end
 
       # Record an error, emitting it to the OpenStudio log.

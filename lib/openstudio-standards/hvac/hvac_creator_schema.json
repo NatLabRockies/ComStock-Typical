@@ -279,18 +279,21 @@
       "unevaluatedProperties": false,
       "description": "Airside economizer control. Presence of this object configures an economizer.",
       "properties": {
-        "type": { "type": "string", "description": "Economizer control type", "examples": ["NoEconomizer", "FixedDryBulb", "FixedEnthalpy", "DifferentialDryBulb", "DifferentialEnthalpy"] },
+        "type": { "type": "string", "description": "Economizer control type", "enum": ["NoEconomizer", "FixedDryBulb", "FixedEnthalpy", "DifferentialDryBulb", "DifferentialEnthalpy", "FixedDewPointAndDryBulb", "ElectronicEnthalpy", "DifferentialDryBulbAndEnthalpy"] },
         "max_db_f": { "type": "number", "description": "Economizer maximum limit dry-bulb temperature (F)" },
         "max_db_c": { "type": "number" },
         "min_db_f": { "type": "number", "description": "Economizer minimum limit dry-bulb temperature (F)" },
         "min_db_c": { "type": "number" },
         "max_enth_btu_per_lb": { "type": "number", "description": "Economizer maximum limit enthalpy (Btu/lb)" },
         "max_enth_j_per_kg": { "type": "number" },
-        "control_action": { "type": "string", "description": "Economizer control action type" },
-        "lockout_type": { "type": "string", "description": "Economizer lockout type" },
-        "min_limit_type": { "type": "string", "description": "Economizer minimum limit type" },
+        "control_action": { "type": "string", "description": "Economizer control action type", "enum": ["ModulateFlow", "MinimumFlowWithBypass"] },
+        "lockout_type": { "type": "string", "description": "Economizer lockout type", "enum": ["NoLockout", "LockoutWithHeating", "LockoutWithCompressor"] },
+        "min_limit_type": { "type": "string", "description": "Outdoor air minimum limit type while economizing; the same controller field as ventilation.min_limit_type, which this overrides when both are given", "enum": ["FixedMinimum", "ProportionalMinimum"] },
         "max_oa_frac_sch_name": { "type": "string", "description": "Maximum outdoor air fraction schedule name" },
         "reset_min_db": { "type": "boolean", "description": "Clear the economizer minimum limit dry-bulb temperature (leave it unset)" },
+        "reset_max_db": { "type": "boolean", "description": "Clear the economizer maximum limit dry-bulb temperature (leave it unset)" },
+        "reset_max_enthalpy": { "type": "boolean", "description": "Clear the economizer maximum limit enthalpy (leave it unset)" },
+        "reset_max_oa_frac_sch": { "type": "boolean", "description": "Clear the maximum outdoor air fraction schedule (no limit beyond the airflow)" },
         "heat_recovery_bypass_ctrl_type": { "type": "string", "description": "Heat recovery bypass control type", "examples": ["BypassWhenWithinEconomizerLimits", "BypassWhenOAFlowGreaterThanMinimum"] }
       }
     },
@@ -352,8 +355,8 @@
         "all_outdoor_air": { "type": "boolean", "description": "Size for 100 percent outdoor air rather than a fractional minimum" },
         "all_oa_in_cooling": { "type": "boolean" },
         "all_oa_in_heating": { "type": "boolean" },
-        "des_sys_oa_method": { "type": "string", "description": "System outdoor air method" },
-        "load_type": { "type": "string", "description": "Load type to size on", "examples": ["Sensible", "Latent", "Total", "VentilationRequirement"] },
+        "des_sys_oa_method": { "type": "string", "description": "System outdoor air method", "enum": ["ZoneSum", "Standard62.1VentilationRateProcedure", "Standard62.1SimplifiedProcedure"] },
+        "load_type": { "type": "string", "description": "Load type to size on", "enum": ["Sensible", "Total", "VentilationRequirement"] },
         "des_heat_flow_ratio": { "type": "number", "description": "Central heating maximum system air flow ratio (0-1)" },
         "use_standard_sizing": { "type": "boolean", "description": "Apply the standard air-loop SizingSystem defaults (preheat/precool/humidity/design-day airflow methods), taking preheat/precool/cooling/heating supply temperatures from this object." },
         "min_sys_airflow_ratio": { "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "const": "autosize" }], "description": "Minimum system (central heating maximum) air flow ratio used with use_standard_sizing: a number (0-1) pins it, 'autosize' derives it from the zones' heating design flows" },
@@ -363,8 +366,8 @@
         "precool_hr_kgpkg": { "type": "number", "description": "Precool design humidity ratio (kg/kg)" },
         "central_clg_hr_kgpkg": { "type": "number", "description": "Central cooling design supply air humidity ratio (kg/kg)" },
         "central_htg_hr_kgpkg": { "type": "number", "description": "Central heating design supply air humidity ratio (kg/kg)" },
-        "clg_dsgn_airflow_method": { "type": "string", "description": "Cooling design air flow method", "examples": ["DesignDay", "Flow/System", "FlowPerFloorArea"] },
-        "htg_dsgn_airflow_method": { "type": "string", "description": "Heating design air flow method", "examples": ["DesignDay", "Flow/System", "FlowPerFloorArea"] }
+        "clg_dsgn_airflow_method": { "type": "string", "description": "Cooling design air flow method", "enum": ["DesignDay", "Flow/System", "FlowPerFloorArea", "FractionOfAutosizedCoolingAirflow", "FlowPerCoolingCapacity"] },
+        "htg_dsgn_airflow_method": { "type": "string", "description": "Heating design air flow method", "enum": ["DesignDay", "Flow/System", "FlowPerFloorArea", "FractionOfAutosizedHeatingAirflow", "FractionOfAutosizedCoolingAirflow", "FlowPerCoolingCapacity"] }
       }
     },
 
@@ -937,10 +940,8 @@
       "properties": {
         "speed_ctrl_method": { "type": "string", "enum": ["Continuous", "Discrete"] },
         "speeds": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "Discrete speeds: array of [flow_fraction, power_fraction] pairs" },
-        "curve_type": { "type": "string", "description": "Continuous speed control: fan power curve coefficient key" },
-        "power_bhp": { "type": "number", "description": "Design brake horsepower; used with max_airflow to compute pressure rise" },
-        "fan_power_w": { "type": "number", "description": "Design electric power consumption (W); takes priority over pressure-rise sizing" },
-        "w_per_cfm": { "type": "number", "description": "Design power per unit flow (W/CFM)" }
+        "fan_power_w": { "type": "number", "description": "Design electric power consumption (W); takes priority over w_per_cfm and over sizing from the total efficiency and pressure rise" },
+        "w_per_cfm": { "type": "number", "description": "Design power per unit flow (W/CFM); sizes the fan by power per flow. Without fan_power_w or w_per_cfm, a fan_total_eff sizes it from the total efficiency and pressure rise" }
       }
     },
 
@@ -1053,7 +1054,7 @@
       "required": ["stages"],
       "properties": {
         "condenser_type": { "type": "string" },
-        "fuel_type": { "type": "string" },
+        "fuel_type": { "type": "string", "enum": ["Electricity", "NaturalGas", "Propane", "Diesel", "Gasoline", "FuelOilNo1", "FuelOilNo2", "OtherFuel1", "OtherFuel2"] },
         "min_oadb_temp_f": { "type": "number" },
         "min_oadb_temp_c": { "type": "number" },
         "apply_plf_to_speeds_above_1": { "type": "boolean" },
@@ -1097,7 +1098,7 @@
       "description": "CoilHeatingDXMultiSpeed. Stages ordered lowest to highest speed.",
       "required": ["stages"],
       "properties": {
-        "fuel_type": { "type": "string" },
+        "fuel_type": { "type": "string", "enum": ["Electricity", "NaturalGas", "Propane", "Diesel", "Gasoline", "FuelOilNo1", "FuelOilNo2", "OtherFuel1", "OtherFuel2"] },
         "min_oadb_temp_f": { "type": "number" },
         "min_oadb_temp_c": { "type": "number" },
         "apply_plf_to_speeds_above_1": { "type": "boolean" },
@@ -1347,7 +1348,7 @@
         "oa_airflow_cfm": { "type": "number" },
         "oa_airflow_m3s": { "type": "number" },
         "fan_operation": { "$ref": "#/$defs/fan_operation" },
-        "capacity_ctrl_method": { "type": "string", "examples": ["ConstantFanVariableFlow", "CyclingFan", "VariableFanVariableFlow", "VariableFanConstantFlow"] },
+        "capacity_ctrl_method": { "type": "string", "enum": ["ConstantFanVariableFlow", "CyclingFan", "VariableFanVariableFlow", "VariableFanConstantFlow", "MultiSpeedFan", "ASHRAE90VariableFan"] },
         "no_ventilation": { "type": "boolean", "description": "Zero the maximum outdoor air flow rate (ventilation supplied by a separate system)" },
         "schedule_name": { "type": "string" }
       }
@@ -1571,8 +1572,8 @@
         "pump_flow_m3s": { "type": "number" },
         "pump_power_w": { "type": "number" },
         "motor_efficiency": { "type": "number", "description": "Motor efficiency (0-1)" },
-        "pump_ctrl_type": { "type": "string", "examples": ["Intermittent", "Continuous"] },
-        "vsd_control_type": { "type": "string", "description": "Selects part-load ratio curve coefficients when plr_coeffs is absent" },
+        "pump_ctrl_type": { "type": "string", "enum": ["Intermittent", "Continuous"] },
+        "vsd_control_type": { "type": "string", "description": "Selects part-load ratio curve coefficients when plr_coeffs is absent", "enum": ["Constant Flow", "Riding Curve", "VSD No Reset", "VSD DP Reset"] },
         "plr_coeffs": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "Part-load ratio curve coefficients" },
         "frac_motor_to_fluid": { "type": "number", "description": "Fraction of motor inefficiencies to the fluid stream (0-1)" }
       }
@@ -1582,8 +1583,9 @@
       "description": "PumpConstantSpeed.",
       "properties": {
         "w_per_gpm": { "type": "number", "description": "Design power per unit flow (W/gpm)" },
-        "des_power_siz_method": { "type": "string" },
-        "pump_ctrl_type": { "type": "string" },
+        "des_power_siz_method": { "type": "string", "description": "Design power sizing method; PowerPerFlow is implied when only w_per_gpm is given", "enum": ["PowerPerFlow", "PowerPerFlowPerPressure"] },
+        "motor_efficiency": { "type": "number", "description": "Motor efficiency (0-1)" },
+        "pump_ctrl_type": { "type": "string", "enum": ["Intermittent", "Continuous"] },
         "pump_head_fth2o": { "type": "number" },
         "pump_head_pa": { "type": "number" },
         "pump_flow_gpm": { "type": "number" },
@@ -1601,7 +1603,7 @@
         "pump_flow_gpm": { "type": "number" },
         "pump_flow_m3s": { "type": "number" },
         "motor_efficiency": { "type": "number" },
-        "pump_ctrl_type": { "type": "string", "examples": ["Intermittent", "Continuous"] }
+        "pump_ctrl_type": { "type": "string", "enum": ["Intermittent", "Continuous"] }
       }
     },
 
@@ -1609,7 +1611,7 @@
       "description": "BoilerHotWater.",
       "properties": {
         "type": { "type": "string", "examples": ["HotWater", "Condensing"], "description": "When Condensing, the efficiency curve uses the entering boiler temperature." },
-        "fuel_type": { "type": "string", "description": "Boiler fuel type", "examples": ["NaturalGas", "Electricity", "Propane", "FuelOilNo2"] },
+        "fuel_type": { "type": "string", "description": "Boiler fuel type. Gas and PropaneGas are accepted as NaturalGas and Propane", "enum": ["NaturalGas", "Electricity", "Propane", "FuelOilNo1", "FuelOilNo2", "Coal", "Diesel", "Gasoline", "OtherFuel1", "OtherFuel2", "Gas", "PropaneGas"] },
         "draft_type": { "type": "string", "description": "Boiler draft type. Has no effect on the model: the boiler object has no draft field. Use type Condensing for a condensing boiler.", "examples": ["Natural", "Mechanical", "Condensing"] },
         "eff": { "type": "number", "description": "Nominal thermal efficiency (0-1)" },
         "eff_curve_temp_eval_var": { "type": "string", "description": "Efficiency curve temperature evaluation variable", "examples": ["LeavingBoiler", "EnteringBoiler"] },

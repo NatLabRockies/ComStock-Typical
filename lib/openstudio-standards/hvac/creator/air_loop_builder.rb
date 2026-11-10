@@ -80,30 +80,67 @@ module OpenstudioStandards
       # @param clear_nulls [Boolean] in retrofit mode, autosize a field whose design key is null
       # @return [void]
       def self.apply_sizing(air_loop, design, clear_nulls: false)
-        return apply_standard_sizing(air_loop, design) if design[:use_standard_sizing]
-
-        sizing = air_loop.sizingSystem
-        cooling_sat = Quantities.resolve(design, 'des_cool_sat', :temperature)
-        sizing.setCentralCoolingDesignSupplyAirTemperature(cooling_sat) unless cooling_sat.nil?
-        heating_sat = Quantities.resolve(design, 'des_heat_sat', :temperature)
-        sizing.setCentralHeatingDesignSupplyAirTemperature(heating_sat) unless heating_sat.nil?
-        apply_supply_airflow(air_loop, design, clear_nulls)
-        # 100% outdoor air (dedicated outdoor air system): size on the ventilation requirement and
-        # deliver all outdoor air in both cooling and heating.
-        if design[:all_outdoor_air]
-          sizing.setTypeofLoadtoSizeOn('VentilationRequirement')
-          sizing.setAllOutdoorAirinCooling(true)
-          sizing.setAllOutdoorAirinHeating(true)
-          sizing.setSystemOutdoorAirMethod('ZoneSum')
+        if design[:use_standard_sizing]
+          apply_standard_sizing(air_loop, design)
+        else
+          sizing = air_loop.sizingSystem
+          cooling_sat = Quantities.resolve(design, 'des_cool_sat', :temperature)
+          sizing.setCentralCoolingDesignSupplyAirTemperature(cooling_sat) unless cooling_sat.nil?
+          heating_sat = Quantities.resolve(design, 'des_heat_sat', :temperature)
+          sizing.setCentralHeatingDesignSupplyAirTemperature(heating_sat) unless heating_sat.nil?
+          preheat_sat = Quantities.resolve(design, 'des_preheat_sat', :temperature)
+          sizing.setPreheatDesignTemperature(preheat_sat) unless preheat_sat.nil?
+          precool_sat = Quantities.resolve(design, 'des_precool_sat', :temperature)
+          sizing.setPrecoolDesignTemperature(precool_sat) unless precool_sat.nil?
+          # 100% outdoor air (dedicated outdoor air system): size on the ventilation requirement and
+          # deliver all outdoor air in both cooling and heating.
+          if design[:all_outdoor_air]
+            sizing.setTypeofLoadtoSizeOn('VentilationRequirement')
+            sizing.setAllOutdoorAirinCooling(true)
+            sizing.setAllOutdoorAirinHeating(true)
+            sizing.setSystemOutdoorAirMethod('ZoneSum')
+          end
+          sizing.setSizingOption(design[:sizing_option]) if design[:sizing_option]
+          sizing.setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
+          sizing.setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
         end
-        # Granular sizing fields (a DOAS sets these individually rather than via the all_outdoor_air
-        # bundle, which would also force SystemOutdoorAirMethod to ZoneSum).
-        sizing.setTypeofLoadtoSizeOn(design[:load_type]) if design[:load_type]
-        sizing.setSizingOption(design[:sizing_option]) if design[:sizing_option]
-        sizing.setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-        sizing.setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
-        ratio = design[:central_heating_max_flow_ratio]
+        apply_supply_airflow(air_loop, design, clear_nulls)
+        apply_sizing_fields(air_loop, design)
+        nil
+      end
+
+      # Apply the SizingSystem fields a design_info may set whichever sizing path it takes: the
+      # standard sizing defaults do not cover them, so they are applied on top.
+      #
+      # A DOAS sets the load type and all-outdoor-air fields individually rather than through the
+      # all_outdoor_air bundle, which would also force the system outdoor air method to ZoneSum.
+      # +central_heating_max_flow_ratio+ is the name the legacy system composers used for
+      # +des_heat_flow_ratio+ and is still read.
+      #
+      # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
+      # @param design [Hash] the design_info spec
+      # @return [void]
+      # @raise [ArgumentError] when OpenStudio rejects a choice field
+      def self.apply_sizing_fields(air_loop, design)
+        sizing = air_loop.sizingSystem
+        choices = { load_type: :setTypeofLoadtoSizeOn, des_sys_oa_method: :setSystemOutdoorAirMethod,
+                    central_clg_capacity_ctrl_method: :setCentralCoolingCapacityControlMethod,
+                    clg_dsgn_airflow_method: :setCoolingDesignAirFlowMethod,
+                    htg_dsgn_airflow_method: :setHeatingDesignAirFlowMethod }
+        choices.each do |key, setter|
+          next if design[key].nil? || sizing.public_send(setter, design[key])
+
+          raise ArgumentError, "air loop '#{air_loop.name}': OpenStudio rejected '#{design[key]}' for design_info.#{key}"
+        end
+        outdoor_air = Quantities.resolve(design, 'des_outdoor_airflow', :air_flow)
+        sizing.setDesignOutdoorAirFlowRate(outdoor_air) unless outdoor_air.nil?
+        ratio = design.fetch(:des_heat_flow_ratio, design[:central_heating_max_flow_ratio])
         sizing.setCentralHeatingMaximumSystemAirFlowRatio(ratio) unless ratio.nil?
+        { preheat_hr_kgpkg: :setPreheatDesignHumidityRatio, precool_hr_kgpkg: :setPrecoolDesignHumidityRatio,
+          central_clg_hr_kgpkg: :setCentralCoolingDesignSupplyAirHumidityRatio,
+          central_htg_hr_kgpkg: :setCentralHeatingDesignSupplyAirHumidityRatio }.each do |key, setter|
+          sizing.public_send(setter, design[key]) unless design[key].nil?
+        end
         nil
       end
 
@@ -284,10 +321,13 @@ module OpenstudioStandards
         min_flow.nil? ? controller.autosizeMinimumOutdoorAirFlowRate : controller.setMinimumOutdoorAirFlowRate(min_flow)
         max_flow = Quantities.resolve(ventilation, 'max_oa_flow', :air_flow)
         controller.setMaximumOutdoorAirFlowRate(max_flow) unless max_flow.nil?
-        controller.setMinimumOutdoorAirSchedule(context.schedule(ventilation[:min_oa_sch_name])) if ventilation[:min_oa_sch_name]
-        controller.setMinimumLimitType(ventilation[:min_limit_type]) if ventilation[:min_limit_type]
+        if ventilation[:min_oa_sch_name]
+          apply_setting(controller, :setMinimumOutdoorAirSchedule, context.schedule(ventilation[:min_oa_sch_name]), 'ventilation.min_oa_sch_name')
+        end
+        apply_setting(controller, :setMinimumLimitType, ventilation[:min_limit_type], 'ventilation.min_limit_type') if ventilation[:min_limit_type]
         if ventilation[:min_oa_frac_sch_name]
-          controller.setMinimumFractionofOutdoorAirSchedule(context.schedule(ventilation[:min_oa_frac_sch_name]))
+          apply_setting(controller, :setMinimumFractionofOutdoorAirSchedule, context.schedule(ventilation[:min_oa_frac_sch_name]),
+                        'ventilation.min_oa_frac_sch_name')
         end
         if ventilation[:controller_mv_name] || ventilation[:sys_oa_method] || ventilation[:dcv]
           mechanical_ventilation = controller.controllerMechanicalVentilation
@@ -297,18 +337,48 @@ module OpenstudioStandards
         end
 
         economizer = oa_control[:economizer] || {}
-        controller.setEconomizerControlType(economizer[:type]) if economizer[:type]
+        apply_setting(controller, :setEconomizerControlType, economizer[:type], 'economizer.type') if economizer[:type]
         max_db = Quantities.resolve(economizer, 'max_db', :temperature)
         controller.setEconomizerMaximumLimitDryBulbTemperature(max_db) unless max_db.nil?
         min_db = Quantities.resolve(economizer, 'min_db', :temperature)
         controller.setEconomizerMinimumLimitDryBulbTemperature(min_db) unless min_db.nil?
+        max_enthalpy = Quantities.resolve(economizer, 'max_enth', :enthalpy)
+        controller.setEconomizerMaximumLimitEnthalpy(max_enthalpy) unless max_enthalpy.nil?
+        if economizer[:control_action]
+          apply_setting(controller, :setEconomizerControlActionType, economizer[:control_action], 'economizer.control_action')
+        end
+        apply_setting(controller, :setLockoutType, economizer[:lockout_type], 'economizer.lockout_type') if economizer[:lockout_type]
+        apply_setting(controller, :setMinimumLimitType, economizer[:min_limit_type], 'economizer.min_limit_type') if economizer[:min_limit_type]
         controller.resetEconomizerMinimumLimitDryBulbTemperature if economizer[:reset_min_db]
         controller.resetEconomizerMaximumLimitDryBulbTemperature if economizer[:reset_max_db]
         controller.resetEconomizerMaximumLimitEnthalpy if economizer[:reset_max_enthalpy]
         controller.resetMaximumFractionofOutdoorAirSchedule if economizer[:reset_max_oa_frac_sch]
-        controller.setMaximumFractionofOutdoorAirSchedule(context.schedule(economizer[:max_oa_frac_sch_name])) if economizer[:max_oa_frac_sch_name]
+        if economizer[:max_oa_frac_sch_name]
+          apply_setting(controller, :setMaximumFractionofOutdoorAirSchedule, context.schedule(economizer[:max_oa_frac_sch_name]),
+                        'economizer.max_oa_frac_sch_name')
+        end
         controller.setHeatRecoveryBypassControlType(economizer[:heat_recovery_bypass_ctrl_type]) if economizer[:heat_recovery_bypass_ctrl_type]
         nil
+      end
+
+      # Call an outdoor air controller setter and raise if OpenStudio rejects the value.
+      #
+      # OpenStudio setters return false, log a warning and leave the field unchanged when a value is
+      # invalid - a schedule whose type limits do not fit a fraction field, or a choice the field does
+      # not offer. Left unchecked, the spec builds a model without the setting it asked for.
+      #
+      # @param controller [OpenStudio::Model::ControllerOutdoorAir] the controller
+      # @param setter [Symbol] the setter method
+      # @param value [Object] the value or schedule
+      # @param key [String] the spec key the value came from, for the error message
+      # @return [void]
+      # @raise [ArgumentError] when the setter returns false
+      def self.apply_setting(controller, setter, value, key)
+        return if controller.public_send(setter, value)
+
+        shown = value.respond_to?(:name) ? "schedule '#{value.name}'" : "'#{value}'"
+        hint = value.is_a?(OpenStudio::Model::Schedule) ? ' (check its schedule type limits; a fraction field needs Fractional limits or none)' : ''
+        raise ArgumentError, "air loop outdoor air controller '#{controller.name}': OpenStudio rejected #{shown} for #{key}#{hint}"
       end
 
       # Place components on the outdoor air stream, outboard-most first.

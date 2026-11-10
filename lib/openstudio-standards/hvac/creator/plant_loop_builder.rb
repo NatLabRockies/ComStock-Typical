@@ -21,6 +21,7 @@ module OpenstudioStandards
 
         apply_sizing(loop, spec[:design_info] || {})
         apply_loop_settings(loop, spec)
+        apply_availability(loop, spec[:availability], context) if spec[:availability]
 
         # Loop-level setpoint managers go on before the equipment, as the legacy creators do: a
         # component may read the loop's setpoint at build time (the central air-source heat pump's
@@ -83,6 +84,24 @@ module OpenstudioStandards
         (spec[:additional_properties] || {}).each do |key, value|
           loop.additionalProperties.setFeature(key.to_s, value)
         end
+        nil
+      end
+
+      # Apply the loop's availability: a scheduled availability manager on the named schedule. Night
+      # cycling is an air-loop control, so a night_cycle given here is reported rather than dropped.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @param availability [Hash] the availability spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.apply_availability(loop, availability, context)
+        if availability[:schedule_name]
+          manager = OpenStudio::Model::AvailabilityManagerScheduled.new(context.model)
+          manager.setName("#{loop.name} Availability Manager")
+          manager.setSchedule(context.schedule(availability[:schedule_name]))
+          loop.addAvailabilityManager(manager)
+        end
+        context.warn("plant loop '#{loop.name}': availability.night_cycle applies to air loops only and is ignored") if availability[:night_cycle]
         nil
       end
 

@@ -201,7 +201,14 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::PumpConstantSpeed] the pump
       def self.build_pump_constant_speed(spec, context)
-        apply_pump_common(OpenStudio::Model::PumpConstantSpeed.new(context.model), spec)
+        pump = apply_pump_common(OpenStudio::Model::PumpConstantSpeed.new(context.model), spec)
+        # A power per unit flow implies the PowerPerFlow sizing method unless one is named.
+        method = spec[:des_power_siz_method] || ('PowerPerFlow' if spec[:w_per_gpm])
+        if method && !pump.setDesignPowerSizingMethod(method)
+          raise ArgumentError, "pump '#{spec[:name]}': OpenStudio rejected '#{method}' for des_power_siz_method"
+        end
+        pump.setDesignElectricPowerPerUnitFlowRate(spec[:w_per_gpm] / OpenStudio.convert(1.0, 'gal/min', 'm^3/s').get) if spec[:w_per_gpm]
+        pump
       end
 
       # @return [OpenStudio::Model::ModelObject] the headered pumps object

@@ -7,13 +7,23 @@ module OpenstudioStandards
     # Apply an HVAC creator spec to a model, building plant loops, air systems, and zone HVAC in
     # the order that lets name references resolve (plant loops, then air systems, then zones).
     #
+    # A strict build is for authored specs (hand-written or generated): it refuses a spec whose
+    # every value would not take effect. It validates the whole spec against the JSON Schema when
+    # the json_schemer gem is available, and raises on any warning instead of logging it - an
+    # unrecognized key, a schedule given to equipment that cannot take one, a night cycle on a
+    # plant loop. The system composers build non-strict, since they use a few internal keys the
+    # schema does not declare.
+    #
     # @param model [OpenStudio::Model::Model] the model to build into (zones must already exist)
     # @param spec [Hash] a spec conforming to the HVAC creator schema
+    # @param strict [Boolean] raise instead of warning, and check the spec against the schema
     # @return [OpenstudioStandards::HVAC::BuildContext] the build context, exposing the created
     #   loops and the collected log messages
-    def self.apply_hvac(model, spec)
+    # @raise [ArgumentError] on an invalid spec, and in strict mode on a schema error or warning
+    def self.apply_hvac(model, spec, strict: false)
       spec = ComponentFactory.deep_symbolize(spec)
-      context = BuildContext.new(model)
+      context = BuildContext.new(model, strict: strict)
+      check_schema(spec) if strict
 
       # Structural check first, so a malformed spec fails naming the offending path instead of
       # deep inside a builder with an OpenStudio-level message.
@@ -36,6 +46,22 @@ module OpenstudioStandards
 
       write_building_properties(model, spec)
       context
+    end
+
+    # Raise on any JSON Schema error in a spec (strict builds). Without the json_schemer gem the
+    # schema check is skipped with a log message; the strict build still raises on every warning.
+    #
+    # @param spec [Hash] the deep-symbolized spec
+    # @return [void]
+    # @raise [ArgumentError] listing every schema error
+    def self.check_schema(spec)
+      errors = Validation.schema_errors(spec)
+      if errors.nil?
+        OpenStudio.logFree(OpenStudio::Info, BuildContext::LOG_CHANNEL,
+                           'strict build: json_schemer is not installed, so the spec was not checked against the JSON Schema')
+        return
+      end
+      raise ArgumentError, "HVAC creator spec does not match the schema:\n  #{errors.join("\n  ")}" if errors.any?
     end
 
     # Create one constant schedule a spec declares.

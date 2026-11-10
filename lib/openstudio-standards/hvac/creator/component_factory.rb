@@ -94,8 +94,13 @@ module OpenstudioStandards
       def self.apply_common(object, spec, context)
         object.setName(spec[:name]) if spec[:name] && object.respond_to?(:setName)
 
-        if spec[:schedule_name] && object.respond_to?(:setAvailabilitySchedule)
-          object.setAvailabilitySchedule(context.schedule(spec[:schedule_name]))
+        if spec[:schedule_name]
+          if object.respond_to?(:setAvailabilitySchedule)
+            object.setAvailabilitySchedule(context.schedule(spec[:schedule_name]))
+          else
+            # A boiler or chiller has no availability schedule; saying so beats building it always on.
+            context.warn("schedule_name '#{spec[:schedule_name]}' ignored: #{spec[:obj_type]} '#{spec[:name]}' has no availability schedule")
+          end
         end
 
         # Connect the component's declared secondary side to the demand side of the named loop.
@@ -149,6 +154,7 @@ module OpenstudioStandards
         controller.setMinimumActuatedFlow(0.0)
         if cooling.is_initialized
           controller.setAction('Reverse')
+          controller.setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
         else
           controller.setControllerConvergenceTolerance(spec[:controller_convergence_tolerance] || 0.1)
         end

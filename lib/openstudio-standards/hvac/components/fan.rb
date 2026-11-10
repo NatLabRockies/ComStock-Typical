@@ -376,11 +376,24 @@ module OpenstudioStandards
         fan
       end
 
+      # Design power comes from the most specific input given: an electric power (W), else a power
+      # per unit flow (W/cfm), else the total efficiency with the pressure rise.
+      #
       # @return [OpenStudio::Model::FanSystemModel] the fan
       def self.build_fan_system_model(spec, context)
         fan = OpenStudio::Model::FanSystemModel.new(context.model)
-        pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
+        # FanSystemModel has no preset, so an override pressure rise is simply the pressure rise.
+        pressure = Quantities.resolve(spec, 'pressure_rise_override', :pressure) || Quantities.resolve(spec, 'pressure_rise', :pressure)
         fan.setDesignPressureRise(pressure) unless pressure.nil?
+        fan.setFanTotalEfficiency(spec[:fan_total_eff]) if spec[:fan_total_eff]
+        if spec[:fan_power_w]
+          fan.setDesignElectricPowerConsumption(spec[:fan_power_w])
+        elsif spec[:w_per_cfm]
+          fan.setDesignPowerSizingMethod('PowerPerFlow')
+          fan.setElectricPowerPerUnitFlowRate(spec[:w_per_cfm] / OpenStudio.convert(1.0, 'cfm', 'm^3/s').get)
+        elsif spec[:fan_total_eff]
+          fan.setDesignPowerSizingMethod('TotalEfficiencyAndPressure')
+        end
         fan.setMotorEfficiency(spec[:motor_eff]) if spec[:motor_eff]
         fan.setMotorInAirStreamFraction(spec[:motor_airstream_frac]) if spec[:motor_airstream_frac]
         fan.setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]

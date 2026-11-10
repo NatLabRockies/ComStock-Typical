@@ -1015,7 +1015,7 @@ module OpenstudioStandards
         }
 
         zone_specs = thermal_zones.map { |zone| vav_zone_spec(loop_name, zone.name.to_s, reheat_type, hot_water_loop) }
-        zone_specs.each { |spec| spec[:return_plenum_name] = return_plenum.name.to_s } if return_plenum
+        zone_specs.each { |spec| (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s } if return_plenum
 
         context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
         context.air_loop(loop_name)
@@ -1188,7 +1188,7 @@ module OpenstudioStandards
 
         water_reheat = !electric_reheat && !hot_water_loop.nil?
         zone_specs = thermal_zones.map { |zone| pvav_zone_spec(loop_name, zone.name.to_s, water_reheat, hot_water_loop, zn_htg_f) }
-        zone_specs.each { |spec| spec[:return_plenum_name] = return_plenum.name.to_s } if return_plenum
+        zone_specs.each { |spec| (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s } if return_plenum
 
         context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
         context.air_loop(loop_name)
@@ -1648,7 +1648,7 @@ module OpenstudioStandards
           name: loop_name,
           design_info: { des_cool_sat_f: clg_f, des_heat_sat_f: htg_f, load_type: 'VentilationRequirement',
                          sizing_option: 'Coincident', all_oa_in_cooling: true, all_oa_in_heating: true,
-                         central_heating_max_flow_ratio: 1.0 },
+                         des_heat_flow_ratio: 1.0 },
           availability: { schedule_name: op_sch, night_cycle: { control_type: 'CycleOnAnyZoneFansOnly' } },
           oa_control: doas_oa_control(loop_name, econo_ctrl_mthd, min_oa_sch, min_frac_oa_sch, demand_control_ventilation),
           supply_components: supply,
@@ -1831,7 +1831,7 @@ module OpenstudioStandards
           name: loop_name,
           design_info: { des_cool_sat_f: clg_f, des_heat_sat_f: htg_f, load_type: 'VentilationRequirement',
                          sizing_option: 'Coincident', all_oa_in_cooling: true, all_oa_in_heating: true,
-                         central_heating_max_flow_ratio: 1.0 },
+                         des_heat_flow_ratio: 1.0 },
           availability: { schedule_name: op_sch, night_cycle: { control_type: 'CycleOnAny' } },
           oa_control: doas_cold_supply_oa_control(loop_name, econo_ctrl_mthd, min_oa_sch, min_frac_oa_sch),
           supply_components: supply,
@@ -1951,7 +1951,7 @@ module OpenstudioStandards
             air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', name: "#{loop_name} Diffuser",
                                  vav: { min_flow_input_method: 'Constant', min_flow_frac: 0.1 } },
             zone_sizing: { clg_dsgn_sup_air_temp_f: 55.0, htg_dsgn_sup_air_temp_f: 55.0 },
-            humidistat: { humidifying_rh_sch_name: rh_sch_name }
+            humidistat: { humidifying_sch_name: rh_sch_name }
           }
         end
 
@@ -2051,9 +2051,9 @@ module OpenstudioStandards
             air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', name: "#{zone.name} VAV terminal",
                                  vav: { min_flow_input_method: 'Constant', min_flow_frac: 0.1 } },
             zone_sizing: { clg_dsgn_sup_air_temp_f: 55.0, htg_dsgn_sup_air_temp_f: 55.0 },
-            humidistat: { humidifying_rh_sch_name: rh_sch_name }
+            humidistat: { humidifying_sch_name: rh_sch_name }
           }
-          spec[:return_plenum_name] = return_plenum.name.to_s if return_plenum
+          (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s if return_plenum
           spec
         end
 
@@ -2127,7 +2127,7 @@ module OpenstudioStandards
             air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat', name: "#{loop_name} Diffuser" },
             zone_sizing: { clg_dsgn_sup_air_temp_f: 55.0, htg_dsgn_sup_air_temp_f: 104.0 }
           }
-          zone_spec[:humidistat] = { humidifying_rh_sch_name: rh_sch_name } if main_data_center
+          zone_spec[:humidistat] = { humidifying_sch_name: rh_sch_name } if main_data_center
           zone_specs << zone_spec
         end
 
@@ -3097,7 +3097,7 @@ module OpenstudioStandards
                     sens_eff_cool_100: 0.76, sens_eff_cool_75: 0.81, lat_eff_cool_100: 0.68, lat_eff_cool_75: 0.73 },
               supply_fan: zone_erv_fan("#{zone.name} ERV Supply Fan"),
               exhaust_fan: zone_erv_fan("#{zone.name} ERV Exhaust Fan"),
-              equipment_list_position: { cool_priority: 1, heat_priority: 1, sequential_cooling_fraction: 0.0, sequential_heating_fraction: 0.0 }
+              equipment_list_position: { cool_priority: 1, heat_priority: 1, sequential_cool_fraction: 0.0, sequential_heat_fraction: 0.0 }
             }],
             zone_sizing: { account_for_doas: true, doas_control_strategy: 'NeutralSupplyAir',
                            doas_low_setpoint_c: low_setpoint_c, doas_high_setpoint_c: high_setpoint_c }

@@ -16,6 +16,32 @@ Schema (draft 2020-12). Working examples live in
 [`creator/examples/`](../lib/openstudio-standards/hvac/creator/examples) and are exercised by the
 test suite, so they cannot drift from the code.
 
+## Strict builds
+
+```ruby
+OpenstudioStandards::HVAC.apply_hvac(model, spec, strict: true)
+```
+
+By default a spec builds as far as it can. A key the schema does not declare, or a value that
+cannot take effect, is logged as a warning and dropped. A strict build refuses such a spec, so a
+spec written by hand either builds exactly what it says or fails naming the part
+that would not take effect:
+
+- **Schema check.** The whole spec is validated against the JSON Schema first: undeclared keys
+  anywhere, values outside an enum, and wrong types. This needs the `json_schemer` gem. The
+  OpenStudio CLI does not ship it, so there the check is skipped with a log message.
+- **Warnings raise.** Every creator warning raises instead of being logged, for example:
+  - an unrecognized key on a component;
+  - a `schedule_name` on equipment with no availability schedule;
+  - a night cycle on a plant loop.
+
+Whether strict or not, a value OpenStudio rejects raises, naming the spec key. Examples are an
+outdoor-air fraction schedule whose type limits are not fractional, and a sizing or controller
+choice the field does not offer.
+
+The system composers build non-strict, because they use a few internal keys the schema does not
+declare (the DOAS terminal's economizing cooling-fraction override, for one).
+
 ## Build order
 
 Sections are built in a fixed order, and **a name may only reference something built before it**:
@@ -60,7 +86,8 @@ Objects are wired together by name, not by nesting:
   plant loop a coil or chiller connects to
 - `air_loop_name` — the air loop a zone's terminal attaches to
 - `cu_name` — the condensing unit a variable refrigerant flow terminal belongs to
-- `zone_name`, `control_zone_name`, `return_plenum_name` — thermal zones
+- `zone_name`, `control_zone_name`, and `air_path`'s `return_plenum`, `supply_plenum` and
+  `mixing_source` — thermal zones
 - `*_sch_name` — schedules
 
 A name the spec does not declare is assumed to already exist in the model, which is how a spec can

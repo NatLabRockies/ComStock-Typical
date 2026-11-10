@@ -92,6 +92,29 @@ module OpenstudioStandards
         warnings
       end
 
+      # Validate a spec against the creator JSON Schema.
+      #
+      # This catches what the structural check does not: misspelled or undeclared keys anywhere in
+      # the spec, values outside an enum, and wrong types. It needs the json_schemer gem, which the
+      # OpenStudio CLI does not ship, so it reports nil rather than failing when the gem is missing.
+      #
+      # @param spec [Hash] a creator spec (symbol or string keys)
+      # @return [Array<String>, nil] one message per schema error, each with its JSON pointer, or nil
+      #   when json_schemer is not available
+      def self.schema_errors(spec)
+        begin
+          require 'json_schemer'
+        rescue LoadError
+          return nil
+        end
+        @schemer ||= JSONSchemer.schema(JSON.parse(File.read(ComponentFactory::SCHEMA_PATH)))
+        document = JSON.parse(JSON.generate(spec))
+        @schemer.validate(document).map do |error|
+          pointer = error['data_pointer'].to_s.empty? ? '/' : error['data_pointer']
+          "#{pointer}: #{error['error'] || error['type']}"
+        end
+      end
+
       # Map every name a spec declares to its build position: the [section rank, entry index] pair.
       # Entries within a section build in listed order, so the index matters too - a plant loop may
       # not reference a loop listed after it. A secondary loop builds with its primary and so takes
