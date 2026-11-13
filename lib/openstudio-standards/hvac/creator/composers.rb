@@ -10,6 +10,8 @@ module OpenstudioStandards
     # Each composer reproduces the legacy method's default
     # naming so downstream standards code that finds equipment by name keeps working.
     module Composers
+      extend CheckedSetters
+
       # Compose a hot water loop, equivalent to +model_add_hw_loop+.
       #
       # @param model [OpenStudio::Model::Model] the model
@@ -448,13 +450,15 @@ module OpenstudioStandards
       # @return [Array<Array<Hash>>] the supply branches
       def self.cooling_tower_branches(loop_name, tower_type, fan_type, capacity_control, cells_per_tower,
                                       number_of_towers, range_r = nil, approach_r = nil)
-        obj_type, cell_control = case capacity_control
-                                 when 'Fluid Bypass' then ['CoolingTowerSingleSpeed', 'FluidBypass']
-                                 when 'Fan Cycling' then ['CoolingTowerSingleSpeed', 'FanCycling']
-                                 when 'TwoSpeed Fan' then ['CoolingTowerTwoSpeed', nil]
-                                 when 'Variable Speed Fan' then ['CoolingTowerVariableSpeed', nil]
-                                 else raise ArgumentError, "cw_loop composer does not support cooling tower capacity control '#{capacity_control}'"
-                                 end
+        # A single-speed tower's capacity control is its own field. The legacy method sent it to the
+        # cell control field, which OpenStudio refused, so a Fluid Bypass tower was built Fan Cycling.
+        obj_type, tower_control = case capacity_control
+                                  when 'Fluid Bypass' then ['CoolingTowerSingleSpeed', 'FluidBypass']
+                                  when 'Fan Cycling' then ['CoolingTowerSingleSpeed', 'FanCycling']
+                                  when 'TwoSpeed Fan' then ['CoolingTowerTwoSpeed', nil]
+                                  when 'Variable Speed Fan' then ['CoolingTowerVariableSpeed', nil]
+                                  else raise ArgumentError, "cw_loop composer does not support cooling tower capacity control '#{capacity_control}'"
+                                  end
         # Integer division mirrors the legacy sizing factor (0 for more than one tower).
         sizing_factor = 1 / number_of_towers
         Array.new(number_of_towers) do
@@ -464,7 +468,7 @@ module OpenstudioStandards
             sizing_factor: sizing_factor,
             num_cells: cells_per_tower
           }
-          tower[:cell_control] = cell_control if cell_control
+          tower[:capacity_control] = tower_control if tower_control
           tower.merge!(variable_speed_tower_fields(range_r, approach_r)) if obj_type == 'CoolingTowerVariableSpeed'
           [tower]
         end
@@ -2337,7 +2341,8 @@ module OpenstudioStandards
       # @param model [OpenStudio::Model::Model] the model
       # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] the zones to serve
       # @param hvac_op_sch [OpenStudio::Model::Schedule, nil] HVAC operating schedule (defaults to always on)
-      # @param fan_control_type [String] the unit heater fan control type
+      # @param fan_control_type [String] the unit heater fan control type, 'OnOff' or 'Continuous'
+      #   ('ConstantVolume', the legacy default, builds 'OnOff')
       # @param fan_pressure_rise [Double] fan pressure rise (in H2O) — accepted for signature parity; the shared fan creator ignores it
       # @param heating_type [String] 'NaturalGas'/'Gas', 'Electricity'/'Electric', or a 'DistrictHeating*' type (with a hot water loop)
       # @param hot_water_loop [OpenStudio::Model::PlantLoop, nil] hot water loop for a water heating coil
@@ -2357,7 +2362,9 @@ module OpenstudioStandards
                           rated_inlet_air_temperature: 60.0,
                           rated_outlet_air_temperature: 104.0)
         op_sch = hvac_op_sch ? hvac_op_sch.name.get : 'AlwaysOn'
-        control_type = fan_control_type || 'ConstantVolume'
+        # OpenStudio's unit heater fan control is 'OnOff' or 'Continuous'. 'ConstantVolume', the legacy
+        # default, is neither: OpenStudio refused it and the fan stayed 'OnOff', which is kept here.
+        control_type = [nil, 'ConstantVolume'].include?(fan_control_type) ? 'OnOff' : fan_control_type
 
         unit_names = []
         zone_specs = thermal_zones.map do |zone|
@@ -2648,7 +2655,7 @@ module OpenstudioStandards
       #
       # @param model [OpenStudio::Model::Model] the model
       # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] the zones to serve
-      # @param heating_type [String] 'NaturalGas'/'Gas' or 'Electric'
+      # @param heating_type [String] 'NaturalGas'/'Gas' or 'Electricity'/'Electric'
       # @param combustion_efficiency [Double] combustion efficiency (fraction)
       # @param control_type [String] the radiant temperature control type
       # @return [Array<OpenStudio::Model::ZoneHVACHighTemperatureRadiant>] the created radiant heaters
@@ -2656,7 +2663,13 @@ module OpenstudioStandards
                                  heating_type: 'NaturalGas',
                                  combustion_efficiency: 0.8,
                                  control_type: 'MeanAirTemperature')
-        fuel = [nil, 'NaturalGas', 'Gas'].include?(heating_type) ? 'NaturalGas' : heating_type
+        # 'Electric' is the spelling the other composers accept; OpenStudio's fuel is 'Electricity'.
+        # The legacy method passed 'Electric' through, which OpenStudio refused, leaving the heater on gas.
+        fuel = case heating_type
+               when nil, 'NaturalGas', 'Gas' then 'NaturalGas'
+               when 'Electric' then 'Electricity'
+               else heating_type
+               end
 
         radiant_names = []
         zone_specs = thermal_zones.map do |zone|
@@ -2693,9 +2706,15 @@ module OpenstudioStandards
       # Compose a split-system air conditioner (one air loop serving all zones), equivalent to
       # +model_add_split_ac+.
       #
-      # A constant-volume air handler with a DX cooling coil, an optional gas or heat-pump main heating
-      # coil, an optional electric or gas backup coil, an outdoor air system, a single-zone-reheat
-      # supply-air setpoint, and an uncontrolled diffuser per zone.
+      # An air handler with a DX cooling coil, an optional gas or heat-pump main heating coil, an
+      # optional electric or gas backup coil, an outdoor air system, a single-zone-reheat supply-air
+      # setpoint, and an uncontrolled diffuser per zone.
+      #
+      # A constant-volume fan and the coils sit directly on the air loop. A cycling fan is a
+      # FanOnOff, which OpenStudio only accepts inside a unitary system, so the cycling system wraps
+      # the fan and coils in an AirLoopHVACUnitarySystem controlled from the first zone. This differs
+      # from +model_add_split_ac+ on purpose: it adds the FanOnOff to the air loop, OpenStudio
+      # refuses, and its cycling system is built with no supply fan.
       #
       # @param model [OpenStudio::Model::Model] the model
       # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] the zones to serve
@@ -2718,14 +2737,19 @@ module OpenstudioStandards
         loop_name = "#{thermal_zones.map { |zone| zone.name }.join(' - ')} SAC"
         op_sch = hvac_op_sch ? hvac_op_sch.name.get : 'AlwaysOn'
         oa_sch = oa_damper_sch ? oa_damper_sch.name.get : 'AlwaysOn'
-        fan_preset = fan_type == 'ConstantVolume' ? 'Split_AC_CAV_Fan' : 'Split_AC_Cycling_Fan'
-        fan_obj = fan_type == 'ConstantVolume' ? 'FanConstantVolume' : 'FanOnOff'
-
-        # supply airflow order (nearest the OA mixing box first): cooling, main heating, backup, fan
-        supply = [split_ac_cooling_coil(loop_name, cooling_type),
-                  split_ac_heating_coil(loop_name, heating_type),
-                  split_ac_supplemental_coil(loop_name, supplemental_heating_type),
-                  { obj_type: fan_obj, name: "#{loop_name} Fan", preset: fan_preset, enduse_subcat: 'CAV System Fans' }].compact
+        coils = [split_ac_cooling_coil(loop_name, cooling_type),
+                 split_ac_heating_coil(loop_name, heating_type),
+                 split_ac_supplemental_coil(loop_name, supplemental_heating_type)].compact
+        supply = case fan_type
+                 when 'ConstantVolume'
+                   # supply airflow order (nearest the OA mixing box first): cooling, main heating, backup, fan
+                   coils + [{ obj_type: 'FanConstantVolume', name: "#{loop_name} Fan", preset: 'Split_AC_CAV_Fan',
+                              enduse_subcat: 'CAV System Fans' }]
+                 when 'Cycling'
+                   [split_ac_unitary_spec(loop_name, op_sch, thermal_zones[0].name.to_s, coils, heating_type)]
+                 else
+                   raise ArgumentError, "split_ac composer does not support fan_type '#{fan_type}'"
+                 end
 
         economizer = { reset_min_db: true }
         economizer[:max_oa_frac_sch_name] = econ_max_oa_frac_sch.name.get if econ_max_oa_frac_sch
@@ -2750,6 +2774,30 @@ module OpenstudioStandards
 
         context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
         context.air_loop(loop_name)
+      end
+
+      # The unitary system of a cycling split AC: the cycling fan and the coils, drawn through in the
+      # order the constant-volume system places them. The fan cycles with the load (an always-off
+      # operating mode schedule), and the system is controlled from +control_zone_name+. Of two
+      # heating coils the second is the backup; a lone backup coil is the system's heating coil.
+      #
+      # @param coils [Array<Hash>] the cooling, main heating, and backup coil specs, in that order
+      # @return [Hash] the AirLoopHVACUnitarySystem component spec
+      def self.split_ac_unitary_spec(loop_name, op_sch, control_zone_name, coils, heating_type)
+        heat_pump = heating_type == 'Single Speed Heat Pump'
+        spec = {
+          obj_type: 'AirLoopHVACUnitarySystem',
+          name: "#{loop_name} Unitary #{heat_pump ? 'HP' : 'AC'}",
+          schedule_name: op_sch,
+          # The unitary system's load control needs its thermostat zone; EnergyPlus rejects it blank.
+          control_zone_name: control_zone_name,
+          fan_operation: { placement: 'DrawThrough', op_mode_sch_name: 'AlwaysOff' },
+          components: [{ obj_type: 'FanOnOff', name: "#{loop_name} Fan", preset: 'Split_AC_Cycling_Fan',
+                         enduse_subcat: 'CAV System Fans' }] + coils
+        }
+        # A heat pump hands over to its backup heater below 40 F outdoors.
+        spec[:supplemental_max_oat_f] = 40.0 if heat_pump
+        spec
       end
 
       # The split-AC cooling coil spec (two-speed default curves, single-speed Split-AC curves, or
@@ -2999,7 +3047,7 @@ module OpenstudioStandards
           unless model.getScheduleConstantByName(avail_sch_name).is_initialized
             schedule = OpenStudio::Model::ScheduleConstant.new(model)
             schedule.setName(avail_sch_name)
-            schedule.setValue(1)
+            checked(schedule).setValue(1)
           end
 
           sensor_name = "#{OpenstudioStandards::HVAC.ems_friendly_name(zone_name_clean)}_Clg_Load_Sensor"
@@ -3174,7 +3222,7 @@ module OpenstudioStandards
         # actuates it as one.
         hx_temp_sch = OpenStudio::Model::ScheduleConstant.new(model)
         hx_temp_sch.setName('Ground HX Temp Sch')
-        hx_temp_sch.setValue(24.0)
+        checked(hx_temp_sch).setValue(24.0)
 
         loop_spec = {
           name: name,

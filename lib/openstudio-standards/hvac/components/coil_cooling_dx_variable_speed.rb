@@ -13,29 +13,29 @@ module OpenstudioStandards
         rated_capacity = Quantities.resolve(spec, 'rated_total_capacity', :capacity)
         rated_airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
         min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
-        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
-        coil.setEnergyPartLoadFractionCurve(context.curve(spec[:plf_curve])) if spec[:plf_curve]
-        coil.setBasinHeaterCapacity(spec[:basin_heater_capacity_w]) if spec[:basin_heater_capacity_w]
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        checked(coil).setEnergyPartLoadFractionCurve(context.curve(spec[:plf_curve])) if spec[:plf_curve]
+        checked(coil).setBasinHeaterCapacity(spec[:basin_heater_capacity_w]) if spec[:basin_heater_capacity_w]
         basin_setpoint = Quantities.resolve(spec, 'basin_heater_setpoint', :temperature)
-        coil.setBasinHeaterSetpointTemperature(basin_setpoint) unless basin_setpoint.nil?
+        checked(coil).setBasinHeaterSetpointTemperature(basin_setpoint) unless basin_setpoint.nil?
 
         (spec[:speeds] || []).each do |raw|
           speed = symbolize(raw)
           data = OpenStudio::Model::CoilCoolingDXVariableSpeedSpeedData.new(context.model)
-          data.setReferenceUnitGrossRatedCoolingCOP(speed[:cop]) if speed[:cop]
-          data.setReferenceUnitGrossRatedSensibleHeatRatio(speed[:shr]) if speed[:shr]
+          checked(data).setReferenceUnitGrossRatedCoolingCOP(speed[:cop]) if speed[:cop]
+          checked(data).setReferenceUnitGrossRatedSensibleHeatRatio(speed[:shr]) if speed[:shr]
           capacity = speed[:capacity_w] || (speed[:capacity_frac] && rated_capacity ? speed[:capacity_frac] * rated_capacity : nil)
-          data.setReferenceUnitGrossRatedTotalCoolingCapacity(capacity) unless capacity.nil?
+          checked(data).setReferenceUnitGrossRatedTotalCoolingCapacity(capacity) unless capacity.nil?
           flow = speed[:flow_m3s] || (speed[:flow_frac] && rated_airflow ? speed[:flow_frac] * rated_airflow : nil)
-          data.setReferenceUnitRatedAirFlowRate(flow) unless flow.nil?
+          checked(data).setReferenceUnitRatedAirFlowRate(flow) unless flow.nil?
           apply_variable_speed_curves(data, speed[:curves], context) if speed[:curves]
-          coil.addSpeed(data)
+          checked(coil).addSpeed(data)
         end
 
         level = spec[:nominal_speed_level] || coil.speeds.size
-        coil.setNominalSpeedLevel(level) if level.positive?
-        coil.setGrossRatedTotalCoolingCapacityAtSelectedNominalSpeedLevel(rated_capacity) unless rated_capacity.nil?
-        coil.setRatedAirFlowRateAtSelectedNominalSpeedLevel(rated_airflow) unless rated_airflow.nil?
+        checked(coil).setNominalSpeedLevel(level) if level.positive?
+        checked(coil).setGrossRatedTotalCoolingCapacityAtSelectedNominalSpeedLevel(rated_capacity) unless rated_capacity.nil?
+        checked(coil).setRatedAirFlowRateAtSelectedNominalSpeedLevel(rated_airflow) unless rated_airflow.nil?
         coil
       end
 
@@ -47,10 +47,10 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_variable_speed_curves(data, curves, context)
         curves = symbolize(curves)
-        data.setTotalCoolingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
-        data.setTotalCoolingCapacityFunctionofAirFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
-        data.setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
-        data.setEnergyInputRatioFunctionofAirFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
+        checked(data).setTotalCoolingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
+        checked(data).setTotalCoolingCapacityFunctionofAirFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
+        checked(data).setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
+        checked(data).setEnergyInputRatioFunctionofAirFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
         nil
       end
     end

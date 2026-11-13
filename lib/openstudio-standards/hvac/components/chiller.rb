@@ -31,27 +31,35 @@ module OpenstudioStandards
       def self.build_chiller_electric_eir(spec, context)
         # The single-argument constructor supplies default performance curves.
         chiller = OpenStudio::Model::ChillerElectricEIR.new(context.model)
-        chiller.setReferenceCOP(spec[:cop]) if spec[:cop]
+        checked(chiller).setReferenceCOP(spec[:cop]) if spec[:cop]
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        chiller.setReferenceCapacity(capacity) unless capacity.nil?
+        checked(chiller).setReferenceCapacity(capacity) unless capacity.nil?
         leaving_chw = Quantities.resolve(spec, 'leaving_chw_temp', :temperature)
-        chiller.setReferenceLeavingChilledWaterTemperature(leaving_chw) unless leaving_chw.nil?
+        checked(chiller).setReferenceLeavingChilledWaterTemperature(leaving_chw) unless leaving_chw.nil?
         entering_cw = Quantities.resolve(spec, 'entering_cw_temp', :temperature)
-        chiller.setReferenceEnteringCondenserFluidTemperature(entering_cw) unless entering_cw.nil?
+        checked(chiller).setReferenceEnteringCondenserFluidTemperature(entering_cw) unless entering_cw.nil?
         chw_flow = Quantities.resolve(spec, 'chw_flow', :water_flow)
-        chiller.setReferenceChilledWaterFlowRate(chw_flow) unless chw_flow.nil?
+        checked(chiller).setReferenceChilledWaterFlowRate(chw_flow) unless chw_flow.nil?
         cw_flow = Quantities.resolve(spec, 'cw_flow', :water_flow)
-        chiller.setReferenceCondenserFluidFlowRate(cw_flow) unless cw_flow.nil?
+        checked(chiller).setReferenceCondenserFluidFlowRate(cw_flow) unless cw_flow.nil?
         lower_limit = Quantities.resolve(spec, 'leaving_chw_lower_limit', :temperature)
-        chiller.setLeavingChilledWaterLowerTemperatureLimit(lower_limit) unless lower_limit.nil?
-        chiller.setMinimumPartLoadRatio(spec[:min_plr]) if spec[:min_plr]
-        chiller.setMaximumPartLoadRatio(spec[:max_plr]) if spec[:max_plr]
-        chiller.setOptimumPartLoadRatio(spec[:opt_plr]) if spec[:opt_plr]
-        chiller.setMinimumUnloadingRatio(spec[:min_unloading_ratio]) if spec[:min_unloading_ratio]
-        chiller.setChillerFlowMode(spec[:flow_mode]) if spec[:flow_mode]
-        chiller.setSizingFactor(spec[:sizing_factor]) if spec[:sizing_factor]
+        checked(chiller).setLeavingChilledWaterLowerTemperatureLimit(lower_limit) unless lower_limit.nil?
+        checked(chiller).setMinimumPartLoadRatio(spec[:min_plr]) if spec[:min_plr]
+        checked(chiller).setMaximumPartLoadRatio(spec[:max_plr]) if spec[:max_plr]
+        checked(chiller).setOptimumPartLoadRatio(spec[:opt_plr]) if spec[:opt_plr]
+        checked(chiller).setMinimumUnloadingRatio(spec[:min_unloading_ratio]) if spec[:min_unloading_ratio]
+        checked(chiller).setChillerFlowMode(spec[:flow_mode]) if spec[:flow_mode]
+        checked(chiller).setSizingFactor(spec[:sizing_factor]) if spec[:sizing_factor]
+        # A chiller is water cooled exactly when it is on a condenser loop: OpenStudio refuses
+        # WaterCooled on a chiller that is not on one, and connecting it (condenser_loop_name, after
+        # this builder) sets WaterCooled itself, whatever was set before. So only the other condenser
+        # types are set here, and a spec whose type and loop disagree is refused.
         condenser_type = spec[:condenser_type] || (spec[:condenser_loop_name] ? 'WaterCooled' : 'AirCooled')
-        chiller.setCondenserType(condenser_type)
+        if (condenser_type == 'WaterCooled') != !spec[:condenser_loop_name].nil?
+          needs = spec[:condenser_loop_name] ? 'cannot have' : 'needs'
+          raise ArgumentError, "chiller '#{spec[:name]}': condenser_type '#{condenser_type}' #{needs} a condenser_loop_name"
+        end
+        checked(chiller, 'condenser_type').setCondenserType(condenser_type) unless condenser_type == 'WaterCooled'
         chiller
       end
     end

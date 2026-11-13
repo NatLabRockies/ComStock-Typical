@@ -8,10 +8,10 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::EvaporativeCoolerDirectResearchSpecial] the cooler
       def self.build_evaporative_cooler_direct(spec, context)
         cooler = OpenStudio::Model::EvaporativeCoolerDirectResearchSpecial.new(context.model, context.model.alwaysOnDiscreteSchedule)
-        cooler.setCoolerDesignEffectiveness(spec[:design_effectiveness]) if spec[:design_effectiveness]
-        cooler.setRecirculatingWaterPumpPowerConsumption(spec[:water_pump_power_w]) if spec[:water_pump_power_w]
-        cooler.setWaterPumpPowerSizingFactor(spec[:water_pump_power_sizing_factor]) if spec[:water_pump_power_sizing_factor]
-        cooler.setBlowdownConcentrationRatio(spec[:blowdown_concentration_ratio]) if spec[:blowdown_concentration_ratio]
+        checked(cooler).setCoolerDesignEffectiveness(spec[:design_effectiveness]) if spec[:design_effectiveness]
+        checked(cooler).setRecirculatingWaterPumpPowerConsumption(spec[:water_pump_power_w]) if spec[:water_pump_power_w]
+        checked(cooler).setWaterPumpPowerSizingFactor(spec[:water_pump_power_sizing_factor]) if spec[:water_pump_power_sizing_factor]
+        checked(cooler).setBlowdownConcentrationRatio(spec[:blowdown_concentration_ratio]) if spec[:blowdown_concentration_ratio]
         cooler.autosizePrimaryAirDesignFlowRate if spec[:autosize_primary_air]
         cooler.autosizeRecirculatingWaterPumpPowerConsumption if spec[:autosize_water_pump]
         cooler

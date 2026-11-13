@@ -84,6 +84,14 @@ class TestHVACCreatorExamples < Minitest::Test
     end
   end
 
+  # An example must not teach a key that has no effect: every key it sets is read by a builder.
+  def test_no_example_sets_a_key_no_builder_reads
+    example_paths.each do |path|
+      context = @hvac.apply_hvac(model_with_zones, JSON.parse(File.read(path)))
+      assert_empty(context.unread_keys, "#{File.basename(path)} sets keys no builder reads")
+    end
+  end
+
   # Every example must translate, so an example cannot teach a spec that produces a model EnergyPlus
   # would reject.
   def test_every_example_forward_translates

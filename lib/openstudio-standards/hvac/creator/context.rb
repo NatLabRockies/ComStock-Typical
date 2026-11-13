@@ -25,12 +25,20 @@ module OpenstudioStandards
       # @return [Boolean] whether a warning raises instead of being logged (see {#warn})
       attr_reader :strict
 
+      # @return [OpenstudioStandards::HVAC::SpecAudit] records which spec keys the builders read
+      attr_reader :audit
+
+      # @return [Array<String>] the spec paths no builder read, set when {HVAC.apply_hvac} finishes
+      attr_accessor :unread_keys
+
       # @param model [OpenStudio::Model::Model] the model under construction
       # @param strict [Boolean] raise on the first warning: something in the spec is unrecognized or
       #   cannot take effect, so the model would not be the one the spec describes
       def initialize(model, strict: false)
         @model = model
         @strict = strict
+        @audit = SpecAudit.new
+        @unread_keys = []
         @plant_loops = {}
         @air_loops = {}
         @vrf_units = {}

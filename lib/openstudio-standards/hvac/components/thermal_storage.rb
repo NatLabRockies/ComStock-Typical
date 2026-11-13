@@ -8,7 +8,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ThermalStorageIceDetailed] the ice storage
       def self.build_ice_storage(spec, context)
         ice = OpenStudio::Model::ThermalStorageIceDetailed.new(context.model)
-        ice.setCapacity(spec[:capacity_gj]) if spec[:capacity_gj]
+        checked(ice).setCapacity(spec[:capacity_gj]) if spec[:capacity_gj]
         ice
       end
     end

@@ -39,11 +39,11 @@ module OpenstudioStandards
         coil = OpenStudio::Model::CoilCoolingDXTwoSpeed.new(context.model)
         apply_coil_preset(coil, spec, context)
         high = Quantities.resolve(spec, 'hs_rated_capacity', :capacity)
-        coil.setRatedHighSpeedTotalCoolingCapacity(high) unless high.nil?
-        coil.setRatedHighSpeedCOP(spec[:hs_rated_cop]) if spec[:hs_rated_cop]
+        checked(coil).setRatedHighSpeedTotalCoolingCapacity(high) unless high.nil?
+        checked(coil).setRatedHighSpeedCOP(spec[:hs_rated_cop]) if spec[:hs_rated_cop]
         low = Quantities.resolve(spec, 'ls_rated_capacity', :capacity)
-        coil.setRatedLowSpeedTotalCoolingCapacity(low) unless low.nil?
-        coil.setRatedLowSpeedCOP(spec[:ls_rated_cop]) if spec[:ls_rated_cop]
+        checked(coil).setRatedLowSpeedTotalCoolingCapacity(low) unless low.nil?
+        checked(coil).setRatedLowSpeedCOP(spec[:ls_rated_cop]) if spec[:ls_rated_cop]
         coil
       end
     end

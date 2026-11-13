@@ -8,15 +8,15 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::PlantComponentTemperatureSource] the temperature source
       def self.build_plant_temperature_source(spec, context)
         source = OpenStudio::Model::PlantComponentTemperatureSource.new(context.model)
-        source.setTemperatureSpecificationType(spec[:temp_spec_type]) if spec[:temp_spec_type]
+        checked(source).setTemperatureSpecificationType(spec[:temp_spec_type]) if spec[:temp_spec_type]
         temp = Quantities.resolve(spec, 'source_temp', :temperature)
-        source.setSourceTemperature(temp) unless temp.nil?
+        checked(source).setSourceTemperature(temp) unless temp.nil?
         # A named source schedule is a Schedule:Constant, because the ground-heat-exchanger EMS
         # actuates it as one. It is created here if the model does not already carry it.
         if spec[:source_temp_schedule_name]
           schedule = OpenstudioStandards::Schedules.create_schedule_constant(context.model, temp || 24.0,
                                                                             name: spec[:source_temp_schedule_name])
-          source.setSourceTemperatureSchedule(schedule)
+          checked(source).setSourceTemperatureSchedule(schedule)
         end
         source
       end
@@ -35,7 +35,7 @@ module OpenstudioStandards
         if capacity.nil? || spec[:autosize]
           object.autosizeNominalCapacity
         else
-          object.setNominalCapacity(capacity)
+          checked(object).setNominalCapacity(capacity)
         end
         object
       end

@@ -11,8 +11,8 @@ module OpenstudioStandards
     # every value would not take effect. It validates the whole spec against the JSON Schema when
     # the json_schemer gem is available, and raises on any warning instead of logging it - an
     # unrecognized key, a schedule given to equipment that cannot take one, a night cycle on a
-    # plant loop. The system composers build non-strict, since they use a few internal keys the
-    # schema does not declare.
+    # plant loop, a key no builder read. The system composers build non-strict, since they use a
+    # few internal keys the schema does not declare.
     #
     # @param model [OpenStudio::Model::Model] the model to build into (zones must already exist)
     # @param spec [Hash] a spec conforming to the HVAC creator schema
@@ -21,31 +21,66 @@ module OpenstudioStandards
     #   loops and the collected log messages
     # @raise [ArgumentError] on an invalid spec, and in strict mode on a schema error or warning
     def self.apply_hvac(model, spec, strict: false)
-      spec = ComponentFactory.deep_symbolize(spec)
       context = BuildContext.new(model, strict: strict)
+      # Wrapped so the build can tell which keys the builders read (see SpecAudit) and name the
+      # spec path an error came from.
+      spec = SpecHash.wrap(spec, context.audit)
       check_schema(spec) if strict
 
       # Structural check first, so a malformed spec fails naming the offending path instead of
       # deep inside a builder with an OpenStudio-level message.
       Validation.check(spec).each { |warning| context.warn(warning) }
 
-      # Schedules first: any section may name one, including the loop-level setpoint managers that
-      # are placed before their loop's equipment exists.
-      (spec[:schedules] || []).each { |schedule_spec| build_schedule(schedule_spec, context) }
+      context.audit.recording do
+        # Schedules first: any section may name one, including the loop-level setpoint managers that
+        # are placed before their loop's equipment exists.
+        build_section(spec, :schedules) { |schedule_spec| build_schedule(schedule_spec, context) }
 
-      (spec[:plant_loop_info] || []).each { |loop_spec| PlantLoopBuilder.build(loop_spec, context) }
-      (spec[:vrf_info] || []).each { |vrf_spec| VrfBuilder.build(vrf_spec, context) }
-      (spec[:air_system_info] || []).each { |air_spec| AirLoopBuilder.build(air_spec, context) }
-      (spec[:doas_info] || []).each { |doas_spec| DoasBuilder.build(doas_spec, context) }
-      (spec[:zone_info] || []).each { |zone_spec| ZoneBuilder.build(zone_spec, context) }
+        build_section(spec, :plant_loop_info) { |loop_spec| PlantLoopBuilder.build(loop_spec, context) }
+        build_section(spec, :vrf_info) { |vrf_spec| VrfBuilder.build(vrf_spec, context) }
+        build_section(spec, :air_system_info) { |air_spec| AirLoopBuilder.build(air_spec, context) }
+        build_section(spec, :doas_info) { |doas_spec| DoasBuilder.build(doas_spec, context) }
+        build_section(spec, :zone_info) { |zone_spec| ZoneBuilder.build(zone_spec, context) }
 
-      # Deferred cross-loop passes declared on plant loops, applied after all loops and zones exist.
-      PostSteps.apply(spec, context)
-      # EMS last, so programs may reference any HVAC object built above by name.
-      (spec[:ems_info] || []).each { |ems_spec| EmsBuilder.build(ems_spec, context) }
+        # Deferred cross-loop passes declared on plant loops, applied after all loops and zones exist.
+        PostSteps.apply(spec, context)
+        # EMS last, so programs may reference any HVAC object built above by name.
+        build_section(spec, :ems_info) { |ems_spec| EmsBuilder.build(ems_spec, context) }
 
-      write_building_properties(model, spec)
+        write_building_properties(model, spec)
+      end
+      report_unread(spec, context)
       context
+    end
+
+    # Build every entry of one spec section, in listed order. An error raised while building an
+    # entry names the entry's spec path.
+    #
+    # @param spec [Hash] the spec
+    # @param section [Symbol] the section key, e.g. :plant_loop_info
+    # @yield [entry] builds one entry
+    # @return [void]
+    def self.build_section(spec, section)
+      (spec[section] || []).each { |entry| SpecError.at(entry) { yield entry } }
+      nil
+    end
+
+    # Record the spec keys no builder read (see SpecAudit), and refuse them in a strict build: a key
+    # nothing read has no effect on the model.
+    #
+    # @param spec [OpenstudioStandards::HVAC::SpecHash] the wrapped spec
+    # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+    # @return [void]
+    # @raise [ArgumentError] in a strict build, listing the unread keys
+    def self.report_unread(spec, context)
+      context.unread_keys = context.audit.unread(spec)
+      return if context.unread_keys.empty?
+
+      message = "no builder read these spec keys, so they have no effect:\n  #{context.unread_keys.join("\n  ")}"
+      raise ArgumentError, "strict HVAC creator spec: #{message}" if context.strict
+
+      OpenStudio.logFree(OpenStudio::Info, BuildContext::LOG_CHANNEL, message)
+      nil
     end
 
     # Raise on any JSON Schema error in a spec (strict builds). Without the json_schemer gem the
@@ -98,9 +133,9 @@ module OpenstudioStandards
       return if spec[:custom_system_type].nil? && spec[:description].nil? && spec[:schema_version].nil?
 
       properties = model.getBuilding.additionalProperties
-      properties.setFeature('custom_system_type', spec[:custom_system_type]) if spec[:custom_system_type]
-      properties.setFeature('custom_system_description', spec[:description]) if spec[:description]
-      properties.setFeature('hvac_schema_version', spec[:schema_version]) if spec[:schema_version]
+      CheckedSetters.checked(properties).setFeature('custom_system_type', spec[:custom_system_type]) if spec[:custom_system_type]
+      CheckedSetters.checked(properties).setFeature('custom_system_description', spec[:description]) if spec[:description]
+      CheckedSetters.checked(properties).setFeature('hvac_schema_version', spec[:schema_version]) if spec[:schema_version]
       nil
     end
   end

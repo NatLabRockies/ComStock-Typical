@@ -9,6 +9,8 @@ module OpenstudioStandards
     # branches, and supply outlet, connecting demand-side equipment, and placing the loop setpoint
     # managers. See the two-layer architecture in the implementation plan.
     module PlantLoopBuilder
+      extend CheckedSetters
+
       # Build a plant loop and connect its components.
       #
       # @param spec [Hash] a plantLoop spec
@@ -34,7 +36,7 @@ module OpenstudioStandards
         place_series_on_node(build_all(spec[:supply_inlet_components], context), loop.supplyInletNode)
         (spec[:supply_branches] || []).each { |branch| place_branch(loop, build_all(branch, context)) }
         place_series_on_node(build_all(spec[:supply_outlet_components], context), loop.supplyOutletNode)
-        build_all(spec[:demand_components], context).each { |component| loop.addDemandBranchForComponent(component) }
+        build_all(spec[:demand_components], context).each { |component| checked(loop).addDemandBranchForComponent(component) }
         place_series_on_node(build_all(spec[:demand_inlet_components], context), loop.demandInletNode)
 
         # Most loops carry the conventional adiabatic bypass and outlet pipes; a loop may opt out.
@@ -54,14 +56,14 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_sizing(loop, design)
         sizing = loop.sizingPlant
-        sizing.setLoopType(design[:loop_type]) if design[:loop_type]
+        checked(sizing).setLoopType(design[:loop_type]) if design[:loop_type]
         exit_temp = Quantities.resolve(design, 'supply_temp', :temperature)
-        sizing.setDesignLoopExitTemperature(exit_temp) unless exit_temp.nil?
+        checked(sizing).setDesignLoopExitTemperature(exit_temp) unless exit_temp.nil?
         delta = Quantities.resolve(design, 'temp_delta', :temperature_difference)
-        sizing.setLoopDesignTemperatureDifference(delta) unless delta.nil?
-        sizing.setSizingOption(design[:sizing_option]) if design[:sizing_option]
-        sizing.setZoneTimestepsinAveragingWindow(design[:averaging_window]) if design[:averaging_window]
-        sizing.setCoincidentSizingFactorMode(design[:coincident_sizing_factor_mode]) if design[:coincident_sizing_factor_mode]
+        checked(sizing).setLoopDesignTemperatureDifference(delta) unless delta.nil?
+        checked(sizing).setSizingOption(design[:sizing_option]) if design[:sizing_option]
+        checked(sizing).setZoneTimestepsinAveragingWindow(design[:averaging_window]) if design[:averaging_window]
+        checked(sizing).setCoincidentSizingFactorMode(design[:coincident_sizing_factor_mode]) if design[:coincident_sizing_factor_mode]
         nil
       end
 
@@ -71,18 +73,18 @@ module OpenstudioStandards
       # @param spec [Hash] the plantLoop spec
       # @return [void]
       def self.apply_loop_settings(loop, spec)
-        loop.setFluidType(spec[:fluid_type]) if spec[:fluid_type]
-        loop.setGlycolConcentration((spec[:glycol_percent] * 100).round) if spec[:glycol_percent]
-        loop.setLoadDistributionScheme(spec[:load_distribution_scheme]) if spec[:load_distribution_scheme]
-        loop.setCommonPipeSimulation(spec[:common_pipe_sim]) if spec[:common_pipe_sim]
+        checked(loop).setFluidType(spec[:fluid_type]) if spec[:fluid_type]
+        checked(loop).setGlycolConcentration((spec[:glycol_percent] * 100).round) if spec[:glycol_percent]
+        checked(loop).setLoadDistributionScheme(spec[:load_distribution_scheme]) if spec[:load_distribution_scheme]
+        checked(loop).setCommonPipeSimulation(spec[:common_pipe_sim]) if spec[:common_pipe_sim]
         min_temp = Quantities.resolve(spec, 'min_loop_temp', :temperature)
-        loop.setMinimumLoopTemperature(min_temp) unless min_temp.nil?
+        checked(loop).setMinimumLoopTemperature(min_temp) unless min_temp.nil?
         max_temp = Quantities.resolve(spec, 'max_loop_temp', :temperature)
-        loop.setMaximumLoopTemperature(max_temp) unless max_temp.nil?
+        checked(loop).setMaximumLoopTemperature(max_temp) unless max_temp.nil?
         # Additional properties are how downstream standards code recognizes a loop's role, so they
         # are part of the loop's declared identity rather than a side note.
         (spec[:additional_properties] || {}).each do |key, value|
-          loop.additionalProperties.setFeature(key.to_s, value)
+          checked(loop.additionalProperties).setFeature(key.to_s, value)
         end
         nil
       end
@@ -98,8 +100,8 @@ module OpenstudioStandards
         if availability[:schedule_name]
           manager = OpenStudio::Model::AvailabilityManagerScheduled.new(context.model)
           manager.setName("#{loop.name} Availability Manager")
-          manager.setSchedule(context.schedule(availability[:schedule_name]))
-          loop.addAvailabilityManager(manager)
+          checked(manager).setSchedule(context.schedule(availability[:schedule_name]))
+          checked(loop).addAvailabilityManager(manager)
         end
         context.warn("plant loop '#{loop.name}': availability.night_cycle applies to air loops only and is ignored") if availability[:night_cycle]
         nil
@@ -120,23 +122,23 @@ module OpenstudioStandards
 
         supply_bypass = OpenStudio::Model::PipeAdiabatic.new(context.model)
         supply_bypass.setName(supply_bypass_name || "#{name} Supply Equipment Bypass")
-        loop.addSupplyBranchForComponent(supply_bypass)
+        checked(loop).addSupplyBranchForComponent(supply_bypass)
 
         coil_bypass = OpenStudio::Model::PipeAdiabatic.new(context.model)
         coil_bypass.setName(demand_bypass_name || "#{name} Coil Bypass")
-        loop.addDemandBranchForComponent(coil_bypass)
+        checked(loop).addDemandBranchForComponent(coil_bypass)
 
         supply_outlet = OpenStudio::Model::PipeAdiabatic.new(context.model)
         supply_outlet.setName("#{name} Supply Outlet")
-        supply_outlet.addToNode(loop.supplyOutletNode)
+        checked(supply_outlet).addToNode(loop.supplyOutletNode)
 
         demand_inlet = OpenStudio::Model::PipeAdiabatic.new(context.model)
         demand_inlet.setName("#{name} Demand Inlet")
-        demand_inlet.addToNode(loop.demandInletNode)
+        checked(demand_inlet).addToNode(loop.demandInletNode)
 
         demand_outlet = OpenStudio::Model::PipeAdiabatic.new(context.model)
         demand_outlet.setName("#{name} Demand Outlet")
-        demand_outlet.addToNode(loop.demandOutletNode)
+        checked(demand_outlet).addToNode(loop.demandOutletNode)
         nil
       end
 
@@ -157,9 +159,9 @@ module OpenstudioStandards
       def self.place_series_on_node(components, node)
         return if components.empty?
 
-        components.first.addToNode(node)
+        checked(components.first).addToNode(node)
         components.each_cons(2) do |upstream, downstream|
-          downstream.addToNode(upstream.outletModelObject.get.to_Node.get)
+          checked(downstream).addToNode(upstream.outletModelObject.get.to_Node.get)
         end
         nil
       end
@@ -174,9 +176,9 @@ module OpenstudioStandards
         # a self-placing component (e.g. AirSourceHeatPump) already added itself to the loop
         return if components.size == 1 && already_on_plant_loop?(components.first)
 
-        loop.addSupplyBranchForComponent(components.first)
+        checked(loop).addSupplyBranchForComponent(components.first)
         components.each_cons(2) do |upstream, downstream|
-          downstream.addToNode(upstream.outletModelObject.get.to_Node.get)
+          checked(downstream).addToNode(upstream.outletModelObject.get.to_Node.get)
         end
         nil
       end
@@ -256,13 +258,13 @@ module OpenstudioStandards
 
         schedule = OpenStudio::Model::ScheduleConstant.new(model)
         schedule.setName("#{source.name.get} Temperature Schedule")
-        schedule.setValue(24.0)
-        source.setTemperatureSpecificationType('Scheduled')
-        source.setSourceTemperatureSchedule(schedule)
+        checked(schedule).setValue(24.0)
+        checked(source).setTemperatureSpecificationType('Scheduled')
+        checked(source).setSourceTemperatureSchedule(schedule)
         if source.outletModelObject.is_initialized
           manager = OpenStudio::Model::SetpointManagerScheduled.new(model, schedule)
           manager.setName("#{source.name.get} Outlet Setpoint")
-          manager.addToNode(source.outletModelObject.get.to_Node.get)
+          checked(manager).addToNode(source.outletModelObject.get.to_Node.get)
         end
         schedule
       end
@@ -323,7 +325,7 @@ module OpenstudioStandards
         when 'heat_exchanger'
           join_by_heat_exchanger(primary, secondary, interconnection[:hx] || {}, context)
         when 'common_pipe'
-          primary.setCommonPipeSimulation('CommonPipe')
+          checked(primary).setCommonPipeSimulation('CommonPipe')
         else
           context.warn("secondary loop interconnection type '#{interconnection[:type]}' is not supported")
         end
@@ -341,15 +343,15 @@ module OpenstudioStandards
       # @return [void]
       def self.join_by_heat_exchanger(primary, secondary, hx_spec, context)
         hx = ComponentFactory.build(hx_spec.merge(obj_type: 'HeatExchangerFluidToFluid'), context)
-        secondary.addSupplyBranchForComponent(hx)
-        primary.addDemandBranchForComponent(hx)
+        checked(secondary).addSupplyBranchForComponent(hx)
+        checked(primary).addDemandBranchForComponent(hx)
 
         bypass = OpenStudio::Model::PipeAdiabatic.new(context.model)
         bypass.setName("#{secondary.name.get} HX Bypass")
-        secondary.addSupplyBranchForComponent(bypass)
+        checked(secondary).addSupplyBranchForComponent(bypass)
         outlet = OpenStudio::Model::PipeAdiabatic.new(context.model)
         outlet.setName("#{secondary.name.get} Supply Outlet")
-        outlet.addToNode(secondary.supplyOutletNode)
+        checked(outlet).addToNode(secondary.supplyOutletNode)
         nil
       end
     end

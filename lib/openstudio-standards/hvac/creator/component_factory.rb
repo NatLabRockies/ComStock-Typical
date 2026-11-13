@@ -40,6 +40,8 @@ module OpenstudioStandards
     end
 
     module ComponentFactory
+      extend CheckedSetters
+
       # Absolute path to the input schema, used to detect unrecognized keys at build time.
       SCHEMA_PATH = File.expand_path('../hvac_creator_schema.json', __dir__).freeze
 
@@ -67,14 +69,16 @@ module OpenstudioStandards
         builder = COMPONENT_BUILDERS[obj_type.to_s]
         raise ArgumentError, "no builder registered for obj_type '#{obj_type}'" if builder.nil?
 
-        warn_unknown_keys(obj_type.to_s, spec, context)
-        object = if spec[:preset] && FAN_OBJ_TYPES.include?(obj_type.to_s)
-                   build_fan_preset(spec, context)
-                 else
-                   builder.call(spec, context)
-                 end
-        apply_common(object, spec, context)
-        object
+        SpecError.at(spec) do
+          warn_unknown_keys(obj_type.to_s, spec, context)
+          object = if spec[:preset] && FAN_OBJ_TYPES.include?(obj_type.to_s)
+                     build_fan_preset(spec, context)
+                   else
+                     builder.call(spec, context)
+                   end
+          apply_common(object, spec, context)
+          object
+        end
       end
 
       # Whether a builder is registered for an +obj_type+.
@@ -96,7 +100,7 @@ module OpenstudioStandards
 
         if spec[:schedule_name]
           if object.respond_to?(:setAvailabilitySchedule)
-            object.setAvailabilitySchedule(context.schedule(spec[:schedule_name]))
+            checked(object).setAvailabilitySchedule(context.schedule(spec[:schedule_name]))
           else
             # A boiler or chiller has no availability schedule; saying so beats building it always on.
             context.warn("schedule_name '#{spec[:schedule_name]}' ignored: #{spec[:obj_type]} '#{spec[:name]}' has no availability schedule")
@@ -108,15 +112,17 @@ module OpenstudioStandards
         # enclosing air/zone connection remains the system builders' responsibility. plant_loop_name
         # connects a water coil's water side; condenser_loop_name connects a water-cooled chiller's
         # condenser side. OpenStudio wires the correct side based on the component type.
-        # Skip when the builder already connected the component, so it is not double-branched.
-        if spec[:plant_loop_name] && !plant_connected?(object)
-          context.plant_loop(spec[:plant_loop_name]).addDemandBranchForComponent(object)
+        # Skip when the builder already connected the component, so it is not double-branched, and
+        # for a zone HVAC unit: it is not itself on a plant loop, and its builder connects its coils.
+        on_plant = !object.to_ZoneHVACComponent.is_initialized
+        if spec[:plant_loop_name] && on_plant && !plant_connected?(object)
+          checked(context.plant_loop(spec[:plant_loop_name]), 'plant_loop_name').addDemandBranchForComponent(object)
           # A water coil's controller exists only once the coil is on a plant loop; configure it here
           # (it persists through the later air-side connection).
           setup_water_coil_controller(object, spec)
         end
-        if spec[:condenser_loop_name]
-          context.plant_loop(spec[:condenser_loop_name]).addDemandBranchForComponent(object)
+        if spec[:condenser_loop_name] && on_plant
+          checked(context.plant_loop(spec[:condenser_loop_name]), 'condenser_loop_name').addDemandBranchForComponent(object)
         end
 
         if spec[:preset] && !PRESET_OBJ_TYPES.include?(spec[:obj_type].to_s)
@@ -151,12 +157,12 @@ module OpenstudioStandards
 
         controller = optional.get
         controller.setName("#{object.name.get} Controller")
-        controller.setMinimumActuatedFlow(0.0)
+        checked(controller).setMinimumActuatedFlow(0.0)
         if cooling.is_initialized
-          controller.setAction('Reverse')
-          controller.setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
+          checked(controller).setAction('Reverse')
+          checked(controller).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
         else
-          controller.setControllerConvergenceTolerance(spec[:controller_convergence_tolerance] || 0.1)
+          checked(controller).setControllerConvergenceTolerance(spec[:controller_convergence_tolerance] || 0.1)
         end
         nil
       end
@@ -246,12 +252,15 @@ module OpenstudioStandards
         spec.each_with_object({}) { |(k, v), h| h[k.to_sym] = v }
       end
 
-      # Recursively convert hash keys to symbols through nested hashes and arrays.
+      # Recursively convert hash keys to symbols through nested hashes and arrays. A spec that
+      # apply_hvac has wrapped is already symbolized, and is returned as it is so that it keeps
+      # recording which of its keys are read.
       #
       # @param object [Object] a hash, array, or scalar
       # @return [Object] the same structure with symbol keys
       def self.deep_symbolize(object)
         case object
+        when SpecHash then object
         when Hash then object.each_with_object({}) { |(k, v), h| h[k.to_sym] = deep_symbolize(v) }
         when Array then object.map { |element| deep_symbolize(element) }
         else object
@@ -288,9 +297,9 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_crankcase(coil, crankcase, context)
         crankcase = symbolize(crankcase)
-        coil.setCrankcaseHeaterCapacity(crankcase[:heater_w]) if crankcase[:heater_w]
+        checked(coil).setCrankcaseHeaterCapacity(crankcase[:heater_w]) if crankcase[:heater_w]
         max_oat = Quantities.resolve(crankcase, 'max_oat', :temperature)
-        coil.setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation(max_oat) unless max_oat.nil?
+        checked(coil).setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation(max_oat) unless max_oat.nil?
         nil
       end
 

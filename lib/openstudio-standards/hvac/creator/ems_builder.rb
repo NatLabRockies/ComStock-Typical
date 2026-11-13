@@ -10,6 +10,8 @@ module OpenstudioStandards
     # deduplicate by name so repeated entries reuse the existing object. EMS runs last in the
     # orchestrator, after every HVAC object exists, so actuators and sensors can target any of them.
     module EmsBuilder
+      extend CheckedSetters
+
       # Build every EnergyManagementSystem object in an ems_info entry.
       #
       # @param spec [Hash] an emsEntry spec
@@ -38,7 +40,7 @@ module OpenstudioStandards
 
         sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(context.model, spec[:variable])
         sensor.setName(spec[:name])
-        sensor.setKeyName(spec[:keyname])
+        checked(sensor).setKeyName(spec[:keyname])
         sensor
       end
 
@@ -50,7 +52,7 @@ module OpenstudioStandards
       def self.build_internal_variable(spec, context)
         internal_var = OpenStudio::Model::EnergyManagementSystemInternalVariable.new(context.model, spec[:data_type])
         internal_var.setName(spec[:name])
-        internal_var.setInternalDataIndexKeyName(spec[:key_name]) if spec[:key_name]
+        checked(internal_var).setInternalDataIndexKeyName(spec[:key_name]) if spec[:key_name]
         internal_var
       end
 
@@ -106,7 +108,8 @@ module OpenstudioStandards
       def self.build_program(spec, context)
         program = OpenStudio::Model::EnergyManagementSystemProgram.new(context.model)
         program.setName(spec[:name])
-        program.setBody(spec[:body])
+        # setBody returns false for a body ending in a newline, though it sets every line.
+        checked(program, 'body').setBody(spec[:body].to_s.rstrip)
         program
       end
 
@@ -119,12 +122,12 @@ module OpenstudioStandards
       def self.build_calling_manager(spec, context)
         manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(context.model)
         manager.setName(spec[:name])
-        manager.setCallingPoint(spec[:calling_point])
+        checked(manager).setCallingPoint(spec[:calling_point])
         (spec[:program_names] || []).each do |program_name|
           program = context.model.getEnergyManagementSystemProgramByName(program_name)
           raise ArgumentError, "EMS calling manager '#{spec[:name]}' references unknown program '#{program_name}'" unless program.is_initialized
 
-          manager.addProgram(program.get)
+          checked(manager).addProgram(program.get)
         end
         manager
       end
@@ -137,12 +140,12 @@ module OpenstudioStandards
       def self.build_output_variable(spec, context)
         output_variable = OpenStudio::Model::EnergyManagementSystemOutputVariable.new(context.model, spec[:ems_var_name])
         output_variable.setName(spec[:name])
-        output_variable.setTypeOfDataInVariable(spec[:data_type]) if spec[:data_type]
-        output_variable.setUpdateFrequency(spec[:update_freq]) if spec[:update_freq]
-        output_variable.setUnits(spec[:units]) if spec[:units]
+        checked(output_variable).setTypeOfDataInVariable(spec[:data_type]) if spec[:data_type]
+        checked(output_variable).setUpdateFrequency(spec[:update_freq]) if spec[:update_freq]
+        checked(output_variable).setUnits(spec[:units]) if spec[:units]
         if spec[:prog_name]
           program = context.model.getEnergyManagementSystemProgramByName(spec[:prog_name])
-          output_variable.setEMSProgramOrSubroutineName(program.get) if program.is_initialized
+          checked(output_variable).setEMSProgramOrSubroutineName(program.get) if program.is_initialized
         end
         output_variable
       end

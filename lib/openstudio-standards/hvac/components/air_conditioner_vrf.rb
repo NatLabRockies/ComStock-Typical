@@ -61,19 +61,19 @@ module OpenstudioStandards
         unit.setName(spec[:name] || Coefficients.preset_default_name(obj_type))
         Coefficients.apply_preset(context, unit, obj_type, spec[:curve_type] || 'default')
 
-        unit.setAvailabilitySchedule(context.schedule(spec[:schedule_name])) if spec[:schedule_name]
-        unit.setGrossRatedCoolingCOP(spec[:cooling_cop]) if spec[:cooling_cop]
-        unit.setRatedHeatingCOP(spec[:heating_cop]) if spec[:heating_cop]
-        unit.setHeatPumpWasteHeatRecovery(spec[:heat_recovery]) unless spec[:heat_recovery].nil?
+        checked(unit).setAvailabilitySchedule(context.schedule(spec[:schedule_name])) if spec[:schedule_name]
+        checked(unit).setGrossRatedCoolingCOP(spec[:cooling_cop]) if spec[:cooling_cop]
+        checked(unit).setRatedHeatingCOP(spec[:heating_cop]) if spec[:heating_cop]
+        checked(unit).setHeatPumpWasteHeatRecovery(spec[:heat_recovery]) unless spec[:heat_recovery].nil?
         condenser_type = spec[:condenser_type] || 'AirCooled'
         if condenser_type == 'WaterCooled'
           raise ArgumentError, "VRF condensing unit '#{unit.name}' is WaterCooled, but vrf_info has no key for its condenser loop"
         end
 
-        unit.setCondenserType(condenser_type) unless condenser_type == 'AirCooled'
+        checked(unit).setCondenserType(condenser_type) unless condenser_type == 'AirCooled'
         if spec[:master_zone_name]
-          unit.setZoneforMasterThermostatLocation(context.zone(spec[:master_zone_name]))
-          unit.setMasterThermostatPriorityControlType(spec[:priority_control_type] || 'LoadPriority')
+          checked(unit).setZoneforMasterThermostatLocation(context.zone(spec[:master_zone_name]))
+          checked(unit).setMasterThermostatPriorityControlType(spec[:priority_control_type] || 'LoadPriority')
         end
         apply_vrf_capacities(unit, spec)
         apply_vrf_temperatures(unit, spec)
@@ -87,9 +87,9 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_vrf_capacities(unit, spec)
         cooling = Quantities.resolve(spec, 'cooling_rated_total_capacity', :capacity)
-        unit.setGrossRatedTotalCoolingCapacity(cooling) unless cooling.nil?
+        checked(unit).setGrossRatedTotalCoolingCapacity(cooling) unless cooling.nil?
         heating = Quantities.resolve(spec, 'heating_rated_total_capacity', :capacity)
-        unit.setGrossRatedHeatingCapacity(heating) unless heating.nil?
+        checked(unit).setGrossRatedHeatingCapacity(heating) unless heating.nil?
         nil
       end
 
@@ -100,11 +100,11 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_vrf_temperatures(unit, spec)
         cooling = Quantities.resolve(spec, 'min_oa_temp_cooling', :temperature)
-        unit.setMinimumOutdoorTemperatureinCoolingMode(cooling) unless cooling.nil?
+        checked(unit).setMinimumOutdoorTemperatureinCoolingMode(cooling) unless cooling.nil?
         heating = Quantities.resolve(spec, 'min_oa_temp_heating', :temperature)
-        unit.setMinimumOutdoorTemperatureinHeatingMode(heating) unless heating.nil?
+        checked(unit).setMinimumOutdoorTemperatureinHeatingMode(heating) unless heating.nil?
         recovery = Quantities.resolve(spec, 'min_oa_temp_hr', :temperature)
-        unit.setMinimumOutdoorTemperatureinHeatRecoveryMode(recovery) unless recovery.nil?
+        checked(unit).setMinimumOutdoorTemperatureinHeatRecoveryMode(recovery) unless recovery.nil?
         nil
       end
     end

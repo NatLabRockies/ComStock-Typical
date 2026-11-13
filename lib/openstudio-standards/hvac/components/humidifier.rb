@@ -10,12 +10,12 @@ module OpenstudioStandards
       def self.build_humidifier_steam_electric(spec, context)
         humidifier = OpenStudio::Model::HumidifierSteamElectric.new(context.model)
         if spec[:rated_capacity_m3s]
-          humidifier.setRatedCapacity(spec[:rated_capacity_m3s])
+          checked(humidifier).setRatedCapacity(spec[:rated_capacity_m3s])
         else
           humidifier.autosizeRatedCapacity
         end
         if spec[:rated_power_w]
-          humidifier.setRatedPower(spec[:rated_power_w])
+          checked(humidifier).setRatedPower(spec[:rated_power_w])
         else
           humidifier.autosizeRatedPower
         end

@@ -8,10 +8,19 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ModelObject] the plant-loop EIR heat pump
       def self.build_hp_plant_loop_eir(spec, context)
         heat_pump = spec[:obj_type] == 'HeatPumpPlantLoopEIRHeating' ? OpenStudio::Model::HeatPumpPlantLoopEIRHeating.new(context.model) : OpenStudio::Model::HeatPumpPlantLoopEIRCooling.new(context.model)
-        heat_pump.setReferenceCoefficientofPerformance(spec[:cop]) if spec[:cop]
+        checked(heat_pump).setReferenceCoefficientofPerformance(spec[:cop]) if spec[:cop]
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        heat_pump.setReferenceCapacity(capacity) unless capacity.nil?
-        heat_pump.setCondenserType(spec[:condenser_type]) if spec[:condenser_type] && heat_pump.respond_to?(:setCondenserType)
+        checked(heat_pump).setReferenceCapacity(capacity) unless capacity.nil?
+        # A heat pump is water source exactly when it is on a condenser loop: OpenStudio refuses
+        # WaterSource on one that is not, and connecting it (condenser_loop_name, after this builder)
+        # sets WaterSource itself. So a spec whose type and loop disagree is refused.
+        if spec[:condenser_type] && (spec[:condenser_type] == 'WaterSource') != !spec[:condenser_loop_name].nil?
+          needs = spec[:condenser_loop_name] ? 'cannot have' : 'needs'
+          raise ArgumentError, "heat pump '#{spec[:name]}': condenser_type '#{spec[:condenser_type]}' #{needs} a condenser_loop_name"
+        end
+        if spec[:condenser_type] && spec[:condenser_type] != 'WaterSource' && heat_pump.respond_to?(:setCondenserType)
+          checked(heat_pump, 'condenser_type').setCondenserType(spec[:condenser_type])
+        end
         heat_pump
       end
 
@@ -20,12 +29,12 @@ module OpenstudioStandards
         cooling = spec[:obj_type] == 'HeatPumpWaterToWaterEquationFitCooling'
         heat_pump = cooling ? OpenStudio::Model::HeatPumpWaterToWaterEquationFitCooling.new(context.model) : OpenStudio::Model::HeatPumpWaterToWaterEquationFitHeating.new(context.model)
         load_flow = Quantities.resolve(spec, 'ref_load_flow', :water_flow)
-        heat_pump.setReferenceLoadSideFlowRate(load_flow) unless load_flow.nil?
+        checked(heat_pump).setReferenceLoadSideFlowRate(load_flow) unless load_flow.nil?
         source_flow = Quantities.resolve(spec, 'ref_src_flow', :water_flow)
-        heat_pump.setReferenceSourceSideFlowRate(source_flow) unless source_flow.nil?
+        checked(heat_pump).setReferenceSourceSideFlowRate(source_flow) unless source_flow.nil?
         capacity = Quantities.resolve(spec, 'ref_cap', :capacity)
         unless capacity.nil?
-          cooling ? heat_pump.setRatedCoolingCapacity(capacity) : heat_pump.setRatedHeatingCapacity(capacity)
+          cooling ? checked(heat_pump).setRatedCoolingCapacity(capacity) : checked(heat_pump).setRatedHeatingCapacity(capacity)
         end
         heat_pump
       end

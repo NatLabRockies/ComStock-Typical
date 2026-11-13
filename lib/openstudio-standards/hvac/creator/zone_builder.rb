@@ -8,6 +8,8 @@ module OpenstudioStandards
     # (disconnected), then owns the connection — attaching the terminal to the named air loop for
     # the zone, adding zone equipment to the thermal zone, and ordering the zone equipment list.
     module ZoneBuilder
+      extend CheckedSetters
+
       # Air terminal types this builder can create so far.
       SUPPORTED_TERMINALS = [
         'AirTerminalSingleDuctConstantVolumeNoReheat',
@@ -51,10 +53,10 @@ module OpenstudioStandards
       def self.apply_humidistat(zone, spec, context)
         humidistat = OpenStudio::Model::ZoneControlHumidistat.new(context.model)
         humidifying = humidistat_schedule(zone, spec, 'humidifying', context)
-        humidistat.setHumidifyingRelativeHumiditySetpointSchedule(humidifying) if humidifying
+        checked(humidistat).setHumidifyingRelativeHumiditySetpointSchedule(humidifying) if humidifying
         dehumidifying = humidistat_schedule(zone, spec, 'dehumidifying', context)
-        humidistat.setDehumidifyingRelativeHumiditySetpointSchedule(dehumidifying) if dehumidifying
-        zone.setZoneControlHumidistat(humidistat)
+        checked(humidistat).setDehumidifyingRelativeHumiditySetpointSchedule(dehumidifying) if dehumidifying
+        checked(zone).setZoneControlHumidistat(humidistat)
         nil
       end
 
@@ -91,12 +93,9 @@ module OpenstudioStandards
       def self.apply_air_path(zone, spec, context)
         path = spec[:air_path] || {}
         return_plenum = path[:return_plenum] || spec[:return_plenum_name]
-        if return_plenum && !zone.setReturnPlenum(context.zone(return_plenum))
-          raise ArgumentError, "zone '#{zone.name}' could not take return plenum '#{return_plenum}' (the zone must be on an air loop)"
-        end
-        if path[:supply_plenum] && !zone.setSupplyPlenum(context.zone(path[:supply_plenum]))
-          raise ArgumentError, "zone '#{zone.name}' could not take supply plenum '#{path[:supply_plenum]}' (the zone must be on an air loop)"
-        end
+        on_loop = 'a zone takes a plenum only once it is on an air loop'
+        checked(zone, 'air_path.return_plenum', hint: on_loop).setReturnPlenum(context.zone(return_plenum)) if return_plenum
+        checked(zone, 'air_path.supply_plenum', hint: on_loop).setSupplyPlenum(context.zone(path[:supply_plenum])) if path[:supply_plenum]
         apply_zone_mixing(zone, path, context) if path[:mixing_source]
         nil
       end
@@ -114,22 +113,22 @@ module OpenstudioStandards
         source = context.zone(path[:mixing_source])
         mixing = OpenStudio::Model::ZoneMixing.new(zone)
         mixing.setName("#{zone.name} Mixing from #{source.name}")
-        mixing.setSourceZone(source)
+        checked(mixing).setSourceZone(source)
         schedule = path[:sch_name] ? context.schedule(path[:sch_name]) : context.model.alwaysOnDiscreteSchedule
-        mixing.setSchedule(schedule)
+        checked(mixing).setSchedule(schedule)
         flow = Quantities.resolve(path, 'flow', :air_flow)
-        mixing.setDesignFlowRate(flow) unless flow.nil?
+        checked(mixing).setDesignFlowRate(flow) unless flow.nil?
         if path[:exhaust_from_source]
           raise ArgumentError, "zone '#{zone.name}': exhaust_from_source needs a mixing flow" if flow.nil?
 
           exhaust = OpenStudio::Model::FanZoneExhaust.new(context.model)
           exhaust.setName("#{zone.name} Transfer Air Source")
-          exhaust.setAvailabilitySchedule(schedule)
-          exhaust.setMaximumFlowRate(flow)
-          exhaust.setFanEfficiency(1.0)
-          exhaust.setPressureRise(0.0)
-          exhaust.setEndUseSubcategory('Zone Exhaust Fans')
-          exhaust.addToThermalZone(source)
+          checked(exhaust).setAvailabilitySchedule(schedule)
+          checked(exhaust).setMaximumFlowRate(flow)
+          checked(exhaust).setFanEfficiency(1.0)
+          checked(exhaust).setPressureRise(0.0)
+          checked(exhaust).setEndUseSubcategory('Zone Exhaust Fans')
+          checked(exhaust).addToThermalZone(source)
         end
         mixing
       end
@@ -144,7 +143,7 @@ module OpenstudioStandards
         info = spec[:air_terminal_info]
         terminal = build_terminal(info, context)
         air_loop = context.air_loop(spec[:air_loop_name])
-        air_loop.addBranchForZone(zone, terminal)
+        checked(air_loop).addBranchForZone(zone, terminal)
         apply_terminal_zone_control(zone, terminal, info)
         nil
       end
@@ -164,7 +163,7 @@ module OpenstudioStandards
         apply_equipment_priorities(zone, terminal, info[:equipment_list_position] || info)
         # A second cooling-fraction assignment (the legacy DOAS overrides 0 with 1 when economizing);
         # the value setter creates a fresh fraction schedule each call, so both are applied in order.
-        zone.setSequentialCoolingFraction(terminal, info[:sequential_cooling_fraction_override]) unless info[:sequential_cooling_fraction_override].nil?
+        checked(zone).setSequentialCoolingFraction(terminal, info[:sequential_cooling_fraction_override]) unless info[:sequential_cooling_fraction_override].nil?
         nil
       end
 
@@ -244,7 +243,7 @@ module OpenstudioStandards
       def self.apply_terminal_common(terminal, info)
         terminal.setName(info[:name]) if info[:name]
         max_flow = Quantities.resolve(info, 'max_airflow', :air_flow)
-        terminal.setMaximumAirFlowRate(max_flow) unless max_flow.nil?
+        checked(terminal).setMaximumAirFlowRate(max_flow) unless max_flow.nil?
         terminal
       end
 
@@ -256,20 +255,20 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::StraightComponent] the terminal
       def self.apply_vav_fields(terminal, info)
         vav = info[:vav] || {}
-        terminal.setZoneMinimumAirFlowInputMethod(vav[:min_flow_input_method]) if vav[:min_flow_input_method] && terminal.respond_to?(:setZoneMinimumAirFlowInputMethod)
-        terminal.setConstantMinimumAirFlowFraction(vav[:min_flow_frac]) if vav[:min_flow_frac]
+        checked(terminal).setZoneMinimumAirFlowInputMethod(vav[:min_flow_input_method]) if vav[:min_flow_input_method] && terminal.respond_to?(:setZoneMinimumAirFlowInputMethod)
+        checked(terminal).setConstantMinimumAirFlowFraction(vav[:min_flow_frac]) if vav[:min_flow_frac]
         if vav[:damper_action] && terminal.respond_to?(:setDamperHeatingAction)
-          terminal.setDamperHeatingAction(vav[:damper_action])
+          checked(terminal).setDamperHeatingAction(vav[:damper_action])
         end
         max_reheat = Quantities.resolve(vav, 'max_reheat_air_temp', :temperature)
-        terminal.setMaximumReheatAirTemperature(max_reheat) if !max_reheat.nil? && terminal.respond_to?(:setMaximumReheatAirTemperature)
+        checked(terminal).setMaximumReheatAirTemperature(max_reheat) if !max_reheat.nil? && terminal.respond_to?(:setMaximumReheatAirTemperature)
         if vav[:max_flow_per_area_reheat_m2] && terminal.respond_to?(:setMaximumFlowPerZoneFloorAreaDuringReheat)
-          terminal.setMaximumFlowPerZoneFloorAreaDuringReheat(vav[:max_flow_per_area_reheat_m2])
+          checked(terminal).setMaximumFlowPerZoneFloorAreaDuringReheat(vav[:max_flow_per_area_reheat_m2])
         end
         if vav[:max_flow_frac_reheat] && terminal.respond_to?(:setMaximumFlowFractionDuringReheat)
-          terminal.setMaximumFlowFractionDuringReheat(vav[:max_flow_frac_reheat])
+          checked(terminal).setMaximumFlowFractionDuringReheat(vav[:max_flow_frac_reheat])
         end
-        terminal.setControlForOutdoorAir(true) if vav[:control_for_oa] && terminal.respond_to?(:setControlForOutdoorAir)
+        checked(terminal).setControlForOutdoorAir(true) if vav[:control_for_oa] && terminal.respond_to?(:setControlForOutdoorAir)
         terminal
       end
 
@@ -282,7 +281,7 @@ module OpenstudioStandards
       def self.add_zone_equipment(zone, specs, context)
         specs.each do |equipment_spec|
           equipment = ComponentFactory.build(equipment_spec, context)
-          equipment.addToThermalZone(zone)
+          checked(equipment).addToThermalZone(zone)
           apply_equipment_priorities(zone, equipment, equipment_spec[:equipment_list_position])
           # a variable-flow radiant system needs internal-source constructions on the zone floors
           apply_radiant_floor(zone, context.model) if equipment.to_ZoneHVACLowTempRadiantVarFlow.is_initialized
@@ -302,8 +301,8 @@ module OpenstudioStandards
           space.surfaces.each do |surface|
             next unless surface.surfaceType == 'Floor'
 
-            surface.setConstruction(construction)
-            surface.adjacentSurface.get.setConstruction(construction) if surface.adjacentSurface.is_initialized
+            checked(surface).setConstruction(construction)
+            checked(surface.adjacentSurface.get).setConstruction(construction) if surface.adjacentSurface.is_initialized
           end
         end
         nil
@@ -323,9 +322,9 @@ module OpenstudioStandards
         concrete.setName('Creator Radiant Concrete 4in')
         construction = OpenStudio::Model::ConstructionWithInternalSource.new([concrete, concrete])
         construction.setName('Creator Radiant Floor Slab')
-        construction.setSourcePresentAfterLayerNumber(1)
-        construction.setTemperatureCalculationRequestedAfterLayerNumber(1)
-        construction.setTubeSpacing(0.2286)
+        checked(construction).setSourcePresentAfterLayerNumber(1)
+        checked(construction).setTemperatureCalculationRequestedAfterLayerNumber(1)
+        checked(construction).setTubeSpacing(0.2286)
         construction
       end
 
@@ -338,13 +337,14 @@ module OpenstudioStandards
       def self.apply_equipment_priorities(zone, equipment, position)
         return if position.nil?
 
-        zone.setCoolingPriority(equipment, position[:cool_priority]) if position[:cool_priority]
-        zone.setHeatingPriority(equipment, position[:heat_priority]) if position[:heat_priority]
-        # sequential_*_fraction are the schema names; sequential_*ing_fraction the legacy composers' names.
-        cooling_fraction = position.fetch(:sequential_cool_fraction, position[:sequential_cooling_fraction])
-        zone.setSequentialCoolingFraction(equipment, cooling_fraction) unless cooling_fraction.nil?
-        heating_fraction = position.fetch(:sequential_heat_fraction, position[:sequential_heating_fraction])
-        zone.setSequentialHeatingFraction(equipment, heating_fraction) unless heating_fraction.nil?
+        checked(zone).setCoolingPriority(equipment, position[:cool_priority]) if position[:cool_priority]
+        checked(zone).setHeatingPriority(equipment, position[:heat_priority]) if position[:heat_priority]
+        # sequential_*_fraction are the schema names; sequential_*ing_fraction the legacy composers'
+        # names, consulted only when the schema name is absent.
+        cooling_fraction = position.fetch(:sequential_cool_fraction) { position[:sequential_cooling_fraction] }
+        checked(zone).setSequentialCoolingFraction(equipment, cooling_fraction) unless cooling_fraction.nil?
+        heating_fraction = position.fetch(:sequential_heat_fraction) { position[:sequential_heating_fraction] }
+        checked(zone).setSequentialHeatingFraction(equipment, heating_fraction) unless heating_fraction.nil?
         nil
       end
 
@@ -356,7 +356,7 @@ module OpenstudioStandards
       def self.apply_load_distribution(zone, scheme)
         return if scheme.nil?
 
-        zone.setLoadDistributionScheme(scheme) if zone.respond_to?(:setLoadDistributionScheme)
+        checked(zone).setLoadDistributionScheme(scheme) if zone.respond_to?(:setLoadDistributionScheme)
         nil
       end
 
@@ -368,14 +368,14 @@ module OpenstudioStandards
       def self.apply_zone_sizing(zone, sizing_spec)
         sizing = zone.sizingZone
         cooling = Quantities.resolve(sizing_spec, 'clg_dsgn_sup_air_temp', :temperature)
-        sizing.setZoneCoolingDesignSupplyAirTemperature(cooling) unless cooling.nil?
+        checked(sizing).setZoneCoolingDesignSupplyAirTemperature(cooling) unless cooling.nil?
         heating = Quantities.resolve(sizing_spec, 'htg_dsgn_sup_air_temp', :temperature)
-        sizing.setZoneHeatingDesignSupplyAirTemperature(heating) unless heating.nil?
-        sizing.setZoneCoolingDesignSupplyAirHumidityRatio(sizing_spec[:clg_dsgn_sup_air_humidity_ratio]) if sizing_spec[:clg_dsgn_sup_air_humidity_ratio]
-        sizing.setZoneHeatingDesignSupplyAirHumidityRatio(sizing_spec[:htg_dsgn_sup_air_humidity_ratio]) if sizing_spec[:htg_dsgn_sup_air_humidity_ratio]
-        sizing.setHeatingMaximumAirFlowFraction(sizing_spec[:htg_max_airflow_fraction]) if sizing_spec[:htg_max_airflow_fraction]
-        sizing.setCoolingDesignAirFlowMethod(sizing_spec[:clg_dsgn_airflow_method]) if sizing_spec[:clg_dsgn_airflow_method]
-        sizing.setHeatingDesignAirFlowMethod(sizing_spec[:htg_dsgn_airflow_method]) if sizing_spec[:htg_dsgn_airflow_method]
+        checked(sizing).setZoneHeatingDesignSupplyAirTemperature(heating) unless heating.nil?
+        checked(sizing).setZoneCoolingDesignSupplyAirHumidityRatio(sizing_spec[:clg_dsgn_sup_air_humidity_ratio]) if sizing_spec[:clg_dsgn_sup_air_humidity_ratio]
+        checked(sizing).setZoneHeatingDesignSupplyAirHumidityRatio(sizing_spec[:htg_dsgn_sup_air_humidity_ratio]) if sizing_spec[:htg_dsgn_sup_air_humidity_ratio]
+        checked(sizing).setHeatingMaximumAirFlowFraction(sizing_spec[:htg_max_airflow_fraction]) if sizing_spec[:htg_max_airflow_fraction]
+        checked(sizing).setCoolingDesignAirFlowMethod(sizing_spec[:clg_dsgn_airflow_method]) if sizing_spec[:clg_dsgn_airflow_method]
+        checked(sizing).setHeatingDesignAirFlowMethod(sizing_spec[:htg_dsgn_airflow_method]) if sizing_spec[:htg_dsgn_airflow_method]
         apply_doas_zone_sizing(sizing, sizing_spec)
         nil
       end
@@ -389,12 +389,12 @@ module OpenstudioStandards
       def self.apply_doas_zone_sizing(sizing, sizing_spec)
         return unless sizing_spec[:account_for_doas]
 
-        sizing.setAccountforDedicatedOutdoorAirSystem(true)
-        sizing.setDedicatedOutdoorAirSystemControlStrategy(sizing_spec[:doas_control_strategy]) if sizing_spec[:doas_control_strategy]
+        checked(sizing).setAccountforDedicatedOutdoorAirSystem(true)
+        checked(sizing).setDedicatedOutdoorAirSystemControlStrategy(sizing_spec[:doas_control_strategy]) if sizing_spec[:doas_control_strategy]
         low = Quantities.resolve(sizing_spec, 'doas_low_setpoint', :temperature)
-        sizing.setDedicatedOutdoorAirLowSetpointTemperatureforDesign(low) unless low.nil?
+        checked(sizing).setDedicatedOutdoorAirLowSetpointTemperatureforDesign(low) unless low.nil?
         high = Quantities.resolve(sizing_spec, 'doas_high_setpoint', :temperature)
-        sizing.setDedicatedOutdoorAirHighSetpointTemperatureforDesign(high) unless high.nil?
+        checked(sizing).setDedicatedOutdoorAirHighSetpointTemperatureforDesign(high) unless high.nil?
         nil
       end
     end

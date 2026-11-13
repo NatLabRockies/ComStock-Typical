@@ -70,7 +70,8 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     error = assert_raises(ArgumentError) do
       @hvac::ZoneBuilder.build({ zone_name: 'Zone 1', air_path: { return_plenum: 'Return Plenum' } }, @ctx)
     end
-    assert_match(/return plenum/, error.message)
+    assert_match(/air_path.return_plenum/, error.message)
+    assert_match(/on an air loop/, error.message)
   end
 
   def test_air_path_zone_mixing_with_source_exhaust

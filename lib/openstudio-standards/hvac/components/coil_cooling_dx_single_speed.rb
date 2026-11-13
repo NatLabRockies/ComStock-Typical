@@ -40,15 +40,15 @@ module OpenstudioStandards
         # Pump); without one the constructor's default curves stand. Explicit keys apply on top.
         coil = OpenStudio::Model::CoilCoolingDXSingleSpeed.new(context.model)
         apply_coil_preset(coil, spec, context)
-        coil.setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
+        checked(coil).setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
-        coil.setRatedTotalCoolingCapacity(capacity) unless capacity.nil?
+        checked(coil).setRatedTotalCoolingCapacity(capacity) unless capacity.nil?
         airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
-        coil.setRatedAirFlowRate(airflow) unless airflow.nil?
+        checked(coil).setRatedAirFlowRate(airflow) unless airflow.nil?
         min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
-        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
         # A capacity-vs-temperature curve in the spec (named or user-entered) overrides the preset's.
-        coil.setTotalCoolingCapacityFunctionOfTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
+        checked(coil).setTotalCoolingCapacityFunctionOfTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
         apply_dx_single_speed_cooling_overrides(coil, spec)
         coil
       end
@@ -61,19 +61,19 @@ module OpenstudioStandards
       # @param spec [Hash] the coil spec
       # @return [void]
       def self.apply_dx_single_speed_cooling_overrides(coil, spec)
-        coil.setRatedSensibleHeatRatio(spec[:sens_heat_ratio]) if spec[:sens_heat_ratio]
-        coil.setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
-        coil.setRatedEvaporatorFanPowerPerVolumeFlowRate(spec[:evap_fan_power_w_per_m3s]) if spec[:evap_fan_power_w_per_m3s]
-        coil.setNominalTimeForCondensateRemovalToBegin(spec[:condensate_removal_time_s]) if spec[:condensate_removal_time_s]
-        coil.setRatioOfInitialMoistureEvaporationRateAndSteadyStateLatentCapacity(spec[:moisture_evap_ratio]) if spec[:moisture_evap_ratio]
-        coil.setMaximumCyclingRate(spec[:max_cycling_rate]) if spec[:max_cycling_rate]
-        coil.setLatentCapacityTimeConstant(spec[:latent_capacity_time_constant_s]) if spec[:latent_capacity_time_constant_s]
-        coil.setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) if spec[:crankcase_heater_capacity_w]
+        checked(coil).setRatedSensibleHeatRatio(spec[:sens_heat_ratio]) if spec[:sens_heat_ratio]
+        checked(coil).setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
+        checked(coil).setRatedEvaporatorFanPowerPerVolumeFlowRate(spec[:evap_fan_power_w_per_m3s]) if spec[:evap_fan_power_w_per_m3s]
+        checked(coil).setNominalTimeForCondensateRemovalToBegin(spec[:condensate_removal_time_s]) if spec[:condensate_removal_time_s]
+        checked(coil).setRatioOfInitialMoistureEvaporationRateAndSteadyStateLatentCapacity(spec[:moisture_evap_ratio]) if spec[:moisture_evap_ratio]
+        checked(coil).setMaximumCyclingRate(spec[:max_cycling_rate]) if spec[:max_cycling_rate]
+        checked(coil).setLatentCapacityTimeConstant(spec[:latent_capacity_time_constant_s]) if spec[:latent_capacity_time_constant_s]
+        checked(coil).setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) if spec[:crankcase_heater_capacity_w]
         crankcase_max = Quantities.resolve(spec, 'crankcase_max_oat', :temperature)
-        coil.setMaximumOutdoorDryBulbTemperatureForCrankcaseHeaterOperation(crankcase_max) unless crankcase_max.nil?
-        coil.setEvaporativeCondenserEffectiveness(spec[:evap_condenser_effectiveness]) if spec[:evap_condenser_effectiveness]
+        checked(coil).setMaximumOutdoorDryBulbTemperatureForCrankcaseHeaterOperation(crankcase_max) unless crankcase_max.nil?
+        checked(coil).setEvaporativeCondenserEffectiveness(spec[:evap_condenser_effectiveness]) if spec[:evap_condenser_effectiveness]
         basin_setpoint = Quantities.resolve(spec, 'basin_heater_setpoint', :temperature)
-        coil.setBasinHeaterSetpointTemperature(basin_setpoint) unless basin_setpoint.nil?
+        checked(coil).setBasinHeaterSetpointTemperature(basin_setpoint) unless basin_setpoint.nil?
         nil
       end
     end

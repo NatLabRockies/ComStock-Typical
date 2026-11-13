@@ -8,6 +8,8 @@ module OpenstudioStandards
     # setpoint manager and returns it **unplaced**. Placement on a node (the type-default node or a
     # +spm_node+ override) is owned by the system builders that call {build}.
     module SetpointManagerFactory
+      extend CheckedSetters
+
       # Build the setpoint manager for a spec.
       #
       # @param spec [Hash] a setpoint manager spec containing +spm_type+
@@ -41,7 +43,7 @@ module OpenstudioStandards
       def self.build_scheduled(spec, context)
         schedule, control_variable = scheduled_setpoint(spec, context)
         manager = OpenStudio::Model::SetpointManagerScheduled.new(context.model, schedule)
-        manager.setControlVariable(control_variable)
+        checked(manager).setControlVariable(control_variable)
         manager
       end
 
@@ -75,11 +77,11 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerSingleZoneReheat] the setpoint manager
       def self.build_single_zone_reheat(spec, context)
         manager = OpenStudio::Model::SetpointManagerSingleZoneReheat.new(context.model)
-        manager.setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
+        checked(manager).setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
         minimum = Quantities.resolve(spec, 'min_setpt', :temperature)
-        manager.setMinimumSupplyAirTemperature(minimum) unless minimum.nil?
+        checked(manager).setMinimumSupplyAirTemperature(minimum) unless minimum.nil?
         maximum = Quantities.resolve(spec, 'max_setpt', :temperature)
-        manager.setMaximumSupplyAirTemperature(maximum) unless maximum.nil?
+        checked(manager).setMaximumSupplyAirTemperature(maximum) unless maximum.nil?
         manager
       end
 
@@ -87,16 +89,16 @@ module OpenstudioStandards
       def self.build_scheduled_dual(spec, context)
         manager = OpenStudio::Model::SetpointManagerScheduledDualSetpoint.new(context.model)
         if spec[:spm_hi_sch_name]
-          manager.setHighSetpointSchedule(context.schedule(spec[:spm_hi_sch_name]))
+          checked(manager).setHighSetpointSchedule(context.schedule(spec[:spm_hi_sch_name]))
         else
           high = Quantities.resolve(spec, 'spm_hi_temp', :temperature)
-          manager.setHighSetpointSchedule(constant_temperature(context, high)) unless high.nil?
+          checked(manager).setHighSetpointSchedule(constant_temperature(context, high)) unless high.nil?
         end
         if spec[:spm_lo_sch_name]
-          manager.setLowSetpointSchedule(context.schedule(spec[:spm_lo_sch_name]))
+          checked(manager).setLowSetpointSchedule(context.schedule(spec[:spm_lo_sch_name]))
         else
           low = Quantities.resolve(spec, 'spm_lo_temp', :temperature)
-          manager.setLowSetpointSchedule(constant_temperature(context, low)) unless low.nil?
+          checked(manager).setLowSetpointSchedule(constant_temperature(context, low)) unless low.nil?
         end
         manager
       end
@@ -110,16 +112,16 @@ module OpenstudioStandards
       def self.build_warmest(spec, context)
         manager = OpenStudio::Model::SetpointManagerWarmest.new(context.model)
         minimum = Quantities.resolve(spec, 'min_setpt', :temperature)
-        manager.setMinimumSetpointTemperature(minimum) unless minimum.nil?
+        checked(manager).setMinimumSetpointTemperature(minimum) unless minimum.nil?
         maximum = Quantities.resolve(spec, 'max_setpt', :temperature)
-        manager.setMaximumSetpointTemperature(maximum) unless maximum.nil?
+        checked(manager).setMaximumSetpointTemperature(maximum) unless maximum.nil?
         manager
       end
 
       # @return [OpenStudio::Model::SetpointManagerSingleZoneCooling] the setpoint manager
       def self.build_single_zone_cooling(spec, context)
         manager = OpenStudio::Model::SetpointManagerSingleZoneCooling.new(context.model)
-        manager.setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
+        checked(manager).setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
         apply_single_zone_limits(manager, spec)
         manager
       end
@@ -127,7 +129,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerSingleZoneHeating] the setpoint manager
       def self.build_single_zone_heating(spec, context)
         manager = OpenStudio::Model::SetpointManagerSingleZoneHeating.new(context.model)
-        manager.setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
+        checked(manager).setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
         apply_single_zone_limits(manager, spec)
         manager
       end
@@ -136,20 +138,20 @@ module OpenstudioStandards
       def self.build_outdoor_air_reset(spec, context)
         manager = OpenStudio::Model::SetpointManagerOutdoorAirReset.new(context.model)
         low_oat = Quantities.resolve(spec, 'oat_low', :temperature)
-        manager.setOutdoorLowTemperature(low_oat) unless low_oat.nil?
+        checked(manager).setOutdoorLowTemperature(low_oat) unless low_oat.nil?
         low_set = Quantities.resolve(spec, 'setpoint_at_oat_low', :temperature)
-        manager.setSetpointatOutdoorLowTemperature(low_set) unless low_set.nil?
+        checked(manager).setSetpointatOutdoorLowTemperature(low_set) unless low_set.nil?
         high_oat = Quantities.resolve(spec, 'oat_high', :temperature)
-        manager.setOutdoorHighTemperature(high_oat) unless high_oat.nil?
+        checked(manager).setOutdoorHighTemperature(high_oat) unless high_oat.nil?
         high_set = Quantities.resolve(spec, 'setpoint_at_oat_high', :temperature)
-        manager.setSetpointatOutdoorHighTemperature(high_set) unless high_set.nil?
+        checked(manager).setSetpointatOutdoorHighTemperature(high_set) unless high_set.nil?
         manager
       end
 
       # @return [OpenStudio::Model::SetpointManagerSingleZoneHumidityMinimum] the setpoint manager
       def self.build_single_zone_humidity_minimum(spec, context)
         manager = OpenStudio::Model::SetpointManagerSingleZoneHumidityMinimum.new(context.model)
-        manager.setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
+        checked(manager).setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
         manager
       end
 
@@ -159,8 +161,8 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerWarmestTemperatureFlow] the setpoint manager
       def self.build_warmest_temperature_flow(spec, context)
         manager = OpenStudio::Model::SetpointManagerWarmestTemperatureFlow.new(context.model)
-        manager.setStrategy(spec[:strategy]) if spec[:strategy]
-        manager.setMinimumTurndownRatio(spec[:min_turndown]) if spec[:min_turndown]
+        checked(manager).setStrategy(spec[:strategy]) if spec[:strategy]
+        checked(manager).setMinimumTurndownRatio(spec[:min_turndown]) if spec[:min_turndown]
         apply_setpoint_limits(manager, spec)
         manager
       end
@@ -170,7 +172,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerSingleZoneHumidityMaximum] the setpoint manager
       def self.build_single_zone_humidity_maximum(spec, context)
         manager = OpenStudio::Model::SetpointManagerSingleZoneHumidityMaximum.new(context.model)
-        manager.setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
+        checked(manager).setControlZone(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
         manager
       end
 
@@ -198,10 +200,10 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerFollowSystemNodeTemperature] the setpoint manager
       def self.build_follow_system_node(spec, context)
         manager = OpenStudio::Model::SetpointManagerFollowSystemNodeTemperature.new(context.model)
-        manager.setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
-        manager.setReferenceTemperatureType(spec[:ref_temp]) if spec[:ref_temp]
+        checked(manager).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
+        checked(manager).setReferenceTemperatureType(spec[:ref_temp]) if spec[:ref_temp]
         offset = Quantities.resolve(spec, 'offset_temp', :temperature_difference)
-        manager.setOffsetTemperatureDifference(offset) unless offset.nil?
+        checked(manager).setOffsetTemperatureDifference(offset) unless offset.nil?
         apply_setpoint_limits(manager, spec)
         manager
       end
@@ -211,7 +213,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerOutdoorAirPretreat] the setpoint manager
       def self.build_outdoor_air_pretreat(spec, context)
         manager = OpenStudio::Model::SetpointManagerOutdoorAirPretreat.new(context.model)
-        manager.setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
+        checked(manager).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
         apply_setpoint_limits(manager, spec)
         manager
       end
@@ -224,23 +226,23 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_setpoint_limits(manager, spec)
         maximum = Quantities.resolve(spec, 'max_setpt', :temperature)
-        manager.setMaximumSetpointTemperature(maximum) if !maximum.nil? && manager.respond_to?(:setMaximumSetpointTemperature)
+        checked(manager).setMaximumSetpointTemperature(maximum) if !maximum.nil? && manager.respond_to?(:setMaximumSetpointTemperature)
         minimum = Quantities.resolve(spec, 'min_setpt', :temperature)
-        manager.setMinimumSetpointTemperature(minimum) if !minimum.nil? && manager.respond_to?(:setMinimumSetpointTemperature)
+        checked(manager).setMinimumSetpointTemperature(minimum) if !minimum.nil? && manager.respond_to?(:setMinimumSetpointTemperature)
         nil
       end
 
       # @return [OpenStudio::Model::SetpointManagerFollowOutdoorAirTemperature] the setpoint manager
       def self.build_follow_outdoor_air(spec, context)
         manager = OpenStudio::Model::SetpointManagerFollowOutdoorAirTemperature.new(context.model)
-        manager.setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
-        manager.setReferenceTemperatureType(spec[:ref_temp]) if spec[:ref_temp]
+        checked(manager).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
+        checked(manager).setReferenceTemperatureType(spec[:ref_temp]) if spec[:ref_temp]
         offset = Quantities.resolve(spec, 'offset_temp', :temperature_difference)
-        manager.setOffsetTemperatureDifference(offset) unless offset.nil?
+        checked(manager).setOffsetTemperatureDifference(offset) unless offset.nil?
         maximum = Quantities.resolve(spec, 'max_setpt', :temperature)
-        manager.setMaximumSetpointTemperature(maximum) unless maximum.nil?
+        checked(manager).setMaximumSetpointTemperature(maximum) unless maximum.nil?
         minimum = Quantities.resolve(spec, 'min_setpt', :temperature)
-        manager.setMinimumSetpointTemperature(minimum) unless minimum.nil?
+        checked(manager).setMinimumSetpointTemperature(minimum) unless minimum.nil?
         manager
       end
 
@@ -252,9 +254,9 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_single_zone_limits(manager, spec)
         minimum = Quantities.resolve(spec, 'min_setpt', :temperature)
-        manager.setMinimumSupplyAirTemperature(minimum) unless minimum.nil?
+        checked(manager).setMinimumSupplyAirTemperature(minimum) unless minimum.nil?
         maximum = Quantities.resolve(spec, 'max_setpt', :temperature)
-        manager.setMaximumSupplyAirTemperature(maximum) unless maximum.nil?
+        checked(manager).setMaximumSupplyAirTemperature(maximum) unless maximum.nil?
         nil
       end
 
@@ -283,7 +285,7 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.place(manager, spec, container, default_node, context)
-        manager.addToNode(target_node(spec[:spm_node], container, default_node, context))
+        checked(manager).addToNode(target_node(spec[:spm_node], container, default_node, context))
         nil
       end
 

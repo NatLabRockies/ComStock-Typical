@@ -32,9 +32,9 @@ module OpenstudioStandards
         # connected by apply_common.
         coil = OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit.new(context.model)
         apply_coil_preset(coil, spec, context)
-        coil.setRatedHeatingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
+        checked(coil).setRatedHeatingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'heating_cap', :capacity)
-        coil.setRatedHeatingCapacity(capacity) unless capacity.nil?
+        checked(coil).setRatedHeatingCapacity(capacity) unless capacity.nil?
         coil
       end
     end

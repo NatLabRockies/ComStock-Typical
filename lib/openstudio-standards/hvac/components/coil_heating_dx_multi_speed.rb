@@ -10,21 +10,21 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilHeatingDXMultiSpeed] the coil
       def self.build_coil_heating_dx_multi_speed(spec, context)
         coil = OpenStudio::Model::CoilHeatingDXMultiSpeed.new(context.model)
-        coil.setFuelType(spec[:fuel_type]) if spec[:fuel_type]
+        checked(coil).setFuelType(spec[:fuel_type]) if spec[:fuel_type]
         min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
-        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
-        coil.setApplyPartLoadFractionToSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        checked(coil).setApplyPartLoadFractionToSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
         apply_crankcase(coil, spec[:crankcase], context) if spec[:crankcase]
         apply_defrost(coil, spec[:defrost], context) if spec[:defrost]
 
         (spec[:stages] || []).each do |raw|
           stage = symbolize(raw)
           data = OpenStudio::Model::CoilHeatingDXMultiSpeedStageData.new(context.model)
-          data.setGrossRatedHeatingCapacity(stage[:capacity_w]) if stage[:capacity_w]
-          data.setGrossRatedHeatingCOP(stage[:cop]) if stage[:cop]
-          data.setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
+          checked(data).setGrossRatedHeatingCapacity(stage[:capacity_w]) if stage[:capacity_w]
+          checked(data).setGrossRatedHeatingCOP(stage[:cop]) if stage[:cop]
+          checked(data).setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
           apply_heating_stage_curves(data, stage[:curves], context) if stage[:curves]
-          coil.addStage(data)
+          checked(coil).addStage(data)
         end
         coil
       end
@@ -38,11 +38,11 @@ module OpenstudioStandards
       def self.apply_defrost(coil, defrost, context)
         defrost = symbolize(defrost)
         max_oat = Quantities.resolve(defrost, 'max_oat_defrost', :temperature)
-        coil.setMaximumOutdoorDryBulbTemperatureforDefrostOperation(max_oat) unless max_oat.nil?
-        coil.setDefrostStrategy(defrost[:strategy]) if defrost[:strategy]
-        coil.setDefrostControl(defrost[:control]) if defrost[:control]
-        coil.setDefrostTimePeriodFraction(defrost[:time_period_fraction]) if defrost[:time_period_fraction]
-        coil.setDefrostEnergyInputRatioFunctionofTemperatureCurve(context.curve(defrost[:eir_curve])) if defrost[:eir_curve]
+        checked(coil).setMaximumOutdoorDryBulbTemperatureforDefrostOperation(max_oat) unless max_oat.nil?
+        checked(coil).setDefrostStrategy(defrost[:strategy]) if defrost[:strategy]
+        checked(coil).setDefrostControl(defrost[:control]) if defrost[:control]
+        checked(coil).setDefrostTimePeriodFraction(defrost[:time_period_fraction]) if defrost[:time_period_fraction]
+        checked(coil).setDefrostEnergyInputRatioFunctionofTemperatureCurve(context.curve(defrost[:eir_curve])) if defrost[:eir_curve]
         nil
       end
 
@@ -54,11 +54,11 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_heating_stage_curves(data, curves, context)
         curves = symbolize(curves)
-        data.setHeatingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
-        data.setHeatingCapacityFunctionofFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
-        data.setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
-        data.setEnergyInputRatioFunctionofFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
-        data.setPartLoadFractionCorrelationCurve(context.curve(curves[:plf_fplr])) if curves[:plf_fplr]
+        checked(data).setHeatingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
+        checked(data).setHeatingCapacityFunctionofFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
+        checked(data).setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
+        checked(data).setEnergyInputRatioFunctionofFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
+        checked(data).setPartLoadFractionCorrelationCurve(context.curve(curves[:plf_fplr])) if curves[:plf_fplr]
         nil
       end
     end

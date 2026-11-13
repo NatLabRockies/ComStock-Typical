@@ -12,15 +12,15 @@ module OpenstudioStandards
         unitary = OpenStudio::Model::AirLoopHVACUnitarySystem.new(context.model)
         assign_unitary_subcomponents(unitary, spec[:components] || [], context)
 
-        unitary.setControlType(spec[:control_type]) if spec[:control_type]
+        checked(unitary).setControlType(spec[:control_type]) if spec[:control_type]
         fan_operation = spec[:fan_operation] || {}
-        unitary.setFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
-        unitary.setSupplyAirFanOperatingModeSchedule(context.schedule(fan_operation[:op_mode_sch_name])) if fan_operation[:op_mode_sch_name]
-        unitary.setControllingZoneorThermostatLocation(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
+        checked(unitary).setFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
+        checked(unitary).setSupplyAirFanOperatingModeSchedule(context.schedule(fan_operation[:op_mode_sch_name])) if fan_operation[:op_mode_sch_name]
+        checked(unitary).setControllingZoneorThermostatLocation(context.zone(spec[:control_zone_name])) if spec[:control_zone_name]
         max_supply = Quantities.resolve(spec, 'max_supply_air_temp', :temperature)
-        unitary.setMaximumSupplyAirTemperature(max_supply) unless max_supply.nil?
+        checked(unitary).setMaximumSupplyAirTemperature(max_supply) unless max_supply.nil?
         supplemental_max_oat = Quantities.resolve(spec, 'supplemental_max_oat', :temperature)
-        unitary.setMaximumOutdoorDryBulbTemperatureforSupplementalHeaterOperation(supplemental_max_oat) unless supplemental_max_oat.nil?
+        checked(unitary).setMaximumOutdoorDryBulbTemperatureforSupplementalHeaterOperation(supplemental_max_oat) unless supplemental_max_oat.nil?
         apply_operating_airflows(unitary, spec[:operating_airflows]) if spec[:operating_airflows]
         unitary
       end
@@ -39,14 +39,14 @@ module OpenstudioStandards
           kind = component_kind(object)
           case kind
           when :fan
-            unitary.setSupplyFan(object)
+            checked(unitary).setSupplyFan(object)
           when :cooling
-            unitary.setCoolingCoil(object)
+            checked(unitary).setCoolingCoil(object)
           when :heating
             if sub_spec[:role] == 'supplemental' || heating_assigned
-              unitary.setSupplementalHeatingCoil(object)
+              checked(unitary).setSupplementalHeatingCoil(object)
             else
-              unitary.setHeatingCoil(object)
+              checked(unitary).setHeatingCoil(object)
               heating_assigned = true
             end
           end
@@ -67,19 +67,19 @@ module OpenstudioStandards
         if cooling.nil?
           unitary.autosizeSupplyAirFlowRateDuringCoolingOperation if airflows[:autosize]
         else
-          unitary.setSupplyAirFlowRateDuringCoolingOperation(cooling)
+          checked(unitary).setSupplyAirFlowRateDuringCoolingOperation(cooling)
         end
         heating = Quantities.resolve(airflows, 'heating', :air_flow)
         if heating.nil?
           unitary.autosizeSupplyAirFlowRateDuringHeatingOperation if airflows[:autosize]
         else
-          unitary.setSupplyAirFlowRateDuringHeatingOperation(heating)
+          checked(unitary).setSupplyAirFlowRateDuringHeatingOperation(heating)
         end
         no_load = Quantities.resolve(airflows, 'no_load', :air_flow)
         if no_load.nil?
           unitary.autosizeSupplyAirFlowRateWhenNoCoolingorHeatingisRequired if airflows[:autosize]
         else
-          unitary.setSupplyAirFlowRateWhenNoCoolingorHeatingisRequired(no_load)
+          checked(unitary).setSupplyAirFlowRateWhenNoCoolingorHeatingisRequired(no_load)
         end
         nil
       end
@@ -100,9 +100,9 @@ module OpenstudioStandards
           end
         end
         unitary = OpenStudio::Model::AirLoopHVACUnitaryHeatCoolVAVChangeoverBypass.new(context.model, fan, cooling, heating)
-        unitary.setPriorityControlMode(spec[:priority_ctrl_mode]) if spec[:priority_ctrl_mode]
+        checked(unitary).setPriorityControlMode(spec[:priority_ctrl_mode]) if spec[:priority_ctrl_mode]
         fan_operation = spec[:fan_operation] || {}
-        unitary.setSupplyAirFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
+        checked(unitary).setSupplyAirFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
         unitary
       end
     end

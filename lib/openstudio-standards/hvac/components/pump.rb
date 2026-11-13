@@ -191,9 +191,11 @@ module OpenstudioStandards
           set_pump_plr_coefficients(pump, spec[:plr_coeffs])
         elsif spec[:vsd_control_type]
           # A named control type is a typed coefficient set: the key expands to part-load curve coefficients.
-          OpenstudioStandards::HVAC.pump_variable_speed_set_control_type(pump, control_type: spec[:vsd_control_type])
+          unless OpenstudioStandards::HVAC.pump_variable_speed_set_control_type(pump, control_type: spec[:vsd_control_type])
+            raise ArgumentError, "pump '#{spec[:name]}': vsd_control_type '#{spec[:vsd_control_type]}' is not a recognized control type"
+          end
         end
-        pump.setFractionofMotorInefficienciestoFluidStream(spec[:frac_motor_to_fluid]) if spec[:frac_motor_to_fluid]
+        checked(pump).setFractionofMotorInefficienciestoFluidStream(spec[:frac_motor_to_fluid]) if spec[:frac_motor_to_fluid]
         pump
       end
 
@@ -204,23 +206,21 @@ module OpenstudioStandards
         pump = apply_pump_common(OpenStudio::Model::PumpConstantSpeed.new(context.model), spec)
         # A power per unit flow implies the PowerPerFlow sizing method unless one is named.
         method = spec[:des_power_siz_method] || ('PowerPerFlow' if spec[:w_per_gpm])
-        if method && !pump.setDesignPowerSizingMethod(method)
-          raise ArgumentError, "pump '#{spec[:name]}': OpenStudio rejected '#{method}' for des_power_siz_method"
-        end
-        pump.setDesignElectricPowerPerUnitFlowRate(spec[:w_per_gpm] / OpenStudio.convert(1.0, 'gal/min', 'm^3/s').get) if spec[:w_per_gpm]
+        checked(pump, 'des_power_siz_method').setDesignPowerSizingMethod(method) if method
+        checked(pump).setDesignElectricPowerPerUnitFlowRate(spec[:w_per_gpm] / OpenStudio.convert(1.0, 'gal/min', 'm^3/s').get) if spec[:w_per_gpm]
         pump
       end
 
       # @return [OpenStudio::Model::ModelObject] the headered pumps object
       def self.build_headered_pumps(spec, context)
         pumps = spec[:obj_type] == 'HeaderedPumpsConstantSpeed' ? OpenStudio::Model::HeaderedPumpsConstantSpeed.new(context.model) : OpenStudio::Model::HeaderedPumpsVariableSpeed.new(context.model)
-        pumps.setNumberofPumpsinBank(spec[:num_pumps]) if spec[:num_pumps]
+        checked(pumps).setNumberofPumpsinBank(spec[:num_pumps]) if spec[:num_pumps]
         head = Quantities.resolve(spec, 'pump_head', :pump_head)
-        pumps.setRatedPumpHead(head) unless head.nil?
+        checked(pumps).setRatedPumpHead(head) unless head.nil?
         flow = Quantities.resolve(spec, 'pump_flow', :water_flow)
-        pumps.setTotalRatedFlowRate(flow) unless flow.nil?
-        pumps.setMotorEfficiency(spec[:motor_efficiency]) if spec[:motor_efficiency]
-        pumps.setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
+        checked(pumps).setTotalRatedFlowRate(flow) unless flow.nil?
+        checked(pumps).setMotorEfficiency(spec[:motor_efficiency]) if spec[:motor_efficiency]
+        checked(pumps).setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
         pumps
       end
 
@@ -231,12 +231,12 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ModelObject] the pump
       def self.apply_pump_common(pump, spec)
         head = Quantities.resolve(spec, 'pump_head', :pump_head)
-        pump.setRatedPumpHead(head) unless head.nil?
+        checked(pump).setRatedPumpHead(head) unless head.nil?
         flow = Quantities.resolve(spec, 'pump_flow', :water_flow)
-        pump.setRatedFlowRate(flow) unless flow.nil?
-        pump.setRatedPowerConsumption(spec[:pump_power_w]) if spec[:pump_power_w]
-        pump.setMotorEfficiency(spec[:motor_efficiency]) if spec[:motor_efficiency]
-        pump.setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
+        checked(pump).setRatedFlowRate(flow) unless flow.nil?
+        checked(pump).setRatedPowerConsumption(spec[:pump_power_w]) if spec[:pump_power_w]
+        checked(pump).setMotorEfficiency(spec[:motor_efficiency]) if spec[:motor_efficiency]
+        checked(pump).setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
         pump
       end
 
@@ -246,10 +246,10 @@ module OpenstudioStandards
       # @param coeffs [Array<Numeric>] the four part-load curve coefficients
       # @return [void]
       def self.set_pump_plr_coefficients(pump, coeffs)
-        pump.setCoefficient1ofthePartLoadPerformanceCurve(coeffs[0])
-        pump.setCoefficient2ofthePartLoadPerformanceCurve(coeffs[1])
-        pump.setCoefficient3ofthePartLoadPerformanceCurve(coeffs[2])
-        pump.setCoefficient4ofthePartLoadPerformanceCurve(coeffs[3])
+        checked(pump).setCoefficient1ofthePartLoadPerformanceCurve(coeffs[0])
+        checked(pump).setCoefficient2ofthePartLoadPerformanceCurve(coeffs[1])
+        checked(pump).setCoefficient3ofthePartLoadPerformanceCurve(coeffs[2])
+        checked(pump).setCoefficient4ofthePartLoadPerformanceCurve(coeffs[3])
         nil
       end
     end

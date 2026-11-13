@@ -13,11 +13,11 @@ module OpenstudioStandards
       def self.build_coil_heating_electric(spec, context)
         coil = OpenStudio::Model::CoilHeatingElectric.new(context.model)
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        coil.setNominalCapacity(capacity) unless capacity.nil?
+        checked(coil).setNominalCapacity(capacity) unless capacity.nil?
         # Written explicitly. It is also the OpenStudio default, so the model behaves the same either
         # way, but a coil that leaves the field blank does not match the prototype models object for
         # object.
-        coil.setEfficiency(spec[:efficiency] || 1.0)
+        checked(coil).setEfficiency(spec[:efficiency] || 1.0)
         coil
       end
     end

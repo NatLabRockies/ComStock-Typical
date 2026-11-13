@@ -8,7 +8,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilHeatingDesuperheater] the coil
       def self.build_coil_heating_desuperheater(spec, context)
         coil = OpenStudio::Model::CoilHeatingDesuperheater.new(context.model)
-        coil.setHeatReclaimRecoveryEfficiency(spec[:reclaim_eff]) if spec[:reclaim_eff]
+        checked(coil).setHeatReclaimRecoveryEfficiency(spec[:reclaim_eff]) if spec[:reclaim_eff]
         coil
       end
     end

@@ -259,19 +259,26 @@ class TestHVACCreatorComposers < Minitest::Test
     assert_equal(2, pumps.first.numberofPumpsinBank)
   end
 
-  def test_cw_loop_single_speed_fluid_bypass_parity
+  # A deliberate difference from the legacy method. It sent the capacity control to the tower's cell
+  # control field (setCellControl('FluidBypass')), which OpenStudio refuses, so its Fluid Bypass
+  # tower was built Fan Cycling. The composer sets the capacity control field.
+  def test_cw_loop_single_speed_fluid_bypass_sets_capacity_control
     legacy, composed = build_cw_pair(pump_spd_ctrl: 'Constant', cooling_tower_capacity_control: 'Fluid Bypass')
-    assert_model_parity(legacy, composed)
-    assert_equal(1, composed.getCoolingTowerSingleSpeeds.size)
-    # The legacy setCellControl('FluidBypass') is a no-op (an invalid CellControl enum value, which
-    # only accepts MinimalCell/MaximalCell); the composer reproduces the same ignored call.
-    assert_equal(legacy.getCoolingTowerSingleSpeeds.first.cellControl, composed.getCoolingTowerSingleSpeeds.first.cellControl)
+    assert_equal(type_counts(legacy), type_counts(composed))
+    assert_equal(object_names(legacy), object_names(composed))
+    diffs = field_diffs(legacy, composed)
+    assert_equal(1, diffs.size, "expected only the capacity control to differ:\n  #{diffs.join("\n  ")}")
+    assert_match(/field 'Capacity Control': legacy "FanCycling", composed "FluidBypass"/, diffs.first)
+    tower = composed.getCoolingTowerSingleSpeeds.first
+    assert_equal('FluidBypass', tower.capacityControl)
+    assert_equal(legacy.getCoolingTowerSingleSpeeds.first.cellControl, tower.cellControl)
   end
 
   def test_cw_loop_single_speed_fan_cycling_parity
     legacy, composed = build_cw_pair(pump_spd_ctrl: 'Constant', cooling_tower_capacity_control: 'Fan Cycling')
     assert_model_parity(legacy, composed)
     assert_equal(1, composed.getCoolingTowerSingleSpeeds.size)
+    assert_equal('FanCycling', composed.getCoolingTowerSingleSpeeds.first.capacityControl)
     assert_equal(legacy.getCoolingTowerSingleSpeeds.first.cellControl, composed.getCoolingTowerSingleSpeeds.first.cellControl)
   end
 
@@ -1649,6 +1656,16 @@ class TestHVACCreatorComposers < Minitest::Test
     assert_equal('OnOff', composed.getZoneHVACUnitHeaters.first.fanControlType)
   end
 
+  # 'ConstantVolume', the legacy default, is not an OpenStudio unit heater fan control type: the
+  # legacy setter was refused and the fan stayed 'OnOff'. The composer builds 'OnOff' on purpose.
+  def test_unitheater_default_fan_control_is_on_off
+    legacy, composed = build_unitheater_pair(heating_type: 'Gas')
+    assert_equal('OnOff', legacy.getZoneHVACUnitHeaters.first.fanControlType)
+    assert_equal('OnOff', composed.getZoneHVACUnitHeaters.first.fanControlType)
+    _legacy, continuous = build_unitheater_pair(heating_type: 'Gas', fan_control_type: 'Continuous')
+    assert_equal('Continuous', continuous.getZoneHVACUnitHeaters.first.fanControlType)
+  end
+
   def test_unitheater_checklist
     _legacy, composed = build_unitheater_pair(heating_type: 'Gas')
     assert_equal('Zone 1 Unit Heater', composed.getZoneHVACUnitHeaters.first.name.get)
@@ -1885,12 +1902,23 @@ class TestHVACCreatorComposers < Minitest::Test
     assert_equal('NaturalGas', composed.getZoneHVACHighTemperatureRadiants.first.fuelType)
   end
 
-  def test_high_temp_radiant_electric_parity
+  # A deliberate difference from the legacy method. 'Electric' is not an OpenStudio fuel, so the
+  # legacy setFuelType('Electric') was refused and its electric heater stayed on NaturalGas. The
+  # composer builds it on Electricity.
+  def test_high_temp_radiant_electric_is_electricity
     legacy, composed = build_high_temp_radiant_pair(heating_type: 'Electric')
+    assert_equal(type_counts(legacy), type_counts(composed))
+    assert_equal(object_names(legacy), object_names(composed))
+    diffs = field_diffs(legacy, composed)
+    assert_equal(1, diffs.size, "expected only the fuel type to differ:\n  #{diffs.join("\n  ")}")
+    assert_match(/field 'Fuel Type': legacy "NaturalGas", composed "Electricity"/, diffs.first)
+    assert_equal('Electricity', composed.getZoneHVACHighTemperatureRadiants.first.fuelType)
+  end
+
+  def test_high_temp_radiant_electricity_parity
+    legacy, composed = build_high_temp_radiant_pair(heating_type: 'Electricity')
     assert_model_parity(legacy, composed)
-    # 'Electric' is not a valid ZoneHVACHighTemperatureRadiant fuel string, so OpenStudio rejects it and
-    # the fuel stays NaturalGas in both the legacy method and the composer (a legacy quirk).
-    assert_equal('NaturalGas', composed.getZoneHVACHighTemperatureRadiants.first.fuelType)
+    assert_equal('Electricity', composed.getZoneHVACHighTemperatureRadiants.first.fuelType)
   end
 
   def test_high_temp_radiant_multiple_zones_parity
@@ -1922,42 +1950,96 @@ class TestHVACCreatorComposers < Minitest::Test
     [legacy, composed]
   end
 
-  def test_split_ac_default_parity
+  # The cycling split AC (the default fan type) differs from the legacy method on purpose. The legacy
+  # method adds its FanOnOff to the air loop, which OpenStudio refuses (a FanOnOff only goes inside a
+  # unitary system or zone unit), so its system has no supply fan. The composer wraps the fan and
+  # coils in a unitary system. Everything else matches: the same objects with the same fields, apart
+  # from the coils' air nodes, which the unitary system now owns.
+  #
+  # @return [OpenStudio::Model::AirLoopHVACUnitarySystem] the composed unitary system
+  def assert_cycling_split_ac(legacy, composed)
+    legacy_supply = legacy.getAirLoopHVACs.first.supplyComponents
+    assert(legacy_supply.none? { |component| component.to_FanOnOff.is_initialized }, 'the legacy fan is expected off the air loop')
+
+    assert_equal(1, composed.getAirLoopHVACUnitarySystems.size)
+    unitary = composed.getAirLoopHVACUnitarySystems.first
+    on_loop = composed.getAirLoopHVACs.first.supplyComponents.map { |component| component.handle.to_s }
+    assert_includes(on_loop, unitary.handle.to_s)
+    assert(unitary.supplyFan.get.to_FanOnOff.is_initialized)
+    assert_match(/ SAC Fan\z/, unitary.supplyFan.get.name.get)
+    assert_equal('DrawThrough', unitary.fanPlacement.get)
+    assert_equal(composed.alwaysOffDiscreteSchedule.handle.to_s, unitary.supplyAirFanOperatingModeSchedule.get.handle.to_s)
+    assert_equal('Zone 1', unitary.controllingZoneorThermostatLocation.get.name.get)
+
+    # the unitary system, and the always-off schedule (with its type limits) that cycles its fan
+    added = object_names(composed) - object_names(legacy)
+    assert_equal([unitary.name.get], added.reject { |name| name.match?(/\A(Always Off Discrete|OnOff \d+)\z/) })
+    diffs = field_diffs(legacy, composed).grep_v(/field 'Air (Inlet|Outlet) Node Name'/)
+    assert_empty(diffs, "object fields differ beyond the coils' air nodes:\n  #{diffs.join("\n  ")}")
+    unitary
+  end
+
+  def test_split_ac_default_is_a_cycling_unitary_system
     legacy, composed = build_split_ac_pair
-    assert_model_parity(legacy, composed)
+    unitary = assert_cycling_split_ac(legacy, composed)
     assert_equal(1, composed.getAirLoopHVACs.size)
-    assert_equal(1, composed.getCoilCoolingDXTwoSpeeds.size)
+    assert_match(/Unitary HP\z/, unitary.name.get)
+    assert(unitary.coolingCoil.get.to_CoilCoolingDXTwoSpeed.is_initialized)
+    assert(unitary.heatingCoil.get.to_CoilHeatingDXSingleSpeed.is_initialized)
+    assert_match(/Gas Backup Htg Coil\z/, unitary.supplementalHeatingCoil.get.name.get)
+    # a heat pump hands over to its backup heater below 40 F outdoors
+    assert_in_delta(OpenStudio.convert(40.0, 'F', 'C').get, unitary.maximumOutdoorDryBulbTemperatureforSupplementalHeaterOperation, 0.01)
   end
 
-  def test_split_ac_gas_heat_electric_backup_parity
+  def test_split_ac_cycling_gas_heat_electric_backup
     legacy, composed = build_split_ac_pair(heating_type: 'Gas', supplemental_heating_type: 'Electric')
-    assert_model_parity(legacy, composed)
+    unitary = assert_cycling_split_ac(legacy, composed)
+    assert_match(/Unitary AC\z/, unitary.name.get)
     # the gas main heating coil carries a part-load fraction correlation curve
-    gas = composed.getCoilHeatingGass.find { |coil| coil.name.get.include?('Gas Htg Coil') }
+    gas = unitary.heatingCoil.get.to_CoilHeatingGas.get
+    assert_match(/Gas Htg Coil\z/, gas.name.get)
     assert(gas.partLoadFractionCorrelationCurve.is_initialized)
+    assert(unitary.supplementalHeatingCoil.get.to_CoilHeatingElectric.is_initialized)
   end
 
-  def test_split_ac_single_speed_dx_parity
+  def test_split_ac_cycling_single_speed_dx
     legacy, composed = build_split_ac_pair(cooling_type: 'Single Speed DX AC')
-    assert_model_parity(legacy, composed)
-    assert_equal(1, composed.getCoilCoolingDXSingleSpeeds.size)
+    unitary = assert_cycling_split_ac(legacy, composed)
+    assert(unitary.coolingCoil.get.to_CoilCoolingDXSingleSpeed.is_initialized)
   end
 
   def test_split_ac_constant_volume_fan_parity
     legacy, composed = build_split_ac_pair(fan_type: 'ConstantVolume')
     assert_model_parity(legacy, composed)
     assert_equal(1, composed.getFanConstantVolumes.size)
+    assert_empty(composed.getAirLoopHVACUnitarySystems)
   end
 
-  def test_split_ac_no_supplemental_parity
+  def test_split_ac_cycling_no_supplemental
     legacy, composed = build_split_ac_pair(supplemental_heating_type: nil)
-    assert_model_parity(legacy, composed)
+    unitary = assert_cycling_split_ac(legacy, composed)
+    assert(unitary.heatingCoil.is_initialized)
+    refute(unitary.supplementalHeatingCoil.is_initialized)
   end
 
-  def test_split_ac_multiple_zones_parity
+  # With no main heating coil the backup coil is the system's heating coil.
+  def test_split_ac_cycling_backup_heat_only
+    legacy, composed = build_split_ac_pair(heating_type: nil, supplemental_heating_type: 'Gas')
+    unitary = assert_cycling_split_ac(legacy, composed)
+    assert_match(/Gas Backup Htg Coil\z/, unitary.heatingCoil.get.name.get)
+    refute(unitary.supplementalHeatingCoil.is_initialized)
+  end
+
+  def test_split_ac_cycling_multiple_zones
     legacy, composed = build_split_ac_pair(zone_count: 3)
-    assert_model_parity(legacy, composed)
+    assert_cycling_split_ac(legacy, composed)
     assert_equal(3, composed.getAirTerminalSingleDuctConstantVolumeNoReheats.size)
+  end
+
+  def test_split_ac_unknown_fan_type_raises
+    model, zones = model_with_zones(1)
+    error = assert_raises(ArgumentError) { @composers.split_ac(model, zones, fan_type: 'Variable') }
+    assert_match(/fan_type 'Variable'/, error.message)
   end
 
   def test_split_ac_checklist

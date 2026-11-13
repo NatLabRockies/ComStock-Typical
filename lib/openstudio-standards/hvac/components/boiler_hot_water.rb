@@ -60,23 +60,23 @@ module OpenstudioStandards
       def self.build_boiler_hot_water(spec, context)
         boiler = OpenStudio::Model::BoilerHotWater.new(context.model)
         boiler.setName(spec[:name] || BOILER_DEFAULTS[:name])
-        boiler.setFuelType(boiler_fuel_type(spec[:fuel_type] || BOILER_DEFAULTS[:fuel_type]))
-        boiler.setNominalThermalEfficiency(spec[:eff] || BOILER_DEFAULTS[:eff])
+        checked(boiler).setFuelType(boiler_fuel_type(spec[:fuel_type] || BOILER_DEFAULTS[:fuel_type]))
+        checked(boiler).setNominalThermalEfficiency(spec[:eff] || BOILER_DEFAULTS[:eff])
         eval_var = spec[:eff_curve_temp_eval_var]
         eval_var ||= 'EnteringBoiler' if spec[:type] == 'Condensing'
-        boiler.setEfficiencyCurveTemperatureEvaluationVariable(eval_var || 'LeavingBoiler')
-        boiler.setBoilerFlowMode(spec[:flow_mode] || BOILER_DEFAULTS[:flow_mode])
+        checked(boiler).setEfficiencyCurveTemperatureEvaluationVariable(eval_var || 'LeavingBoiler')
+        checked(boiler).setBoilerFlowMode(spec[:flow_mode] || BOILER_DEFAULTS[:flow_mode])
         outlet_limit = Quantities.resolve(spec, 'outlet_temp_limit', :temperature,
                                           default: OpenStudio.convert(BOILER_DEFAULTS[:outlet_temp_limit_f], 'F', 'C').get)
-        boiler.setWaterOutletUpperTemperatureLimit(outlet_limit)
-        boiler.setMinimumPartLoadRatio(spec[:min_plr] || BOILER_DEFAULTS[:min_plr])
-        boiler.setMaximumPartLoadRatio(spec[:max_plr] || BOILER_DEFAULTS[:max_plr])
-        boiler.setOptimumPartLoadRatio(spec[:opt_plr] || BOILER_DEFAULTS[:opt_plr])
-        boiler.setSizingFactor(spec[:sizing_factor]) unless spec[:sizing_factor].nil?
+        checked(boiler).setWaterOutletUpperTemperatureLimit(outlet_limit)
+        checked(boiler).setMinimumPartLoadRatio(spec[:min_plr] || BOILER_DEFAULTS[:min_plr])
+        checked(boiler).setMaximumPartLoadRatio(spec[:max_plr] || BOILER_DEFAULTS[:max_plr])
+        checked(boiler).setOptimumPartLoadRatio(spec[:opt_plr] || BOILER_DEFAULTS[:opt_plr])
+        checked(boiler).setSizingFactor(spec[:sizing_factor]) unless spec[:sizing_factor].nil?
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        boiler.setNominalCapacity(capacity) unless capacity.nil?
+        checked(boiler).setNominalCapacity(capacity) unless capacity.nil?
         flow = Quantities.resolve(spec, 'water_flow', :water_flow)
-        boiler.setDesignWaterFlowRate(flow) unless flow.nil?
+        checked(boiler).setDesignWaterFlowRate(flow) unless flow.nil?
         boiler
       end
 

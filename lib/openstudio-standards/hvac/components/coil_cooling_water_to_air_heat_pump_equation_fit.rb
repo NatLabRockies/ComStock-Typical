@@ -42,9 +42,9 @@ module OpenstudioStandards
         # shares, and the rated COP. The water side is connected by apply_common like any water coil.
         coil = OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit.new(context.model)
         apply_coil_preset(coil, spec, context)
-        coil.setRatedCoolingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
+        checked(coil).setRatedCoolingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         total = Quantities.resolve(spec, 'cooling_cap_total', :capacity)
-        coil.setRatedTotalCoolingCapacity(total) unless total.nil?
+        checked(coil).setRatedTotalCoolingCapacity(total) unless total.nil?
         coil
       end
     end

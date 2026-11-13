@@ -32,11 +32,11 @@ module OpenstudioStandards
         # on-demand defrost); 'default' is the packaged air-source heat pump set. Explicit keys apply on top.
         coil = OpenStudio::Model::CoilHeatingDXSingleSpeed.new(context.model)
         apply_coil_preset(coil, spec, context)
-        coil.setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
+        checked(coil).setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
-        coil.setRatedTotalHeatingCapacity(capacity) unless capacity.nil?
+        checked(coil).setRatedTotalHeatingCapacity(capacity) unless capacity.nil?
         airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
-        coil.setRatedAirFlowRate(airflow) unless airflow.nil?
+        checked(coil).setRatedAirFlowRate(airflow) unless airflow.nil?
         apply_dx_single_speed_heating_overrides(coil, spec)
         coil
       end
@@ -49,13 +49,13 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_dx_single_speed_heating_overrides(coil, spec)
         min_oadb = Quantities.resolve(spec, 'min_oadb_compressor', :temperature)
-        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
         max_defrost = Quantities.resolve(spec, 'max_oadb_defrost', :temperature)
-        coil.setMaximumOutdoorDryBulbTemperatureforDefrostOperation(max_defrost) unless max_defrost.nil?
-        coil.setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) unless spec[:crankcase_heater_capacity_w].nil?
+        checked(coil).setMaximumOutdoorDryBulbTemperatureforDefrostOperation(max_defrost) unless max_defrost.nil?
+        checked(coil).setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) unless spec[:crankcase_heater_capacity_w].nil?
         crankcase_max = Quantities.resolve(spec, 'crankcase_max_oat', :temperature)
-        coil.setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation(crankcase_max) unless crankcase_max.nil?
-        coil.setRatedSupplyFanPowerPerVolumeFlowRate2017(spec[:supply_fan_power_w_per_m3s]) unless spec[:supply_fan_power_w_per_m3s].nil?
+        checked(coil).setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation(crankcase_max) unless crankcase_max.nil?
+        checked(coil).setRatedSupplyFanPowerPerVolumeFlowRate2017(spec[:supply_fan_power_w_per_m3s]) unless spec[:supply_fan_power_w_per_m3s].nil?
         coil.resetDefrostTimePeriodFraction if spec[:reset_defrost_time]
         nil
       end

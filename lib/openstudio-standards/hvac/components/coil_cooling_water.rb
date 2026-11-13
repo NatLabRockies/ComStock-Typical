@@ -14,11 +14,11 @@ module OpenstudioStandards
         system = OpenStudio::Model::CoilSystemCoolingWaterHeatExchangerAssisted.new(context.model)
         if spec[:coil_inputs]
           coil = build(symbolize(spec[:coil_inputs]).merge(obj_type: 'CoilCoolingWater'), context)
-          system.setCoolingCoil(coil)
+          checked(system).setCoolingCoil(coil)
         end
         if spec[:hx_inputs]
           hx = build(symbolize(spec[:hx_inputs]).merge(obj_type: 'HeatExchangerAirToAirSensibleAndLatent'), context)
-          system.setHeatExchanger(hx)
+          checked(system).setHeatExchanger(hx)
         end
         system
       end
@@ -28,23 +28,23 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilCoolingWater] the coil (water side connected by apply_common)
       def self.build_coil_cooling_water(spec, context)
         coil = OpenStudio::Model::CoilCoolingWater.new(context.model)
-        coil.setHeatExchangerConfiguration('CrossFlow')
+        checked(coil).setHeatExchangerConfiguration('CrossFlow')
         ewt = Quantities.resolve(spec, 'ewt', :temperature)
         if ewt.nil?
           coil.autosizeDesignInletWaterTemperature
         else
-          coil.setDesignInletWaterTemperature(ewt)
+          checked(coil).setDesignInletWaterTemperature(ewt)
         end
         eat = Quantities.resolve(spec, 'eat', :temperature)
-        coil.setDesignInletAirTemperature(eat) unless eat.nil?
+        checked(coil).setDesignInletAirTemperature(eat) unless eat.nil?
         lat = Quantities.resolve(spec, 'lat', :temperature)
-        coil.setDesignOutletAirTemperature(lat) unless lat.nil?
+        checked(coil).setDesignOutletAirTemperature(lat) unless lat.nil?
         water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
-        coil.setDesignWaterFlowRate(water_flow) unless water_flow.nil?
+        checked(coil).setDesignWaterFlowRate(water_flow) unless water_flow.nil?
         air_flow = Quantities.resolve(spec, 'air_flow', :air_flow)
-        coil.setDesignAirFlowRate(air_flow) unless air_flow.nil?
-        coil.setDesignInletAirHumidityRatio(spec[:eahr_kgpkg]) if spec[:eahr_kgpkg]
-        coil.setDesignOutletAirHumidityRatio(spec[:lahr_kgpkg]) if spec[:lahr_kgpkg]
+        checked(coil).setDesignAirFlowRate(air_flow) unless air_flow.nil?
+        checked(coil).setDesignInletAirHumidityRatio(spec[:eahr_kgpkg]) if spec[:eahr_kgpkg]
+        checked(coil).setDesignOutletAirHumidityRatio(spec[:lahr_kgpkg]) if spec[:lahr_kgpkg]
         coil
       end
     end

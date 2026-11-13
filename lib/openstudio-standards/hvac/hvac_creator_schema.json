@@ -359,7 +359,7 @@
         "load_type": { "type": "string", "description": "Load type to size on", "enum": ["Sensible", "Total", "VentilationRequirement"] },
         "des_heat_flow_ratio": { "type": "number", "description": "Central heating maximum system air flow ratio (0-1)" },
         "use_standard_sizing": { "type": "boolean", "description": "Apply the standard air-loop SizingSystem defaults (preheat/precool/humidity/design-day airflow methods), taking preheat/precool/cooling/heating supply temperatures from this object." },
-        "min_sys_airflow_ratio": { "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "const": "autosize" }], "description": "Minimum system (central heating maximum) air flow ratio used with use_standard_sizing: a number (0-1) pins it, 'autosize' derives it from the zones' heating design flows" },
+        "min_sys_airflow_ratio": { "oneOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "const": "autosize" }], "description": "Minimum system (central heating maximum) air flow ratio: a number (0-1) pins it, 'autosize' derives it from the zones' heating design flows. Left out, use_standard_sizing takes 0.3 and the plain path leaves the OpenStudio default" },
         "sizing_option": { "type": "string", "enum": ["Coincident", "NonCoincident"] },
         "central_clg_capacity_ctrl_method": { "type": "string", "enum": ["VAV", "Bypass", "VT", "OnOff"], "description": "Central cooling capacity control method" },
         "preheat_hr_kgpkg": { "type": "number", "description": "Preheat design humidity ratio (kg/kg)" },
@@ -1426,7 +1426,7 @@
     "highTempRadiantObj": {
       "description": "ZoneHVACHighTemperatureRadiant.",
       "properties": {
-        "heating_type": { "type": "string", "examples": ["NaturalGas", "Electricity"] },
+        "heating_type": { "type": "string", "enum": ["NaturalGas", "Electricity"] },
         "combustion_efficiency": { "type": "number", "description": "Combustion efficiency (0-1)" },
         "control_type": { "type": "string", "description": "Temperature control type", "examples": ["MeanAirTemperature", "OperativeTemperature"] },
         "radiant_fraction": { "type": "number", "description": "Fraction of input converted to radiant energy (0-1)" },
@@ -1698,8 +1698,8 @@
     "coolingTowerSSObj": {
       "description": "CoolingTowerSingleSpeed.",
       "properties": {
-        "capacity_control": { "type": "string", "examples": ["FanCycling", "FluidBypass"] },
-        "cell_control": { "type": "string", "examples": ["MinimalCell", "MaximalCell"] },
+        "capacity_control": { "type": "string", "enum": ["FanCycling", "FluidBypass"] },
+        "cell_control": { "type": "string", "enum": ["MinimalCell", "MaximalCell"] },
         "sizing_factor": { "type": "number" },
         "num_cells": { "type": "integer" }
       }

@@ -40,17 +40,17 @@ module OpenstudioStandards
         coil = OpenStudio::Model::CoilHeatingGas.new(context.model)
         efficiency = spec[:eff_percent]
         efficiency /= 100.0 if efficiency && efficiency > 1.0
-        coil.setGasBurnerEfficiency(efficiency || 0.80)
+        checked(coil).setGasBurnerEfficiency(efficiency || 0.80)
         if spec[:plf_curve_coeffs]
           coeffs = spec[:plf_curve_coeffs]
           curve = OpenStudio::Model::CurveCubic.new(context.model)
-          curve.setCoefficient1Constant(coeffs[0])
-          curve.setCoefficient2x(coeffs[1])
-          curve.setCoefficient3xPOW2(coeffs[2])
-          curve.setCoefficient4xPOW3(coeffs[3])
-          curve.setMinimumValueofx(spec[:plf_curve_min_x] || 0.0)
-          curve.setMaximumValueofx(spec[:plf_curve_max_x] || 1.0)
-          coil.setPartLoadFractionCorrelationCurve(curve)
+          checked(curve).setCoefficient1Constant(coeffs[0])
+          checked(curve).setCoefficient2x(coeffs[1])
+          checked(curve).setCoefficient3xPOW2(coeffs[2])
+          checked(curve).setCoefficient4xPOW3(coeffs[3])
+          checked(curve).setMinimumValueofx(spec[:plf_curve_min_x] || 0.0)
+          checked(curve).setMaximumValueofx(spec[:plf_curve_max_x] || 1.0)
+          checked(coil).setPartLoadFractionCorrelationCurve(curve)
         end
         coil
       end

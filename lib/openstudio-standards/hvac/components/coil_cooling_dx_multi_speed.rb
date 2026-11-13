@@ -45,24 +45,24 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilCoolingDXMultiSpeed] the coil
       def self.build_coil_cooling_dx_multi_speed(spec, context)
         coil = OpenStudio::Model::CoilCoolingDXMultiSpeed.new(context.model)
-        coil.setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
-        coil.setFuelType(spec[:fuel_type]) if spec[:fuel_type]
+        checked(coil).setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
+        checked(coil).setFuelType(spec[:fuel_type]) if spec[:fuel_type]
         min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
-        coil.setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
-        coil.setApplyPartLoadFractionToSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
-        coil.setApplyLatentDegradationtoSpeedsGreaterthan1(spec[:apply_latent_degradation_above_1]) unless spec[:apply_latent_degradation_above_1].nil?
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        checked(coil).setApplyPartLoadFractionToSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
+        checked(coil).setApplyLatentDegradationtoSpeedsGreaterthan1(spec[:apply_latent_degradation_above_1]) unless spec[:apply_latent_degradation_above_1].nil?
         apply_crankcase(coil, spec[:crankcase], context) if spec[:crankcase]
 
         (spec[:stages] || []).each do |raw|
           stage = symbolize(raw)
           data = OpenStudio::Model::CoilCoolingDXMultiSpeedStageData.new(context.model)
-          data.setGrossRatedTotalCoolingCapacity(stage[:capacity_w]) if stage[:capacity_w]
-          data.setGrossRatedSensibleHeatRatio(stage[:shr]) if stage[:shr]
-          data.setGrossRatedCoolingCOP(stage[:cop]) if stage[:cop]
-          data.setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
-          data.setEvaporativeCondenserEffectiveness(stage[:evap_cond_effectiveness]) if stage[:evap_cond_effectiveness]
+          checked(data).setGrossRatedTotalCoolingCapacity(stage[:capacity_w]) if stage[:capacity_w]
+          checked(data).setGrossRatedSensibleHeatRatio(stage[:shr]) if stage[:shr]
+          checked(data).setGrossRatedCoolingCOP(stage[:cop]) if stage[:cop]
+          checked(data).setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
+          checked(data).setEvaporativeCondenserEffectiveness(stage[:evap_cond_effectiveness]) if stage[:evap_cond_effectiveness]
           apply_cooling_stage_curves(data, stage[:curves], context) if stage[:curves]
-          coil.addStage(data)
+          checked(coil).addStage(data)
         end
         coil
       end
@@ -75,11 +75,11 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_cooling_stage_curves(data, curves, context)
         curves = symbolize(curves)
-        data.setTotalCoolingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
-        data.setTotalCoolingCapacityFunctionofFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
-        data.setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
-        data.setEnergyInputRatioFunctionofFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
-        data.setPartLoadFractionCorrelationCurve(context.curve(curves[:plf_fplr])) if curves[:plf_fplr]
+        checked(data).setTotalCoolingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
+        checked(data).setTotalCoolingCapacityFunctionofFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
+        checked(data).setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
+        checked(data).setEnergyInputRatioFunctionofFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
+        checked(data).setPartLoadFractionCorrelationCurve(context.curve(curves[:plf_fplr])) if curves[:plf_fplr]
         nil
       end
     end

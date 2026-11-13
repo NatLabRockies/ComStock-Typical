@@ -34,10 +34,56 @@ that would not take effect:
   - an unrecognized key on a component;
   - a `schedule_name` on equipment with no availability schedule;
   - a night cycle on a plant loop.
+- **Unread keys raise.** A key no builder read has no effect on the model, so the build is
+  refused, listing every such key by its spec path. See [Keys no builder read](#keys-no-builder-read).
 
-Whether strict or not, a value OpenStudio rejects raises, naming the spec key. Examples are an
-outdoor-air fraction schedule whose type limits are not fractional, and a sizing or controller
-choice the field does not offer.
+## What fails any build
+
+Whether strict or not, a value or connection OpenStudio refuses raises. Most OpenStudio setters
+validate their argument and return false when they refuse it, leaving the field at its default, and
+the calls that connect objects (`addToNode`, `addDemandBranchForComponent`) do the same. Only a few
+of those refusals are logged. So every setter and connection call in the creator goes through
+`CheckedSetters#checked`, which raises naming the object, the call, the value, and the spec key
+where the builder gives it. Examples:
+
+- an outdoor-air fraction schedule whose type limits are not fractional;
+- an efficiency outside its field's bounds, or a string where the field takes a number;
+- a sizing, controller or heat exchanger choice the field does not offer;
+- a named pump or fan curve type the creator does not know;
+- a chiller or plant heat pump whose `condenser_type` disagrees with its `condenser_loop_name`:
+  connecting to a condenser loop is what makes it water cooled.
+
+`test_checked_setters.rb` fails on any creator setter or connection call whose result is dropped.
+
+An error raised while building names where in the spec it came from, as the path of the entry or
+component being built:
+
+```
+plant_loop_info[0].supply_branches[1][0]: OpenStudio rejected -0.8 for BoilerHotWater 'Boiler 2' setNominalThermalEfficiency
+```
+
+The error is a `SpecError` (an `ArgumentError`) whose `path` holds that location.
+
+## Keys no builder read
+
+`apply_hvac` records which keys of the spec the builders read, and afterwards lists the keys
+nothing read. Such a key has no effect: the schema may declare a key the builders never look at, a
+builder may read a key under one option and not another, and of two keys for the same setting only
+the first may be consulted.
+
+```ruby
+context = OpenstudioStandards::HVAC.apply_hvac(model, spec)
+context.unread_keys # => ["air_system_info[0].design_info.some_key"]
+```
+
+A strict build raises on them; a normal build logs them at Info and carries on. An object nothing
+read is listed once, by its own path. Keys set to null are skipped, as is the top-level
+`apply_standard_sizing_and_controls`, which is addressed to the caller.
+
+A key that is read counts as used, whatever the builder then does with the value; a value
+OpenStudio refuses is caught separately, as above. The tracking lives in the spec itself
+(`SpecHash`, a Hash that reports reads through `[]`, `fetch`, `dig`, `key?` and iteration), so
+builders read a spec as they would any Hash. Every shipped example is tested to have no unread key.
 
 The system composers build non-strict, because they use a few internal keys the schema does not
 declare (the DOAS terminal's economizing cooling-fraction override, for one).
@@ -172,6 +218,19 @@ coil = OpenstudioStandards::HVAC.build_component(model, obj_type: 'CoilHeatingDX
 The `model_add_*` methods in `create_hvac_system.rb` are thin translations of their keyword
 arguments into a spec, which they hand to `apply_hvac`. Their public signatures and return values
 are unchanged, so calling code is unaffected; the factory is simply the single object-creation path
-underneath. `model_add_low_temp_radiant` is the deliberate exception — its climate-zone-dependent
+underneath. They build the same model the earlier methods did, with three deliberate differences. Each is a
+case where the earlier method asked OpenStudio for something it refused, and so built something
+other than what was asked:
+
+| Method | Earlier behavior | Now |
+| --- | --- | --- |
+| `model_add_cw_loop` with a "Fluid Bypass" single-speed tower | Sent the capacity control to the cell control field; the tower was built Fan Cycling | Sets the tower's capacity control to Fluid Bypass |
+| `model_add_high_temp_radiant` with `heating_type: 'Electric'` | `'Electric'` is not an OpenStudio fuel; the heater stayed on natural gas | Builds the heater on electricity |
+| `model_add_split_ac` with a cycling fan (the default) | Added a `FanOnOff` to the air loop, which only accepts it inside a unitary system; the system had no supply fan | Wraps the fan and coils in a unitary system controlled from the first zone |
+
+`model_add_unitheater` is unchanged: its default `fan_control_type: 'ConstantVolume'` is not an
+OpenStudio fan control type and always built `OnOff`, which the composer now sets explicitly.
+
+One method is not a thin translation: `model_add_low_temp_radiant`. Its climate-zone-dependent
 constructions, surface reassignment, and EMS control strategies are not declarative, and only its
 per-zone radiant loop goes through the factory.

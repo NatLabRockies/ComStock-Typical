@@ -9,6 +9,8 @@ module OpenstudioStandards
     # air system, and placing the loop setpoint managers. See the two-layer architecture in the
     # implementation plan.
     module AirLoopBuilder
+      extend CheckedSetters
+
       # Build an air loop and connect its components. When the spec sets +existing: true+ the entry
       # is applied to an air loop already in the model (retrofit mode) instead of building a new one.
       #
@@ -85,24 +87,28 @@ module OpenstudioStandards
         else
           sizing = air_loop.sizingSystem
           cooling_sat = Quantities.resolve(design, 'des_cool_sat', :temperature)
-          sizing.setCentralCoolingDesignSupplyAirTemperature(cooling_sat) unless cooling_sat.nil?
+          checked(sizing).setCentralCoolingDesignSupplyAirTemperature(cooling_sat) unless cooling_sat.nil?
           heating_sat = Quantities.resolve(design, 'des_heat_sat', :temperature)
-          sizing.setCentralHeatingDesignSupplyAirTemperature(heating_sat) unless heating_sat.nil?
+          checked(sizing).setCentralHeatingDesignSupplyAirTemperature(heating_sat) unless heating_sat.nil?
           preheat_sat = Quantities.resolve(design, 'des_preheat_sat', :temperature)
-          sizing.setPreheatDesignTemperature(preheat_sat) unless preheat_sat.nil?
+          checked(sizing).setPreheatDesignTemperature(preheat_sat) unless preheat_sat.nil?
           precool_sat = Quantities.resolve(design, 'des_precool_sat', :temperature)
-          sizing.setPrecoolDesignTemperature(precool_sat) unless precool_sat.nil?
+          checked(sizing).setPrecoolDesignTemperature(precool_sat) unless precool_sat.nil?
           # 100% outdoor air (dedicated outdoor air system): size on the ventilation requirement and
           # deliver all outdoor air in both cooling and heating.
           if design[:all_outdoor_air]
-            sizing.setTypeofLoadtoSizeOn('VentilationRequirement')
-            sizing.setAllOutdoorAirinCooling(true)
-            sizing.setAllOutdoorAirinHeating(true)
-            sizing.setSystemOutdoorAirMethod('ZoneSum')
+            checked(sizing).setTypeofLoadtoSizeOn('VentilationRequirement')
+            checked(sizing).setAllOutdoorAirinCooling(true)
+            checked(sizing).setAllOutdoorAirinHeating(true)
+            checked(sizing).setSystemOutdoorAirMethod('ZoneSum')
           end
-          sizing.setSizingOption(design[:sizing_option]) if design[:sizing_option]
-          sizing.setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-          sizing.setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
+          checked(sizing).setSizingOption(design[:sizing_option]) if design[:sizing_option]
+          # Stated explicitly, the ratio applies on this path too (the standard path defaults it).
+          if design.key?(:min_sys_airflow_ratio)
+            OpenstudioStandards::HVAC.set_air_loop_system_sizing_heating_airflow_ratio(sizing, design[:min_sys_airflow_ratio])
+          end
+          checked(sizing).setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
+          checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
         end
         apply_supply_airflow(air_loop, design, clear_nulls)
         apply_sizing_fields(air_loop, design)
@@ -128,18 +134,16 @@ module OpenstudioStandards
                     clg_dsgn_airflow_method: :setCoolingDesignAirFlowMethod,
                     htg_dsgn_airflow_method: :setHeatingDesignAirFlowMethod }
         choices.each do |key, setter|
-          next if design[key].nil? || sizing.public_send(setter, design[key])
-
-          raise ArgumentError, "air loop '#{air_loop.name}': OpenStudio rejected '#{design[key]}' for design_info.#{key}"
+          checked(sizing, "design_info.#{key}").public_send(setter, design[key]) unless design[key].nil?
         end
         outdoor_air = Quantities.resolve(design, 'des_outdoor_airflow', :air_flow)
-        sizing.setDesignOutdoorAirFlowRate(outdoor_air) unless outdoor_air.nil?
-        ratio = design.fetch(:des_heat_flow_ratio, design[:central_heating_max_flow_ratio])
-        sizing.setCentralHeatingMaximumSystemAirFlowRatio(ratio) unless ratio.nil?
+        checked(sizing).setDesignOutdoorAirFlowRate(outdoor_air) unless outdoor_air.nil?
+        ratio = design.fetch(:des_heat_flow_ratio) { design[:central_heating_max_flow_ratio] }
+        checked(sizing).setCentralHeatingMaximumSystemAirFlowRatio(ratio) unless ratio.nil?
         { preheat_hr_kgpkg: :setPreheatDesignHumidityRatio, precool_hr_kgpkg: :setPrecoolDesignHumidityRatio,
           central_clg_hr_kgpkg: :setCentralCoolingDesignSupplyAirHumidityRatio,
           central_htg_hr_kgpkg: :setCentralHeatingDesignSupplyAirHumidityRatio }.each do |key, setter|
-          sizing.public_send(setter, design[key]) unless design[key].nil?
+          checked(sizing, "design_info.#{key}").public_send(setter, design[key]) unless design[key].nil?
         end
         nil
       end
@@ -164,8 +168,8 @@ module OpenstudioStandards
         sizing = OpenstudioStandards::HVAC.set_air_loop_system_sizing(air_loop, temperatures,
                                                                      minimum_system_airflow_ratio: ratio,
                                                                      sizing_option: design[:sizing_option] || 'Coincident')
-        sizing.setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-        sizing.setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
+        checked(sizing).setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
+        checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
         nil
       end
 
@@ -181,7 +185,7 @@ module OpenstudioStandards
           return
         end
         flow = Quantities.resolve(design, 'des_supply_airflow', :air_flow)
-        air_loop.setDesignSupplyAirFlowRate(flow) unless flow.nil?
+        checked(air_loop).setDesignSupplyAirFlowRate(flow) unless flow.nil?
         nil
       end
 
@@ -210,9 +214,9 @@ module OpenstudioStandards
           entry = ComponentFactory.symbolize(raw)
           node = supply_node(air_loop, entry, dual_duct)
           if entry[:spm_type]
-            SetpointManagerFactory.build(entry, context).addToNode(node)
+            checked(SetpointManagerFactory.build(entry, context)).addToNode(node)
           else
-            ComponentFactory.build(entry, context).addToNode(node)
+            checked(ComponentFactory.build(entry, context)).addToNode(node)
           end
         end
         nil
@@ -230,7 +234,7 @@ module OpenstudioStandards
       # @return [void]
       def self.place_supply_inlet_components(air_loop, specs, context)
         specs.each do |raw|
-          ComponentFactory.build(ComponentFactory.symbolize(raw), context).addToNode(air_loop.supplyInletNode)
+          checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(air_loop.supplyInletNode)
         end
         nil
       end
@@ -285,7 +289,7 @@ module OpenstudioStandards
         end
 
         node = node.get
-        specs.each { |raw| ComponentFactory.build(ComponentFactory.symbolize(raw), context).addToNode(node) }
+        specs.each { |raw| checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(node) }
         nil
       end
 
@@ -302,7 +306,7 @@ module OpenstudioStandards
 
         oa_system = OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(context.model, controller)
         oa_system.setName("#{air_loop.name.get} OA System")
-        oa_system.addToNode(air_loop.supplyInletNode)
+        checked(oa_system).addToNode(air_loop.supplyInletNode)
         place_oa_components(oa_system, spec[:oa_components] || [], context)
         oa_system
       end
@@ -318,68 +322,47 @@ module OpenstudioStandards
         # The minimum outdoor air flow autosizes when the spec does not give one: a controller left at
         # the OpenStudio default carries a hard zero, which is not the same system.
         min_flow = Quantities.resolve(ventilation, 'min_oa_flow', :air_flow)
-        min_flow.nil? ? controller.autosizeMinimumOutdoorAirFlowRate : controller.setMinimumOutdoorAirFlowRate(min_flow)
+        min_flow.nil? ? controller.autosizeMinimumOutdoorAirFlowRate : checked(controller).setMinimumOutdoorAirFlowRate(min_flow)
         max_flow = Quantities.resolve(ventilation, 'max_oa_flow', :air_flow)
-        controller.setMaximumOutdoorAirFlowRate(max_flow) unless max_flow.nil?
+        checked(controller).setMaximumOutdoorAirFlowRate(max_flow) unless max_flow.nil?
         if ventilation[:min_oa_sch_name]
-          apply_setting(controller, :setMinimumOutdoorAirSchedule, context.schedule(ventilation[:min_oa_sch_name]), 'ventilation.min_oa_sch_name')
+          checked(controller, 'ventilation.min_oa_sch_name').setMinimumOutdoorAirSchedule(context.schedule(ventilation[:min_oa_sch_name]))
         end
-        apply_setting(controller, :setMinimumLimitType, ventilation[:min_limit_type], 'ventilation.min_limit_type') if ventilation[:min_limit_type]
+        checked(controller, 'ventilation.min_limit_type').setMinimumLimitType(ventilation[:min_limit_type]) if ventilation[:min_limit_type]
         if ventilation[:min_oa_frac_sch_name]
-          apply_setting(controller, :setMinimumFractionofOutdoorAirSchedule, context.schedule(ventilation[:min_oa_frac_sch_name]),
-                        'ventilation.min_oa_frac_sch_name')
+          checked(controller, 'ventilation.min_oa_frac_sch_name').setMinimumFractionofOutdoorAirSchedule(context.schedule(ventilation[:min_oa_frac_sch_name]))
         end
         if ventilation[:controller_mv_name] || ventilation[:sys_oa_method] || ventilation[:dcv]
           mechanical_ventilation = controller.controllerMechanicalVentilation
           mechanical_ventilation.setName(ventilation[:controller_mv_name]) if ventilation[:controller_mv_name]
-          mechanical_ventilation.setSystemOutdoorAirMethod(ventilation[:sys_oa_method]) if ventilation[:sys_oa_method]
-          mechanical_ventilation.setDemandControlledVentilation(true) if ventilation[:dcv]
+          checked(mechanical_ventilation).setSystemOutdoorAirMethod(ventilation[:sys_oa_method]) if ventilation[:sys_oa_method]
+          checked(mechanical_ventilation).setDemandControlledVentilation(true) if ventilation[:dcv]
         end
 
         economizer = oa_control[:economizer] || {}
-        apply_setting(controller, :setEconomizerControlType, economizer[:type], 'economizer.type') if economizer[:type]
+        checked(controller, 'economizer.type').setEconomizerControlType(economizer[:type]) if economizer[:type]
         max_db = Quantities.resolve(economizer, 'max_db', :temperature)
-        controller.setEconomizerMaximumLimitDryBulbTemperature(max_db) unless max_db.nil?
+        checked(controller).setEconomizerMaximumLimitDryBulbTemperature(max_db) unless max_db.nil?
         min_db = Quantities.resolve(economizer, 'min_db', :temperature)
-        controller.setEconomizerMinimumLimitDryBulbTemperature(min_db) unless min_db.nil?
+        checked(controller).setEconomizerMinimumLimitDryBulbTemperature(min_db) unless min_db.nil?
         max_enthalpy = Quantities.resolve(economizer, 'max_enth', :enthalpy)
-        controller.setEconomizerMaximumLimitEnthalpy(max_enthalpy) unless max_enthalpy.nil?
+        checked(controller).setEconomizerMaximumLimitEnthalpy(max_enthalpy) unless max_enthalpy.nil?
         if economizer[:control_action]
-          apply_setting(controller, :setEconomizerControlActionType, economizer[:control_action], 'economizer.control_action')
+          checked(controller, 'economizer.control_action').setEconomizerControlActionType(economizer[:control_action])
         end
-        apply_setting(controller, :setLockoutType, economizer[:lockout_type], 'economizer.lockout_type') if economizer[:lockout_type]
-        apply_setting(controller, :setMinimumLimitType, economizer[:min_limit_type], 'economizer.min_limit_type') if economizer[:min_limit_type]
+        checked(controller, 'economizer.lockout_type').setLockoutType(economizer[:lockout_type]) if economizer[:lockout_type]
+        checked(controller, 'economizer.min_limit_type').setMinimumLimitType(economizer[:min_limit_type]) if economizer[:min_limit_type]
         controller.resetEconomizerMinimumLimitDryBulbTemperature if economizer[:reset_min_db]
         controller.resetEconomizerMaximumLimitDryBulbTemperature if economizer[:reset_max_db]
         controller.resetEconomizerMaximumLimitEnthalpy if economizer[:reset_max_enthalpy]
         controller.resetMaximumFractionofOutdoorAirSchedule if economizer[:reset_max_oa_frac_sch]
         if economizer[:max_oa_frac_sch_name]
-          apply_setting(controller, :setMaximumFractionofOutdoorAirSchedule, context.schedule(economizer[:max_oa_frac_sch_name]),
-                        'economizer.max_oa_frac_sch_name')
+          checked(controller, 'economizer.max_oa_frac_sch_name').setMaximumFractionofOutdoorAirSchedule(context.schedule(economizer[:max_oa_frac_sch_name]))
         end
-        controller.setHeatRecoveryBypassControlType(economizer[:heat_recovery_bypass_ctrl_type]) if economizer[:heat_recovery_bypass_ctrl_type]
+        checked(controller).setHeatRecoveryBypassControlType(economizer[:heat_recovery_bypass_ctrl_type]) if economizer[:heat_recovery_bypass_ctrl_type]
         nil
       end
 
-      # Call an outdoor air controller setter and raise if OpenStudio rejects the value.
-      #
-      # OpenStudio setters return false, log a warning and leave the field unchanged when a value is
-      # invalid - a schedule whose type limits do not fit a fraction field, or a choice the field does
-      # not offer. Left unchecked, the spec builds a model without the setting it asked for.
-      #
-      # @param controller [OpenStudio::Model::ControllerOutdoorAir] the controller
-      # @param setter [Symbol] the setter method
-      # @param value [Object] the value or schedule
-      # @param key [String] the spec key the value came from, for the error message
-      # @return [void]
-      # @raise [ArgumentError] when the setter returns false
-      def self.apply_setting(controller, setter, value, key)
-        return if controller.public_send(setter, value)
-
-        shown = value.respond_to?(:name) ? "schedule '#{value.name}'" : "'#{value}'"
-        hint = value.is_a?(OpenStudio::Model::Schedule) ? ' (check its schedule type limits; a fraction field needs Fractional limits or none)' : ''
-        raise ArgumentError, "air loop outdoor air controller '#{controller.name}': OpenStudio rejected #{shown} for #{key}#{hint}"
-      end
 
       # Place components on the outdoor air stream, outboard-most first.
       #
@@ -392,7 +375,7 @@ module OpenstudioStandards
         return unless node.is_initialized
 
         node = node.get
-        specs.each { |raw| ComponentFactory.build(ComponentFactory.symbolize(raw), context).addToNode(node) }
+        specs.each { |raw| checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(node) }
         nil
       end
 
@@ -435,14 +418,14 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.apply_availability(air_loop, availability, context)
-        air_loop.setAvailabilitySchedule(context.schedule(availability[:schedule_name])) if availability[:schedule_name]
+        checked(air_loop).setAvailabilitySchedule(context.schedule(availability[:schedule_name])) if availability[:schedule_name]
         night_cycle = availability[:night_cycle]
         return if night_cycle.nil?
 
-        air_loop.setNightCycleControlType(night_cycle[:control_type]) if night_cycle[:control_type]
+        checked(air_loop).setNightCycleControlType(night_cycle[:control_type]) if night_cycle[:control_type]
         if night_cycle[:run_time_s]
           manager = air_loop.availabilityManagers[0]
-          manager.to_AvailabilityManagerNightCycle.get.setCyclingRunTime(night_cycle[:run_time_s]) if manager&.to_AvailabilityManagerNightCycle&.is_initialized
+          checked(manager.to_AvailabilityManagerNightCycle.get).setCyclingRunTime(night_cycle[:run_time_s]) if manager&.to_AvailabilityManagerNightCycle&.is_initialized
         end
         nil
       end

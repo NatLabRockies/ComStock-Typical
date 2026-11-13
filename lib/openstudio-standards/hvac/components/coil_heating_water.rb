@@ -13,18 +13,18 @@ module OpenstudioStandards
       def self.build_coil_heating_water(spec, context)
         coil = OpenStudio::Model::CoilHeatingWater.new(context.model)
         ewt, lwt = heating_coil_water_temperatures(spec, context)
-        coil.setRatedInletWaterTemperature(ewt) unless ewt.nil?
-        coil.setRatedOutletWaterTemperature(lwt) unless lwt.nil?
+        checked(coil).setRatedInletWaterTemperature(ewt) unless ewt.nil?
+        checked(coil).setRatedOutletWaterTemperature(lwt) unless lwt.nil?
         eat = Quantities.resolve(spec, 'eat', :temperature)
-        coil.setRatedInletAirTemperature(eat) unless eat.nil?
+        checked(coil).setRatedInletAirTemperature(eat) unless eat.nil?
         lat = Quantities.resolve(spec, 'lat', :temperature)
-        coil.setRatedOutletAirTemperature(lat) unless lat.nil?
+        checked(coil).setRatedOutletAirTemperature(lat) unless lat.nil?
         water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
-        coil.setMaximumWaterFlowRate(water_flow) unless water_flow.nil?
+        checked(coil).setMaximumWaterFlowRate(water_flow) unless water_flow.nil?
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        coil.setRatedCapacity(capacity) unless capacity.nil?
+        checked(coil).setRatedCapacity(capacity) unless capacity.nil?
         ua = spec[:ua_si] || (spec[:ua_ip] && OpenStudio.convert(spec[:ua_ip], 'Btu/hr*R', 'W/K').get)
-        coil.setUFactorTimesAreaValue(ua) if ua
+        checked(coil).setUFactorTimesAreaValue(ua) if ua
         coil
       end
 

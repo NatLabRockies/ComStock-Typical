@@ -8,12 +8,12 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ZoneHVACHighTemperatureRadiant] the radiant heater
       def self.build_high_temperature_radiant(spec, context)
         radiant = OpenStudio::Model::ZoneHVACHighTemperatureRadiant.new(context.model)
-        radiant.setFuelType(spec[:heating_type]) if spec[:heating_type]
-        radiant.setCombustionEfficiency(spec[:combustion_efficiency]) if spec[:combustion_efficiency]
-        radiant.setFractionofInputConvertedtoRadiantEnergy(spec[:radiant_fraction]) if spec[:radiant_fraction]
-        radiant.setHeatingSetpointTemperatureSchedule(context.schedule(spec[:heating_setpoint_sch_name])) if spec[:heating_setpoint_sch_name]
-        radiant.setTemperatureControlType(spec[:control_type]) if spec[:control_type]
-        radiant.setHeatingThrottlingRange(spec[:throttling_range_k]) if spec[:throttling_range_k]
+        checked(radiant).setFuelType(spec[:heating_type]) if spec[:heating_type]
+        checked(radiant).setCombustionEfficiency(spec[:combustion_efficiency]) if spec[:combustion_efficiency]
+        checked(radiant).setFractionofInputConvertedtoRadiantEnergy(spec[:radiant_fraction]) if spec[:radiant_fraction]
+        checked(radiant).setHeatingSetpointTemperatureSchedule(context.schedule(spec[:heating_setpoint_sch_name])) if spec[:heating_setpoint_sch_name]
+        checked(radiant).setTemperatureControlType(spec[:control_type]) if spec[:control_type]
+        checked(radiant).setHeatingThrottlingRange(spec[:throttling_range_k]) if spec[:throttling_range_k]
         radiant
       end
 
@@ -27,8 +27,8 @@ module OpenstudioStandards
           context.model, 20.0, name: 'Radiant Electric Heating Control Temp', schedule_type_limit: 'Temperature'
         )
         radiant = OpenStudio::Model::ZoneHVACLowTemperatureRadiantElectric.new(context.model, context.model.alwaysOnDiscreteSchedule, heating_schedule)
-        radiant.setRadiantSurfaceType(spec[:surface_type]) if spec[:surface_type]
-        radiant.setMaximumElectricalPowertoPanel(spec[:max_elec_w]) if spec[:max_elec_w]
+        checked(radiant).setRadiantSurfaceType(spec[:surface_type]) if spec[:surface_type]
+        checked(radiant).setMaximumElectricalPowertoPanel(spec[:max_elec_w]) if spec[:max_elec_w]
         radiant
       end
 
@@ -51,22 +51,22 @@ module OpenstudioStandards
 
         heating_coil = OpenStudio::Model::CoilHeatingLowTempRadiantVarFlow.new(context.model, heating_schedule)
         heating_coil.setName(spec[:heating_coil_name]) if spec[:heating_coil_name]
-        heating_coil.setHeatingControlThrottlingRange(throttling) unless throttling.nil?
-        context.plant_loop(spec[:hot_water_loop_name]).addDemandBranchForComponent(heating_coil) if spec[:hot_water_loop_name]
+        checked(heating_coil).setHeatingControlThrottlingRange(throttling) unless throttling.nil?
+        checked(context.plant_loop(spec[:hot_water_loop_name])).addDemandBranchForComponent(heating_coil) if spec[:hot_water_loop_name]
 
         cooling_coil = OpenStudio::Model::CoilCoolingLowTempRadiantVarFlow.new(context.model, cooling_schedule)
         cooling_coil.setName(spec[:cooling_coil_name]) if spec[:cooling_coil_name]
-        cooling_coil.setCoolingControlThrottlingRange(throttling) unless throttling.nil?
-        context.plant_loop(spec[:chilled_water_loop_name]).addDemandBranchForComponent(cooling_coil) if spec[:chilled_water_loop_name]
+        checked(cooling_coil).setCoolingControlThrottlingRange(throttling) unless throttling.nil?
+        checked(context.plant_loop(spec[:chilled_water_loop_name])).addDemandBranchForComponent(cooling_coil) if spec[:chilled_water_loop_name]
 
         availability = spec[:schedule_name] ? context.schedule(spec[:schedule_name]) : context.model.alwaysOnDiscreteSchedule
         radiant = OpenStudio::Model::ZoneHVACLowTempRadiantVarFlow.new(context.model, availability, heating_coil, cooling_coil)
-        radiant.setRadiantSurfaceType(spec[:radiant_type] == 'ceiling' ? 'Ceilings' : 'Floors') if spec[:radiant_type]
-        radiant.setHydronicTubingInsideDiameter(spec[:tubing_inside_diameter_m]) if spec[:tubing_inside_diameter_m]
-        radiant.setNumberofCircuits(spec[:number_of_circuits]) if spec[:number_of_circuits]
-        radiant.setCircuitLength(spec[:circuit_length_m]) if spec[:circuit_length_m]
-        radiant.setTemperatureControlType(spec[:temperature_control_type]) if spec[:temperature_control_type]
-        radiant.setSetpointControlType(spec[:setpoint_control_type]) if spec[:setpoint_control_type]
+        checked(radiant).setRadiantSurfaceType(spec[:radiant_type] == 'ceiling' ? 'Ceilings' : 'Floors') if spec[:radiant_type]
+        checked(radiant).setHydronicTubingInsideDiameter(spec[:tubing_inside_diameter_m]) if spec[:tubing_inside_diameter_m]
+        checked(radiant).setNumberofCircuits(spec[:number_of_circuits]) if spec[:number_of_circuits]
+        checked(radiant).setCircuitLength(spec[:circuit_length_m]) if spec[:circuit_length_m]
+        checked(radiant).setTemperatureControlType(spec[:temperature_control_type]) if spec[:temperature_control_type]
+        checked(radiant).setSetpointControlType(spec[:setpoint_control_type]) if spec[:setpoint_control_type]
         radiant
       end
     end

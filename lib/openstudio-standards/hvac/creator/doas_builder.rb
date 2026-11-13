@@ -10,6 +10,8 @@ module OpenstudioStandards
     # served air loops (resolved by name), and places the outdoor-air-stream and relief components
     # and the supply setpoint managers. See the two-layer architecture in the implementation plan.
     module DoasBuilder
+      extend CheckedSetters
+
       # Build a dedicated outdoor air system and connect it to its served air loops.
       #
       # @param spec [Hash] a doas spec
@@ -23,7 +25,7 @@ module OpenstudioStandards
         doas.setName(spec[:name]) if spec[:name]
 
         apply_design_conditions(doas, spec)
-        (spec[:air_loops] || []).each { |name| doas.addAirLoop(served_air_loop(name, spec, context)) }
+        (spec[:air_loops] || []).each { |name| checked(doas).addAirLoop(served_air_loop(name, spec, context)) }
         inboard = place_components(oa_system, spec[:components] || [], context)
         place_relief_components(oa_system, spec[:relief_components] || [], context)
         place_controls(inboard, spec[:controls] || [], context)
@@ -56,11 +58,11 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_design_conditions(doas, spec)
         precool_t = Quantities.resolve(spec, 'precool_des_t', :temperature)
-        doas.setPrecoolDesignTemperature(precool_t) unless precool_t.nil?
+        checked(doas).setPrecoolDesignTemperature(precool_t) unless precool_t.nil?
         preheat_t = Quantities.resolve(spec, 'preheat_des_t', :temperature)
-        doas.setPreheatDesignTemperature(preheat_t) unless preheat_t.nil?
-        doas.setPrecoolDesignHumidityRatio(spec[:precool_des_hr_kgpkg]) if spec[:precool_des_hr_kgpkg]
-        doas.setPreheatDesignHumidityRatio(spec[:preheat_des_hr_kgpkg]) if spec[:preheat_des_hr_kgpkg]
+        checked(doas).setPreheatDesignTemperature(preheat_t) unless preheat_t.nil?
+        checked(doas).setPrecoolDesignHumidityRatio(spec[:precool_des_hr_kgpkg]) if spec[:precool_des_hr_kgpkg]
+        checked(doas).setPreheatDesignHumidityRatio(spec[:preheat_des_hr_kgpkg]) if spec[:preheat_des_hr_kgpkg]
         nil
       end
 
@@ -84,10 +86,10 @@ module OpenstudioStandards
         specs.reverse_each do |raw|
           entry = ComponentFactory.symbolize(raw)
           if entry[:spm_type]
-            SetpointManagerFactory.build(entry, context).addToNode(node)
+            checked(SetpointManagerFactory.build(entry, context)).addToNode(node)
           else
             component = ComponentFactory.build(entry, context)
-            component.addToNode(node)
+            checked(component).addToNode(node)
             inboard ||= component
           end
         end
@@ -110,7 +112,7 @@ module OpenstudioStandards
         end
 
         node = node.get
-        specs.each { |raw| ComponentFactory.build(ComponentFactory.symbolize(raw), context).addToNode(node) }
+        specs.each { |raw| checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(node) }
         nil
       end
 
@@ -130,7 +132,7 @@ module OpenstudioStandards
           return
         end
 
-        specs.each { |spm_spec| SetpointManagerFactory.build(spm_spec, context).addToNode(node) }
+        specs.each { |spm_spec| checked(SetpointManagerFactory.build(spm_spec, context)).addToNode(node) }
         nil
       end
 
@@ -155,7 +157,7 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.apply_availability(doas, availability, context)
-        doas.setAvailabilitySchedule(context.schedule(availability[:schedule_name])) if availability[:schedule_name]
+        checked(doas).setAvailabilitySchedule(context.schedule(availability[:schedule_name])) if availability[:schedule_name]
         nil
       end
     end

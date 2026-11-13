@@ -14,6 +14,8 @@ module OpenstudioStandards
     # +hvac/components/data/+ (+coil_presets.json+, +vrf_presets.json+). Packaged curves use the same definition shape
     # as a user-entered curve, so both go through {build_curve}.
     module Coefficients
+      extend CheckedSetters
+
       # Curve type => OpenStudio class and the coefficient setters, in coefficient order.
       CURVE_TYPES = {
         'linear' => { klass: 'CurveLinear', setters: ['setCoefficient1Constant', 'setCoefficient2x'] },
@@ -96,17 +98,17 @@ module OpenstudioStandards
 
         curve = OpenStudio::Model.const_get(entry[:klass]).new(context.model)
         curve.setName(name) unless name.nil?
-        entry[:setters].zip(coefficients).each { |setter, value| curve.public_send(setter, value.to_f) }
+        entry[:setters].zip(coefficients).each { |setter, value| checked(curve).public_send(setter, value.to_f) }
         AXES.each do |axis|
           min = definition[:"min_#{axis}"]
           max = definition[:"max_#{axis}"]
-          curve.public_send("setMinimumValueof#{axis}", min.to_f) unless min.nil?
-          curve.public_send("setMaximumValueof#{axis}", max.to_f) unless max.nil?
+          checked(curve).public_send("setMinimumValueof#{axis}", min.to_f) unless min.nil?
+          checked(curve).public_send("setMaximumValueof#{axis}", max.to_f) unless max.nil?
         end
-        curve.setMinimumCurveOutput(definition[:min_out].to_f) unless definition[:min_out].nil?
-        curve.setMaximumCurveOutput(definition[:max_out].to_f) unless definition[:max_out].nil?
-        curve.setInputUnitTypeforX(definition[:input_unit_type_x]) if definition[:input_unit_type_x]
-        curve.setOutputUnitType(definition[:output_unit_type]) if definition[:output_unit_type]
+        checked(curve).setMinimumCurveOutput(definition[:min_out].to_f) unless definition[:min_out].nil?
+        checked(curve).setMaximumCurveOutput(definition[:max_out].to_f) unless definition[:max_out].nil?
+        checked(curve).setInputUnitTypeforX(definition[:input_unit_type_x]) if definition[:input_unit_type_x]
+        checked(curve).setOutputUnitType(definition[:output_unit_type]) if definition[:output_unit_type]
         curve
       end
 
@@ -145,7 +147,7 @@ module OpenstudioStandards
         substitutions = { '{coil_name}' => object.name.get }
         set_chain(type_data, set_name).each do |set|
           (set['curves'] || {}).each do |setter, definition|
-            object.public_send(setter, build_curve(context, definition, substitutions: substitutions))
+            checked(object).public_send(setter, build_curve(context, definition, substitutions: substitutions))
           end
           apply_fields(object, set['fields'])
         end
@@ -210,7 +212,7 @@ module OpenstudioStandards
       #
       # @return [void]
       def self.apply_fields(object, fields)
-        (fields || {}).each { |setter, value| object.public_send(setter, value) }
+        (fields || {}).each { |setter, value| checked(object).public_send(setter, value) }
         nil
       end
     end
