@@ -63,7 +63,7 @@ module OpenstudioStandards
         checked(boiler).setFuelType(boiler_fuel_type(spec[:fuel_type] || BOILER_DEFAULTS[:fuel_type]))
         checked(boiler).setNominalThermalEfficiency(spec[:eff] || BOILER_DEFAULTS[:eff])
         eval_var = spec[:eff_curve_temp_eval_var]
-        eval_var ||= 'EnteringBoiler' if spec[:type] == 'Condensing'
+        eval_var ||= 'EnteringBoiler' if choice(spec, :type, %w[HotWater Condensing]) == 'Condensing'
         checked(boiler).setEfficiencyCurveTemperatureEvaluationVariable(eval_var || 'LeavingBoiler')
         checked(boiler).setBoilerFlowMode(spec[:flow_mode] || BOILER_DEFAULTS[:flow_mode])
         outlet_limit = Quantities.resolve(spec, 'outlet_temp_limit', :temperature,

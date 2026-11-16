@@ -117,7 +117,7 @@ module OpenstudioStandards
       def self.ptac_subcomponents(spec, context)
         return classify_zone_hvac_components(spec[:components], context) if spec[:components]
 
-        fan_type = spec[:fan_type] == 'ConstantVolume' ? 'FanConstantVolume' : 'FanOnOff'
+        fan_type = choice(spec, :fan_type, %w[Cycling ConstantVolume]) == 'ConstantVolume' ? 'FanConstantVolume' : 'FanOnOff'
         [build({ obj_type: fan_type }, context),
          build({ obj_type: 'CoilCoolingDXSingleSpeed' }, context),
          build_zone_heating_coil(spec, context)]
@@ -173,8 +173,10 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ModelObject] the heating coil
       # @raise [ArgumentError] when a hot-water coil is requested without a hot water loop
       def self.build_zone_heating_coil(spec, context)
-        heating_type = spec[:heating_type].to_s
+        fuels = %w[Water DistrictHeating DistrictHeatingWater DistrictHeatingSteam NaturalGas Gas Electricity Electric]
+        heating_type = choice(spec, :heating_type, fuels).to_s
         loop_name = spec[:hot_water_loop_name]
+        # with no heating_type, a hot water loop means hot-water heat and no loop means electric
         water = heating_type == 'Water' || heating_type.include?('DistrictHeating') || (heating_type.empty? && loop_name)
         if water
           raise ArgumentError, "#{spec[:obj_type]} '#{spec[:name]}' asks for hot-water heat (heating_type '#{heating_type}') but names no hot_water_loop_name" unless loop_name
@@ -228,7 +230,7 @@ module OpenstudioStandards
       def self.pthp_subcomponents(spec, context)
         return classify_zone_hvac_components(spec[:components], context) if spec[:components]
 
-        fan_type = spec[:fan_type] == 'ConstantVolume' ? 'FanConstantVolume' : 'FanOnOff'
+        fan_type = choice(spec, :fan_type, %w[Cycling ConstantVolume]) == 'ConstantVolume' ? 'FanConstantVolume' : 'FanOnOff'
         [build({ obj_type: fan_type }, context),
          build({ obj_type: 'CoilCoolingDXSingleSpeed' }, context),
          build({ obj_type: 'CoilHeatingDXSingleSpeed' }, context),

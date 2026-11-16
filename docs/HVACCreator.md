@@ -55,6 +55,12 @@ where the builder gives it. Examples:
 
 `test_checked_setters.rb` fails on any creator setter or connection call whose result is dropped.
 
+A key whose value is one of a fixed set of choices is an enum in the schema, so the schema check
+catches a mistyped value before the build does. For a key that sets an OpenStudio choice field the
+enum is that field's own list of choices (`test_schema_choices.rb` asserts they match). The few
+choices a builder interprets itself, such as a packaged terminal unit's `fan_type` and
+`heating_type`, are enums too, and the builder refuses a value outside them.
+
 An error raised while building names where in the spec it came from, as the path of the entry or
 component being built:
 

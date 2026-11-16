@@ -270,6 +270,23 @@ module OpenstudioStandards
         end
       end
 
+      # The value of a choice key a builder interprets itself, rather than handing to OpenStudio.
+      # OpenStudio refuses an unknown value for its own choice fields; this does the same for the
+      # builder's, where an unknown value would otherwise fall through to a default.
+      #
+      # @param spec [Hash] the component spec
+      # @param key [Symbol] the choice key
+      # @param allowed [Array<String>] the values the builder knows
+      # @return [String, nil] the value, or nil when the spec leaves the key out
+      # @raise [ArgumentError] for a value not in +allowed+
+      def self.choice(spec, key, allowed)
+        value = spec[key]
+        return nil if value.nil?
+        return value if allowed.include?(value)
+
+        raise ArgumentError, "#{spec[:obj_type]} '#{spec[:name]}': #{key} '#{value}' is not one of #{allowed.join(', ')}"
+      end
+
       # -------------------------------------------------------------------------------------
       # Helpers shared by builders in more than one component file. The builders themselves live
       # with the component they build, in hvac/components/<component>.rb, inside this module.

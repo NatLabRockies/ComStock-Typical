@@ -292,5 +292,8 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
                                        fan: { name: 'VRF Fan', pressure_rise_pa: 300.0, motor_eff: 0.8, fan_total_eff: 0.6 } }] }]
     }
     assert_empty(@hvac::Validation.schema_errors(spec))
+    # a choice key is an enum: a mistyped value is a schema error
+    spec[:zone_info][0][:load_distribution] = 'SequentialLoads'
+    assert_equal(1, @hvac::Validation.schema_errors(spec).size)
   end
 end
