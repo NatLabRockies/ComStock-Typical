@@ -177,9 +177,22 @@ only `pressure_rise_override_*` replaces it. The packaged presets are data under
 
 | File | Presets for |
 | --- | --- |
-| `fans.json` | Fans; the preset also selects the fan class |
+| `fans.json` | Fans; the preset also selects the fan class. Also the named fan power curves a fan's `curve_type` selects |
 | `coil_presets.json` | Single- and two-speed DX coils, DX heating coils, water-to-air heat pump coils |
 | `vrf_presets.json` | The VRF condensing unit, named by `curve_type` in `vrf_info` |
+
+A fan's part-load power comes from a named curve in `fans.json`, selected by `curve_type`
+(`"Multi Zone VAV with Static Pressure Setpoint Reset"`, `"Single Zone VAV"`, `"VSD"`,
+`"advanced_rtu_vfd"`, and so on; the schema lists them). Each curve is fan power fraction as a
+cubic or quartic in flow fraction, with the flow fraction below which power stops falling. A
+`FanVariableVolume` takes the curve as its power coefficients. A `FanSystemModel` takes it as its
+electric power curve and becomes continuously variable, so `curve_type` cannot be combined with
+discrete speeds. A fan preset names its curve in the data.
+
+Some curves share coefficients and differ only in the minimum flow fraction: `"VSDGoodSpReset"`
+has the coefficients of `"Multi Zone VAV with Static Pressure Setpoint Reset"` with a minimum of
+0.342 rather than 0.1. The descriptive names are the ones the fan presets and the system creators
+use.
 
 A preset name the data does not list builds the type's default set and logs a warning, so a
 mistyped name is visible. Performance curves can also be given directly:

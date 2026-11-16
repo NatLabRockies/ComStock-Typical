@@ -4,10 +4,25 @@ module OpenstudioStandards
     # @!group Component:Fan
     # Methods to create, modify, and get information about fans
 
+    # The named fan power curves in data/fans.json, by name, parsed once per process.
+    #
+    # Each gives fan power as a fraction of design power, as a polynomial in the fraction of design
+    # flow (power = c1 + c2*flow + c3*flow^2 + c4*flow^3, plus c5*flow^4 for the curves that give a
+    # fifth coefficient), and the flow fraction below which the power stops falling. A variable
+    # volume fan takes the coefficients directly; a FanSystemModel takes them as a cubic or quartic
+    # curve. A fan preset names one as its fan_curve.
+    #
+    # @return [Hash{String=>Hash}] curve name => { 'coefficients' => [c1, c2, c3, c4] or [c1, ..., c5],
+    #   'minimum_flow_fraction' => Double, 'notes' => String or nil }
+    def self.fan_power_curves
+      @fan_power_curves ||= JSON.parse(File.read(File.join(__dir__, 'data', 'fans.json')))['fan_curves'].to_h { |curve| [curve['name'], curve] }
+    end
+
     # Modify the fan curve coefficients to reflect a specific type of control.
     #
     # @param fan_variable_volume [OpenStudio::Model::FanVariableVolume] variable volume fan object
-    # @param control_type [String] valid choices are:
+    # @param control_type [String] the name of a fan power curve in data/fans.json (see
+    #   {fan_power_curves}), for example:
     #   Single Zone VAV
     #   Multi Zone VAV with Fixed Static Pressure Setpoint
     #   Multi Zone VAV with Static Pressure Setpoint Reset
@@ -19,85 +34,24 @@ module OpenstudioStandards
     #   Multi Zone VAV with Vane-axial with Variable Pitch Blades
     # @return [Boolean] returns true if successful, false if not
     def self.fan_variable_volume_set_control_type(fan_variable_volume, control_type: 'Multi Zone VAV with Static Pressure Setpoint Reset')
-      case control_type
-      when 'Single Zone VAV'
-        # Baseline for System Type 11 from ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.027827882
-        coeff_b = 0.026583195
-        coeff_c = -0.0870687
-        coeff_d = 1.03091975
-        min_pct_pwr = 0.1
-      when 'Multi Zone VAV with Fixed Static Pressure Setpoint'
-        # Appendix G baseline from ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.0013
-        coeff_b = 0.1470
-        coeff_c = 0.9506
-        coeff_d = -0.0998
-        min_pct_pwr = 0.2
-      when 'Multi Zone VAV with Static Pressure Setpoint Reset'
-        # OpenStudio default, baseline for System Types 5-8 from ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.040759894
-        coeff_b = 0.08804497
-        coeff_c = -0.07292612
-        coeff_d = 0.943739823
-        min_pct_pwr = 0.1
-      when 'Multi Zone VAV with Discharge Dampers'
-        coeff_a = 0.18984763
-        coeff_b = 0.31447014
-        coeff_c = 0.49568211
-        coeff_d = 0.0
-        min_pct_pwr = 0.25
-      when 'Multi Zone VAV with Airfoil or Backward Incline riding the curve'
-        # From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.1631
-        coeff_b = 1.5901
-        coeff_c = -0.8817
-        coeff_d = 0.1281
-        min_pct_pwr = 0.7
-      when 'Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes'
-        # From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.9977
-        coeff_b = -0.659
-        coeff_c = 0.9547
-        coeff_d = -0.2936
-        min_pct_pwr = 0.5
-      when 'Multi Zone VAV with Forward Curved fans riding the curve'
-        # From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.1224
-        coeff_b = 0.612
-        coeff_c = 0.5983
-        coeff_d = -0.3334
-        min_pct_pwr = 0.3
-      when 'Multi Zone VAV with Forward Curved with Inlet Vanes'
-        # From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.3038
-        coeff_b = -0.7608
-        coeff_c = 2.2729
-        coeff_d = -0.8169
-        min_pct_pwr = 0.3
-      when 'Multi Zone VAV with Vane-axial with Variable Pitch Blades'
-        # From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method
-        coeff_a = 0.1639
-        coeff_b = -0.4016
-        coeff_c = 1.9909
-        coeff_d = -0.7541
-        min_pct_pwr = 0.2
-      else
+      curve = fan_power_curves[control_type]
+      if curve.nil?
         OpenStudio.logFree(OpenStudio::Warn, 'openstudio.standards.HVAC.fan', "Fan control type '#{control_type}' not recognized, fan power coefficients will not be changed.")
         return false
       end
 
       # Set the coefficients
-      fan_variable_volume.setFanPowerCoefficient1(coeff_a) unless coeff_a.nil?
-      fan_variable_volume.setFanPowerCoefficient2(coeff_b) unless coeff_b.nil?
-      fan_variable_volume.setFanPowerCoefficient3(coeff_c) unless coeff_c.nil?
-      fan_variable_volume.setFanPowerCoefficient4(coeff_d) unless coeff_d.nil?
+      coeff_a, coeff_b, coeff_c, coeff_d, coeff_e = curve['coefficients']
+      fan_variable_volume.setFanPowerCoefficient1(coeff_a)
+      fan_variable_volume.setFanPowerCoefficient2(coeff_b)
+      fan_variable_volume.setFanPowerCoefficient3(coeff_c)
+      fan_variable_volume.setFanPowerCoefficient4(coeff_d)
+      # zero for a cubic, which is also the fan's default, so a quartic's term does not linger
+      fan_variable_volume.setFanPowerCoefficient5(coeff_e || 0.0)
 
       # Set the fan minimum power
-      unless min_pct_pwr.nil?
-        fan_variable_volume.setFanPowerMinimumFlowRateInputMethod('Fraction')
-        fan_variable_volume.setFanPowerMinimumFlowFraction(min_pct_pwr)
-      end
+      fan_variable_volume.setFanPowerMinimumFlowRateInputMethod('Fraction')
+      fan_variable_volume.setFanPowerMinimumFlowFraction(curve['minimum_flow_fraction'])
 
       OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.HVAC.fan', "For #{fan_variable_volume.name}: Set fan curve coefficients to reflect control type of '#{control_type}'.")
 
@@ -379,7 +333,8 @@ module OpenstudioStandards
       end
 
       # Design power comes from the most specific input given: an electric power (W), else a power
-      # per unit flow (W/cfm), else the total efficiency with the pressure rise.
+      # per unit flow (W/cfm), else the total efficiency with the pressure rise. A curve_type gives
+      # the part-load power curve (see apply_fan_system_model_curve).
       #
       # @return [OpenStudio::Model::FanSystemModel] the fan
       def self.build_fan_system_model(spec, context)
@@ -400,11 +355,37 @@ module OpenstudioStandards
         checked(fan).setMotorInAirStreamFraction(spec[:motor_airstream_frac]) if spec[:motor_airstream_frac]
         checked(fan).setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
         checked(fan).setSpeedControlMethod(spec[:speed_ctrl_method]) if spec[:speed_ctrl_method]
+        apply_fan_system_model_curve(fan, spec, context) if spec[:curve_type]
         # discrete speeds as [flow fraction, electric power fraction] pairs
         (spec[:speeds] || []).each { |flow, power| checked(fan).addSpeed(flow.to_f, power.to_f) } if spec[:speed_ctrl_method] == 'Discrete'
         max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
         checked(fan).setDesignMaximumAirFlowRate(max_flow) unless max_flow.nil?
         fan
+      end
+
+      # Give a FanSystemModel a named fan power curve from data/fans.json: its electric power
+      # fraction as a cubic (or, given five coefficients, quartic) curve of flow fraction, and the flow fraction below which the power
+      # stops falling. A power curve describes a continuously variable fan, so the speed control
+      # method becomes Continuous. Fans naming the same curve type share one curve object.
+      #
+      # @param fan [OpenStudio::Model::FanSystemModel] the fan
+      # @param spec [Hash] the fan spec, with a curve_type
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] for a curve type not in data/fans.json, or one given with Discrete speed control
+      def self.apply_fan_system_model_curve(fan, spec, context)
+        data = OpenstudioStandards::HVAC.fan_power_curves[spec[:curve_type].to_s]
+        raise ArgumentError, "fan '#{spec[:name]}': curve_type '#{spec[:curve_type]}' is not a recognized curve type" if data.nil?
+        if spec[:speed_ctrl_method] == 'Discrete'
+          raise ArgumentError, "fan '#{spec[:name]}': curve_type describes a continuously variable fan and cannot be given with speed_ctrl_method 'Discrete'"
+        end
+
+        curve = Coefficients.build_curve(context, { type: data['coefficients'].size == 5 ? 'Quartic' : 'Cubic', name: "#{spec[:curve_type]} Fan Power Curve", shared: true,
+                                                    coefficients: data['coefficients'], min_x: 0.0, max_x: 1.0 })
+        checked(fan).setSpeedControlMethod('Continuous')
+        checked(fan, 'curve_type').setElectricPowerFunctionofFlowFractionCurve(curve)
+        checked(fan, 'curve_type').setElectricPowerMinimumFlowRateFraction(data['minimum_flow_fraction'])
+        nil
       end
 
       # @return [OpenStudio::Model::FanZoneExhaust] the fan

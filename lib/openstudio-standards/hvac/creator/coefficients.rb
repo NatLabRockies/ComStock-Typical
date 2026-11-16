@@ -21,6 +21,8 @@ module OpenstudioStandards
         'linear' => { klass: 'CurveLinear', setters: ['setCoefficient1Constant', 'setCoefficient2x'] },
         'quadratic' => { klass: 'CurveQuadratic', setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2'] },
         'cubic' => { klass: 'CurveCubic', setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2', 'setCoefficient4xPOW3'] },
+        'quartic' => { klass: 'CurveQuartic',
+                       setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2', 'setCoefficient4xPOW3', 'setCoefficient5xPOW4'] },
         'biquadratic' => { klass: 'CurveBiquadratic',
                            setters: ['setCoefficient1Constant', 'setCoefficient2x', 'setCoefficient3xPOW2',
                                      'setCoefficient4y', 'setCoefficient5yPOW2', 'setCoefficient6xTIMESY'] },

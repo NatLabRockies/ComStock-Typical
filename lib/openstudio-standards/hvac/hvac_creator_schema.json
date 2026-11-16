@@ -930,7 +930,7 @@
       "description": "FanConstantVolume, FanOnOff, FanVariableVolume.",
       "allOf": [ { "$ref": "#/$defs/fanCommon" } ],
       "properties": {
-        "curve_type": { "type": "string", "description": "FanVariableVolume only: fan curve coefficient type", "examples": ["VSD901", "VSDGoodSpReset", "VSDPerfSpReset", "AForBI", "FC", "FCVanes", "VaneAxVp", "VSD"] }
+        "curve_type": { "type": "string", "description": "FanVariableVolume only: the named fan power curve (components/data/fans.json) whose coefficients and minimum flow fraction the fan takes", "enum": ["Single Zone VAV", "Multi Zone VAV with Fixed Static Pressure Setpoint", "Multi Zone VAV with Static Pressure Setpoint Reset", "Multi Zone VAV with Discharge Dampers", "Multi Zone VAV with Airfoil or Backward Incline riding the curve", "Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes", "Multi Zone VAV with Forward Curved fans riding the curve", "Multi Zone VAV with Forward Curved with Inlet Vanes", "Multi Zone VAV with Vane-axial with Variable Pitch Blades", "AForBI", "AForBIvanes", "FC", "FCVanes", "VaneAxVp", "VSD", "VSD901", "VSDGoodSpReset", "VSDPerfSpReset", "Equest VSD", "advanced_rtu_vfd"] }
       }
     },
 
@@ -939,6 +939,7 @@
       "allOf": [ { "$ref": "#/$defs/fanCommon" } ],
       "properties": {
         "speed_ctrl_method": { "type": "string", "enum": ["Continuous", "Discrete"] },
+        "curve_type": { "type": "string", "description": "The named fan power curve (components/data/fans.json): sets the electric power function of flow fraction curve and the minimum flow fraction, and makes the fan Continuous. Not with speed_ctrl_method Discrete", "enum": ["Single Zone VAV", "Multi Zone VAV with Fixed Static Pressure Setpoint", "Multi Zone VAV with Static Pressure Setpoint Reset", "Multi Zone VAV with Discharge Dampers", "Multi Zone VAV with Airfoil or Backward Incline riding the curve", "Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes", "Multi Zone VAV with Forward Curved fans riding the curve", "Multi Zone VAV with Forward Curved with Inlet Vanes", "Multi Zone VAV with Vane-axial with Variable Pitch Blades", "AForBI", "AForBIvanes", "FC", "FCVanes", "VaneAxVp", "VSD", "VSD901", "VSDGoodSpReset", "VSDPerfSpReset", "Equest VSD", "advanced_rtu_vfd"] },
         "speeds": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "Discrete speeds: array of [flow_fraction, power_fraction] pairs" },
         "fan_power_w": { "type": "number", "description": "Design electric power consumption (W); takes priority over w_per_cfm and over sizing from the total efficiency and pressure rise" },
         "w_per_cfm": { "type": "number", "description": "Design power per unit flow (W/CFM); sizes the fan by power per flow. Without fan_power_w or w_per_cfm, a fan_total_eff sizes it from the total efficiency and pressure rise" }
