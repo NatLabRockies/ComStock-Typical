@@ -91,6 +91,15 @@ OpenStudio refuses is caught separately, as above. The tracking lives in the spe
 (`SpecHash`, a Hash that reports reads through `[]`, `fetch`, `dig`, `key?` and iteration), so
 builders read a spec as they would any Hash. Every shipped example is tested to have no unread key.
 
+The schema is held to the same rule: every key it declares is read by a builder.
+`test_schema_keys_are_read.rb` generates, for each component type, setpoint manager type and spec
+section, specs that set every key the schema declares for it, in enough variants to meet the
+conditions builders read under (each enum value, each key alone and absent, both unit systems),
+builds them, and fails on a key no build read. A new schema key therefore needs a builder that
+reads it. Where the read depends on something a generated spec does not have (a component on the
+loop, another key left out), the probe is taught the condition in `schema_key_probe.rb`; the
+test's allow list is for the key that cannot be reached that way, and is empty.
+
 The system composers build non-strict, so that a warning in a stock run stays a warning. Their
 specs are nonetheless ones a strict build accepts: the composer tests check every build for unread
 keys, warnings and schema errors.
