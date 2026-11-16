@@ -13,6 +13,9 @@ module OpenstudioStandards
     # A preset is a named set of curves and field values packaged as data under
     # +hvac/components/data/+ (+coil_presets.json+, +vrf_presets.json+). Packaged curves use the same definition shape
     # as a user-entered curve, so both go through {build_curve}.
+    #
+    # A curve set (+curve_sets.json+) is a named set of curves alone, selected by a spec's
+    # +curve_type+. It is applied after a preset and before the curve keys of the spec itself.
     module Coefficients
       extend CheckedSetters
 
@@ -43,6 +46,9 @@ module OpenstudioStandards
 
       # Packaged preset files, by the component types they cover.
       PRESET_FILES = ['coil_presets.json', 'vrf_presets.json'].freeze
+
+      # Packaged curve sets, by component type: what a spec's curve_type names.
+      CURVE_SET_FILE = 'curve_sets.json'.freeze
 
       # Resolve a curve reference into an OpenStudio curve.
       #
@@ -152,8 +158,57 @@ module OpenstudioStandards
             checked(object).public_send(setter, build_curve(context, definition, substitutions: substitutions))
           end
           apply_fields(object, set['fields'])
+          # a curve the set's unit does not have: the reset method removes the one the constructor made
+          (set['resets'] || []).each { |reset| object.public_send(reset) }
         end
         set_name
+      end
+
+      # The packaged curve sets (+curve_sets.json+), parsed once per process.
+      #
+      # @return [Hash] obj_type => { 'sets' => { name => set } }
+      def self.curve_set_data
+        @curve_set_data ||= JSON.parse(File.read(File.join(__dir__, '..', 'components', 'data', CURVE_SET_FILE))).reject { |key, _value| key.start_with?('_') }
+      end
+
+      # The names a component type's +curve_type+ may take.
+      #
+      # @param obj_type [String] the component obj_type
+      # @return [Array<String>] the packaged curve set names, empty when the type has none
+      def self.curve_set_names(obj_type)
+        (curve_set_data.dig(obj_type.to_s, 'sets') || {}).keys
+      end
+
+      # A packaged curve set by name, or nil with a warning when the data does not hold it. Sets may
+      # be left out of the packaged data, so a name it does not list is not an error: the component
+      # keeps its default curves (the constructor's, or a preset's) and the warning says so. In a
+      # strict build the warning is raised, like any other.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param obj_type [String] the component obj_type
+      # @param name [String] the curve set name (the spec's curve_type)
+      # @param label [String] what the warning calls the component
+      # @return [Hash, nil] the set: 'curves' (setter => curve definition) and, for a variable-speed
+      #   coil, 'speeds' (one setter => curve definition map per speed); nil when it is not available
+      def self.curve_set(context, obj_type, name, label = obj_type)
+        sets = curve_set_data.dig(obj_type.to_s, 'sets') || {}
+        set = sets[name.to_s]
+        return set unless set.nil?
+
+        available = sets.empty? ? "no curve sets are packaged for #{obj_type}" : "the packaged sets are #{sets.keys.join(', ')}"
+        context.warn("#{label}: curve_type '#{name}' is not available (#{available}); the default curves are used instead")
+        nil
+      end
+
+      # Give an object the curves of a setter => curve definition map from a curve set.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param object [OpenStudio::Model::ModelObject] the component, or one speed of it
+      # @param curves [Hash, nil] setter => curve definition
+      # @return [void]
+      def self.apply_curves(context, object, curves)
+        (curves || {}).each { |setter, definition| checked(object, 'curve_type').public_send(setter, build_curve(context, definition)) }
+        nil
       end
 
       # The packaged preset data, parsed once per process.

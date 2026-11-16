@@ -1,5 +1,5 @@
 {
-  "_description": "Packaged presets for the variable refrigerant flow condensing unit, in the shape described in coil_presets.json. The vrf_info curve_type key names the set (default: default). Values were extracted from create_air_conditioner_variable_refrigerant_flow, removed in the component builder refactor; test_presets.rb checks them against it at the hvac-creator-pre-cutover tag.",
+  "_description": "Packaged presets for the variable refrigerant flow condensing unit, in the shape described in coil_presets.json. The vrf_info curve_type key names the set (default: default). A set may also list resets: reset methods that remove a curve the unit does not have. The Daikin TRACE REYQ and WC_Daikin sets come from the curve tables of OpenStudioModelCreator (lib/hvac/data/vrf_curves.csv). Values were extracted from create_air_conditioner_variable_refrigerant_flow, removed in the component builder refactor; test_presets.rb checks them against it at the hvac-creator-pre-cutover tag.",
   "AirConditionerVariableRefrigerantFlow": {
     "default_name": "VRF System",
     "fields": {
@@ -23,7 +23,7 @@
         "description": "The curves OpenStudio constructs the condensing unit with"
       },
       "default": {
-        "description": "Packaged air-cooled VRF heat pump with heat recovery, reverse-cycle on-demand defrost",
+        "description": "Packaged air-cooled VRF heat pump with heat recovery, reverse-cycle on-demand defrost (Daikin REYQ 120)",
         "fields": {
           "setDefrostControl": "OnDemand"
         },
@@ -334,7 +334,397 @@
             "min_out": 0.27,
             "max_out": 1.155
           }
-        }
+        },
+        "aliases": [
+          "Daikin"
+        ]
+      },
+      "Daikin TRACE REYQ": {
+        "description": "Air-cooled Daikin VRV IV REYQ, from the TRACE 700 curves Daikin supplies. One curve of temperature covers the whole operating range, so the unit has no boundary or high-temperature curves",
+        "fields": {
+          "setDefrostControl": "OnDemand"
+        },
+        "curves": {
+          "setCoolingCapacityRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolCapfTemp VRF",
+            "shared": true,
+            "coefficients": [
+              -1.69631,
+              0.2072502,
+              -0.00343116,
+              0.0163746,
+              -0.00006804,
+              -0.00084888
+            ],
+            "min_x": 13.88888889,
+            "max_x": 23.88888889,
+            "min_y": -5.0,
+            "max_y": 50.0,
+            "min_out": 0.495666,
+            "max_out": 1.314396
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolEIRfTemp VRF",
+            "shared": true,
+            "coefficients": [
+              -0.17366839,
+              0.06828192,
+              -0.00173178,
+              -0.00905726,
+              0.00042036,
+              0.00038588
+            ],
+            "min_x": 13.88888889,
+            "max_x": 23.88888889,
+            "min_y": -5.0,
+            "max_y": 50.0,
+            "min_out": 0.4324981,
+            "max_out": 1.52818443
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolEIRfPLR VRF",
+            "shared": true,
+            "coefficients": [
+              0.069588,
+              0.346982,
+              0.583328
+            ]
+          },
+          "setCoolingCombinationRatioCorrectionFactorCurve": {
+            "type": "Linear",
+            "name": "EPDef-VRFSysClgQRatio_fCombRat",
+            "shared": true,
+            "coefficients": [
+              0.618055,
+              0.381945
+            ],
+            "min_x": 1.0,
+            "max_x": 1.5
+          },
+          "setCoolingPartLoadFractionCorrelationCurve": {
+            "type": "Cubic",
+            "name": "EPDef-VRFSysClgEIRRatio_fCycRatSI",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.0
+          },
+          "setHeatingCapacityRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ HeatCapfTemp",
+            "shared": true,
+            "coefficients": [
+              0.99982,
+              0.0156582,
+              -0.00085212,
+              0.0509346,
+              -0.00051516,
+              -0.0018792
+            ],
+            "min_x": 16.11111111,
+            "max_x": 23.88888889,
+            "min_y": -24.7777777777778,
+            "max_y": 15.5555555555556,
+            "min_out": 0.20275736,
+            "max_out": 1.227608
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ HeatEIRfTemp",
+            "shared": true,
+            "coefficients": [
+              0.880948,
+              0.0226944,
+              -0.0003078,
+              0.0053604,
+              -0.00033696,
+              -0.00161676
+            ],
+            "min_x": 16.11111111,
+            "max_x": 23.88888889,
+            "min_y": -24.7777777777778,
+            "max_y": 15.5555555555556,
+            "min_out": 0.648489,
+            "max_out": 1.86472776
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ TRACE700 HeatEIRfPLR",
+            "shared": true,
+            "coefficients": [
+              0.07322,
+              0.654034,
+              0.27277
+            ]
+          },
+          "setHeatingCombinationRatioCorrectionFactorCurve": {
+            "type": "Linear",
+            "name": "EPDef-VRFSysHtgQRatio_fCombRat",
+            "shared": true,
+            "coefficients": [
+              0.96034,
+              0.03966
+            ],
+            "min_x": 1.0,
+            "max_x": 1.5
+          },
+          "setHeatingPartLoadFractionCorrelationCurve": {
+            "type": "Cubic",
+            "name": "EPDef-VRFSysHtgEIRRatio_fCycRatSI",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.0
+          },
+          "setDefrostEnergyInputRatioModifierFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "vrf_defrost_eir_f_of_temp",
+            "shared": true,
+            "coefficients": [
+              -1.61908214818635,
+              0.185964818731756,
+              -0.00389610393381592,
+              -0.00901995326324613,
+              0.00030340007815629,
+              0.000476048529099348
+            ],
+            "min_x": 13.9,
+            "max_x": 23.9,
+            "min_y": -5.0,
+            "max_y": 50.0,
+            "min_out": 0.27,
+            "max_out": 1.155
+          }
+        },
+        "resets": [
+          "resetCoolingCapacityRatioBoundaryCurve",
+          "resetCoolingCapacityRatioModifierFunctionofHighTemperatureCurve",
+          "resetCoolingEnergyInputRatioBoundaryCurve",
+          "resetCoolingEnergyInputRatioModifierFunctionofHighTemperatureCurve",
+          "resetCoolingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve",
+          "resetHeatingCapacityRatioBoundaryCurve",
+          "resetHeatingCapacityRatioModifierFunctionofHighTemperatureCurve",
+          "resetHeatingEnergyInputRatioBoundaryCurve",
+          "resetHeatingEnergyInputRatioModifierFunctionofHighTemperatureCurve",
+          "resetHeatingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve"
+        ]
+      },
+      "WC_Daikin": {
+        "description": "Water-cooled Daikin RWEQ144TAYDU: the curves of temperature are of the entering water temperature. One curve of temperature covers the whole operating range, so the unit has no boundary or high-temperature curves",
+        "curves": {
+          "setCoolingCapacityRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin_RWEQ144TAYDU_CoolCapFT",
+            "shared": true,
+            "coefficients": [
+              -1.21529822611048,
+              0.143332473007358,
+              -0.00150462517494753,
+              0.0152866329351211,
+              -0.0000769591968814961,
+              -0.000681222421250386
+            ],
+            "min_x": 13.8888888888889,
+            "max_x": 23.8888888888889,
+            "min_y": 15.5555555555556,
+            "max_y": 35.0,
+            "min_out": 0.497516073672902,
+            "max_out": 1.33779294096975
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin_RWEQ144TAYDU_CoolEIRFT",
+            "shared": true,
+            "coefficients": [
+              -1.65521829690995,
+              0.208154545596527,
+              -0.00488784094372771,
+              0.00734877035504662,
+              0.000425673824378103,
+              -0.0000361500841674048
+            ],
+            "min_x": 13.8888888888889,
+            "max_x": 23.8888888888889,
+            "min_y": 15.5555555555556,
+            "max_y": 35.0,
+            "min_out": 0.203320916208217,
+            "max_out": 2.0214191769064
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "Daikin_RWEQ144TAYDU_CoolEIRLowPLR",
+            "shared": true,
+            "coefficients": [
+              0.0433402346445773,
+              0.253004945939752,
+              0.693581780538271,
+              0.010064412238339
+            ],
+            "min_x": 0.5,
+            "max_x": 1.0,
+            "min_out": 0.344496204278813,
+            "max_out": 1.22222222222223
+          },
+          "setCoolingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "Daikin_RWEQ144TAYDU_CoolEIRHiPLR",
+            "shared": true,
+            "coefficients": [
+              40.5108695652199,
+              -110.887681159427,
+              102.173913043484,
+              -30.797101449277
+            ],
+            "min_x": 1.0,
+            "max_x": 1.3
+          },
+          "setCoolingCombinationRatioCorrectionFactorCurve": {
+            "type": "Cubic",
+            "name": "Daikin_RWEQ144TAYDU_CoolingCombRatio",
+            "shared": true,
+            "coefficients": [
+              20.2708333333345,
+              -54.22453703704,
+              50.0000000000025,
+              -15.046296296297
+            ],
+            "min_x": 1.0,
+            "max_x": 1.3,
+            "min_out": 1.0,
+            "max_out": 1.222
+          },
+          "setCoolingPartLoadFractionCorrelationCurve": {
+            "type": "Cubic",
+            "name": "VRFCPLFFPLR",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.0
+          },
+          "setHeatingCapacityRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin_RWEQ144TAYDU_HeatCapFT",
+            "shared": true,
+            "coefficients": [
+              2.22683471173439,
+              -0.0810453074433658,
+              0.00106058252427185,
+              2.80427822311197e-17,
+              -1.01544116629268e-19,
+              -1.07526729501947e-18
+            ],
+            "min_x": 16.1111111111111,
+            "max_x": 23.8888888888889,
+            "min_y": 15.5555555555556,
+            "max_y": 35.0,
+            "min_out": 0.691550923624652,
+            "max_out": 1.23277419528345
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofLowTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin_RWEQ144TAYDU_HeatEIRFT",
+            "shared": true,
+            "coefficients": [
+              2.85730171486544,
+              -0.0527614491021124,
+              0.000372178215237891,
+              -0.0770158325742724,
+              0.000688988893543463,
+              0.000791149837092086
+            ],
+            "min_x": 16.1111111111111,
+            "max_x": 23.8888888888889,
+            "min_y": 15.5555555555556,
+            "max_y": 35.0,
+            "min_out": 0.51781800188062,
+            "max_out": 2.46985761974497
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "Daikin_RWEQ144TAYDU_HeatlEIRLowPLR",
+            "shared": true,
+            "coefficients": [
+              -0.275099814977134,
+              1.97445385788952,
+              -1.97925796085316,
+              1.28379913655992
+            ],
+            "min_x": 0.5,
+            "max_x": 1.0,
+            "min_out": 0.377787515824325,
+            "max_out": 1.30246913580247
+          },
+          "setHeatingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve": {
+            "type": "Cubic",
+            "name": "Daikin_RWEQ144TAYDU_HeatEIRHiPLR",
+            "shared": true,
+            "coefficients": [
+              -2.45398773006127,
+              7.13496932515317,
+              -5.52147239263785,
+              1.84049079754596
+            ],
+            "min_x": 1.0,
+            "max_x": 1.3
+          },
+          "setHeatingCombinationRatioCorrectionFactorCurve": {
+            "type": "Cubic",
+            "name": "Daikin_RWEQ144TAYDU_HeatingCombRatio",
+            "shared": true,
+            "coefficients": [
+              -1.34567901234565,
+              4.71193415637851,
+              -3.39506172839498,
+              1.02880658436212
+            ],
+            "min_x": 1.0,
+            "max_x": 1.3,
+            "min_out": 1.0,
+            "max_out": 1.302469
+          },
+          "setHeatingPartLoadFractionCorrelationCurve": {
+            "type": "Cubic",
+            "name": "VRFHPLFFPLR",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0,
+              0.0
+            ],
+            "min_x": 1.0,
+            "max_x": 1.0
+          }
+        },
+        "resets": [
+          "resetCoolingCapacityRatioBoundaryCurve",
+          "resetCoolingCapacityRatioModifierFunctionofHighTemperatureCurve",
+          "resetCoolingEnergyInputRatioBoundaryCurve",
+          "resetCoolingEnergyInputRatioModifierFunctionofHighTemperatureCurve",
+          "resetHeatingCapacityRatioBoundaryCurve",
+          "resetHeatingCapacityRatioModifierFunctionofHighTemperatureCurve",
+          "resetHeatingEnergyInputRatioBoundaryCurve",
+          "resetHeatingEnergyInputRatioModifierFunctionofHighTemperatureCurve",
+          "resetDefrostEnergyInputRatioModifierFunctionofTemperatureCurve"
+        ]
       }
     }
   }

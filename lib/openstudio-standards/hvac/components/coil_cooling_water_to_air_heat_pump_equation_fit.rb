@@ -39,9 +39,11 @@ module OpenstudioStandards
         end
 
         # A preset applies the packaged curve set, whose curves every water-to-air coil in the model
-        # shares, and the rated COP. The water side is connected by apply_common like any water coil.
+        # shares, and the rated COP; a curve_type replaces the capacity and power curves with a named
+        # set. The water side is connected by apply_common like any water coil.
         coil = OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit.new(context.model)
         apply_coil_preset(coil, spec, context)
+        apply_curve_type(coil, spec, context)
         checked(coil).setRatedCoolingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         total = Quantities.resolve(spec, 'cooling_cap_total', :capacity)
         checked(coil).setRatedTotalCoolingCapacity(total) unless total.nil?

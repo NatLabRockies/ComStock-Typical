@@ -29,8 +29,10 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::ChillerElectricEIR] the chiller (condenser side connected by apply_common)
       def self.build_chiller_electric_eir(spec, context)
-        # The single-argument constructor supplies default performance curves.
+        # The single-argument constructor supplies default performance curves; a curve_type replaces
+        # them with a packaged set (capacity and EIR of temperature, EIR of part load ratio).
         chiller = OpenStudio::Model::ChillerElectricEIR.new(context.model)
+        apply_curve_type(chiller, spec, context)
         checked(chiller).setReferenceCOP(spec[:cop]) if spec[:cop]
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         checked(chiller).setReferenceCapacity(capacity) unless capacity.nil?

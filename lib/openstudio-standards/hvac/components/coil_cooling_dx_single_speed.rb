@@ -37,9 +37,11 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilCoolingDXSingleSpeed] the coil (with default performance curves)
       def self.build_coil_cooling_dx_single_speed(spec, context)
         # A preset applies a packaged curve set for the coil application (for example PSZ-AC or Heat
-        # Pump); without one the constructor's default curves stand. Explicit keys apply on top.
+        # Pump); without one the constructor's default curves stand. A curve_type then gives the coil
+        # the five curves of a named unit. Explicit keys apply on top.
         coil = OpenStudio::Model::CoilCoolingDXSingleSpeed.new(context.model)
         apply_coil_preset(coil, spec, context)
+        apply_curve_type(coil, spec, context)
         checked(coil).setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
         checked(coil).setRatedTotalCoolingCapacity(capacity) unless capacity.nil?

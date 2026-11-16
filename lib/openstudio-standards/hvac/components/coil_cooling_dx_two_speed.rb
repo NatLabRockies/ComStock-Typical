@@ -35,9 +35,11 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilCoolingDXTwoSpeed] the coil (default curves)
       def self.build_coil_cooling_dx_two_speed(spec, context)
         # A preset applies a packaged curve set and its low-speed and basin heater settings; 'default'
-        # is the packaged two-speed set. Explicit keys apply on top.
+        # is the packaged two-speed set. A curve_type then gives the coil the seven curves of a named
+        # set. Explicit keys apply on top.
         coil = OpenStudio::Model::CoilCoolingDXTwoSpeed.new(context.model)
         apply_coil_preset(coil, spec, context)
+        apply_curve_type(coil, spec, context)
         high = Quantities.resolve(spec, 'hs_rated_capacity', :capacity)
         checked(coil).setRatedHighSpeedTotalCoolingCapacity(high) unless high.nil?
         checked(coil).setRatedHighSpeedCOP(spec[:hs_rated_cop]) if spec[:hs_rated_cop]

@@ -229,7 +229,7 @@
         "rated_cop": { "type": "number", "description": "Rated coefficient of performance" },
         "rated_airflow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "rated_airflow_m3s": { "type": "number", "description": "Rated air flow rate (m3/s)" },
-        "curve_type": { "type": "string", "description": "Curve-set key. Default Default." },
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Packaged for the cooling coil: Default, Carrier_stage1, Carrier_stage2, Carrier_stage3, Daikin 17, Daikin VRV REYQ. For the heating coil: Daikin VRV REYQ" },
         "min_oadb_temp_f": { "type": "number", "description": "Minimum outdoor dry-bulb for compressor operation (F)" },
         "min_oadb_temp_c": { "type": "number" }
       }
@@ -500,7 +500,7 @@
         "min_oa_temp_heating_c": { "type": "number" },
         "min_oa_temp_hr_f": { "type": "number", "description": "Minimum outdoor temperature in heat recovery mode (F)" },
         "min_oa_temp_hr_c": { "type": "number" },
-        "curve_type": { "type": "string", "description": "Performance curve-set key for the condensing unit" }
+        "curve_type": { "type": "string", "description": "Packaged preset of the condensing unit (components/data/vrf_presets.json): its curves, rated COPs, temperature limits and piping lengths. default (also named Daikin: a Daikin REYQ 120), Daikin TRACE REYQ, WC_Daikin (a water-cooled unit's curves), or OS default for the curves OpenStudio constructs. Default default; another name falls back to default with a warning" }
       }
     },
 
@@ -997,12 +997,13 @@
     },
 
     "coilDXVSObj": {
-      "description": "CoilCoolingDXVariableSpeed. Supply either preset (via the component preset key) or an explicit speeds array.",
+      "description": "CoilCoolingDXVariableSpeed, with its speeds lowest first. A curve_type gives the coil and each speed their curves.",
       "properties": {
         "rated_total_capacity_btuh": { "type": "number", "description": "Nominal total cooling capacity (Btu/h); used for capacity_frac scaling" },
         "rated_total_capacity_w": { "type": "number" },
         "rated_airflow_cfm": { "type": "number", "description": "Nominal air flow rate (CFM); used for flow_frac scaling" },
         "rated_airflow_m3s": { "type": "number" },
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. A set gives the part load fraction curve and each speed's four curves, for a coil with as many speeds as the set; plf_curve and the curves of a speed apply on top. Packaged: Daikin Rebel (four speeds), Carrier WeatherExpert (three)" },
         "nominal_speed_level": { "type": "integer", "description": "Speed level at which nominal performance is reported. Defaults to the last speed." },
         "min_oadb_temp_f": { "type": "number", "description": "Minimum outdoor dry-bulb for compressor operation (F)" },
         "min_oadb_temp_c": { "type": "number" },
@@ -1147,7 +1148,8 @@
         "hs_rated_capacity_btuh": { "type": "number", "description": "High-speed rated capacity (Btu/h)" },
         "hs_rated_capacity_w": { "type": "number" },
         "hs_rated_cop": { "type": "number" },
-        "hs_shr": { "type": "number" }
+        "hs_shr": { "type": "number" },
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Two-speed coil only: the five high speed curves and the two low speed curves of temperature. Packaged: Default" }
       }
     },
 
@@ -1175,7 +1177,7 @@
         "cooling_cap_sens_btuh": { "type": "number" },
         "cooling_cap_sens_w": { "type": "number" },
         "rated_cop": { "type": "number" },
-        "curve_type": { "type": "string", "description": "Default Default." }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Total and sensible capacity and power curves. Not read for the variable-speed coil. Packaged: Default, EPlus Example 1" }
       }
     },
 
@@ -1253,7 +1255,7 @@
         "heating_cap_btuh": { "type": "number" },
         "heating_cap_w": { "type": "number" },
         "rated_cop": { "type": "number" },
-        "curve_type": { "type": "string", "description": "Default Default." }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and power curves. Packaged: Default, EPlus Example 1" }
       }
     },
 
@@ -1653,7 +1655,7 @@
         "min_unloading_ratio": { "type": "number", "description": "Minimum unloading ratio" },
         "flow_mode": { "type": "string", "enum": ["ConstantFlow", "LeavingSetpointModulated", "NotModulated"], "description": "Chiller flow mode" },
         "sizing_factor": { "type": "number", "description": "Sizing factor" },
-        "curve_type": { "type": "string", "description": "Performance curve-set key" }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. Packaged, by compressor and condenser: AirScroll, AirScrew, AirRecip, WaterPosDispA" }
       }
     },
 
@@ -1750,7 +1752,7 @@
         "source_flow_gpm": { "type": "number" },
         "load_flow_m3s": { "type": "number" },
         "load_flow_gpm": { "type": "number" },
-        "curve_type": { "type": "string" }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. No set is packaged for these heat pumps" }
       }
     },
 
@@ -1764,8 +1766,8 @@
         "ref_src_flow_m3s": { "type": "number" },
         "ref_cap_btuh": { "type": "number", "description": "Reference capacity (Btu/h)" },
         "ref_cap_w": { "type": "number" },
-        "ref_power_w": { "type": "number", "description": "Reference power consumption (W)" },
-        "curve_type": { "type": "string" }
+        "ref_power_w": { "type": "number", "description": "Rated power consumption (W)" },
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and compressor power curves. No set is packaged for these heat pumps" }
       }
     },
 

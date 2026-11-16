@@ -28,10 +28,12 @@ module OpenstudioStandards
     module ComponentFactory
       # @return [OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit] the heating coil
       def self.build_coil_heating_wahp(spec, context)
-        # A preset applies the packaged, model-shared curve set and the rated COP; the water side is
-        # connected by apply_common.
+        # A preset applies the packaged, model-shared curve set and the rated COP; a curve_type
+        # replaces the capacity and power curves with a named set. The water side is connected by
+        # apply_common.
         coil = OpenStudio::Model::CoilHeatingWaterToAirHeatPumpEquationFit.new(context.model)
         apply_coil_preset(coil, spec, context)
+        apply_curve_type(coil, spec, context)
         checked(coil).setRatedHeatingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'heating_cap', :capacity)
         checked(coil).setRatedHeatingCapacity(capacity) unless capacity.nil?

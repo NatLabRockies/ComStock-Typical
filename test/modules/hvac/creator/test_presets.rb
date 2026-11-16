@@ -93,8 +93,12 @@ class TestHVACCreatorPresets < Minitest::Test
   end
 
   # The VRF condensing unit is built from vrf_info, not the component registry; its curve_type names the set.
+  # The sets the creator had are compared with it; the sets added since from curve tables have no
+  # creator to compare with (test_curve_sets.rb covers them).
   def test_every_vrf_set_matches_its_creator
-    preset_data.fetch('AirConditionerVariableRefrigerantFlow').fetch('sets').each_key do |set_name|
+    sets = preset_data.fetch('AirConditionerVariableRefrigerantFlow').fetch('sets')
+    assert_equal(['OS default', 'default', 'Daikin TRACE REYQ', 'WC_Daikin'], sets.keys)
+    ['OS default', 'default'].each do |set_name|
       legacy = OpenStudio::Model::Model.new
       legacy_hvac.create_air_conditioner_variable_refrigerant_flow(legacy, name: 'Test VRF', type: legacy_type(set_name))
       composed = OpenStudio::Model::Model.new

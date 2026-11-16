@@ -309,6 +309,22 @@ module OpenstudioStandards
         nil
       end
 
+      # Give a component the packaged curve set its spec names with curve_type, when it names one.
+      # Called after a preset, whose curves the set replaces, and before the spec's own curve keys.
+      # A set the packaged data does not hold is a warning, and the component keeps the curves it has.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the component
+      # @param spec [Hash] the component spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.apply_curve_type(object, spec, context)
+        return unless spec[:curve_type]
+
+        set = Coefficients.curve_set(context, spec[:obj_type], spec[:curve_type], "#{spec[:obj_type]} '#{spec[:name]}'")
+        Coefficients.apply_curves(context, object, set['curves']) unless set.nil?
+        nil
+      end
+
       # Apply crankcase heater fields to a multi-speed DX coil.
       #
       # @param coil [OpenStudio::Model::ModelObject] the coil

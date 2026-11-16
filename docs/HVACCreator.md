@@ -187,6 +187,7 @@ only `pressure_rise_override_*` replaces it. The packaged presets are data under
 | `fans.json` | Fans; the preset also selects the fan class. Also the named fan power curves a fan's `curve_type` selects |
 | `coil_presets.json` | Single- and two-speed DX coils, DX heating coils, water-to-air heat pump coils |
 | `vrf_presets.json` | The VRF condensing unit, named by `curve_type` in `vrf_info` |
+| `curve_sets.json` | Named curve sets, selected by `curve_type` (below) |
 
 A fan's part-load power comes from a named curve in `fans.json`, selected by `curve_type`
 (`"Multi Zone VAV with Static Pressure Setpoint Reset"`, `"Single Zone VAV"`, `"VSD"`,
@@ -201,8 +202,33 @@ has the coefficients of `"Multi Zone VAV with Static Pressure Setpoint Reset"` w
 0.342 rather than 0.1. The descriptive names are the ones the fan presets and the system creators
 use.
 
-A preset name the data does not list builds the type's default set and logs a warning, so a
-mistyped name is visible. Performance curves can also be given directly:
+A `curve_type` selects a packaged set of curves and nothing else: a preset carries field values
+as well (a rated COP, defrost settings), a curve set does not. It is applied after a preset, whose
+curves it replaces, and before the curve keys of the spec itself, which override it. Every curve
+in a set is named and shared, so the components that take one set use one curve object.
+
+| Component | `curve_type` gives | Sets |
+| --- | --- | --- |
+| `ChillerElectricEIR` | Capacity and EIR of temperature, EIR of part load ratio | `AirScroll`, `AirScrew`, `AirRecip`, `WaterPosDispA` |
+| `CoilCoolingDXSingleSpeed` | The coil's five curves | `Default`, `Carrier_stage1` to `Carrier_stage3`, `Daikin 17`, `Daikin VRV REYQ` |
+| `CoilHeatingDXSingleSpeed` | The coil's five curves | `Daikin VRV REYQ` |
+| `CoilCoolingDXTwoSpeed` | The five high speed curves and the two low speed curves of temperature | `Default` |
+| `CoilCoolingDXVariableSpeed` | The part load fraction curve and each speed's four curves | `Daikin Rebel` (four speeds), `Carrier WeatherExpert` (three) |
+| `CoilCoolingWaterToAirHeatPump`, `CoilHeatingWaterToAirHeatPump` | Capacity and power curves | `Default`, `EPlus Example 1` |
+| `HeatPumpPlantLoopEIRCooling`, `...Heating` | Capacity and EIR of temperature, EIR of part load ratio | none packaged |
+| `HeatPumpWaterToWaterEquationFitCooling`, `...Heating` | Capacity and compressor power curves | none packaged |
+
+A variable-speed set holds the curves of a unit with a given number of speeds, so the coil's
+`speeds` must have that many. For the VRF condensing unit `curve_type` names a preset: `default`
+(also `Daikin`), `Daikin TRACE REYQ` and `WC_Daikin`, the last two with one curve of temperature
+for the whole operating range and so no boundary or high-temperature curves.
+
+Not every set is packaged: a type may have an empty `sets` object in `curve_sets.json`, to which
+sets can be added. A `curve_type` the data does not hold for the component's type logs a warning
+and the component keeps its default curves, the constructor's or a preset's (a strict build
+refuses the spec, as it does for any warning). A preset name the data does not list builds the
+type's default set and logs a warning too, so a mistyped name is visible either way.
+Performance curves can also be given directly:
 
 ```json
 "fan_power_ratio_curve": {

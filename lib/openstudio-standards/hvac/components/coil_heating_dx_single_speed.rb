@@ -30,8 +30,10 @@ module OpenstudioStandards
       def self.build_coil_heating_dx_single_speed(spec, context)
         # A preset applies a packaged curve set and the heat pump defaults (rated COP, reverse-cycle
         # on-demand defrost); 'default' is the packaged air-source heat pump set. Explicit keys apply on top.
+        # A curve_type then gives the coil the five curves of a named unit.
         coil = OpenStudio::Model::CoilHeatingDXSingleSpeed.new(context.model)
         apply_coil_preset(coil, spec, context)
+        apply_curve_type(coil, spec, context)
         checked(coil).setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
         checked(coil).setRatedTotalHeatingCapacity(capacity) unless capacity.nil?
