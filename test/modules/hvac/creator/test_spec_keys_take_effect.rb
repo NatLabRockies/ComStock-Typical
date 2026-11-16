@@ -250,6 +250,92 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     assert_match(/hot_water_loop_name references 'Missing HW', which this spec does not declare and the model does not hold/, error.message)
   end
 
+  # --- keys and shapes that used to crash or be dropped ---
+
+  # The builders called a setter OpenStudio does not have, so setting the key raised NoMethodError.
+  def test_multi_speed_dx_coils_take_apply_plf_to_speeds_above_1
+    [true, false].each do |value|
+      cooling = @hvac::ComponentFactory.build({ obj_type: 'CoilCoolingDXMultiSpeed', name: "Clg #{value}", apply_plf_to_speeds_above_1: value }, @ctx)
+      assert_equal(value, cooling.to_CoilCoolingDXMultiSpeed.get.applyPartLoadFractiontoSpeedsGreaterthan1)
+      heating = @hvac::ComponentFactory.build({ obj_type: 'CoilHeatingDXMultiSpeed', name: "Htg #{value}", apply_plf_to_speeds_above_1: value }, @ctx)
+      assert_equal(value, heating.to_CoilHeatingDXMultiSpeed.get.applyPartLoadFractiontoSpeedsGreaterthan1)
+    end
+  end
+
+  # all_outdoor_air was read only without use_standard_sizing, so a spec setting both got the
+  # standard sizing and none of the outdoor-air sizing.
+  def test_all_outdoor_air_applies_with_standard_sizing
+    [{ all_outdoor_air: true }, { all_outdoor_air: true, use_standard_sizing: true }].each_with_index do |design, index|
+      loop = @hvac::AirLoopBuilder.build(air_loop(name: "AHU #{index}", design_info: design), @ctx)
+      sizing = loop.sizingSystem
+      assert_equal('VentilationRequirement', sizing.typeofLoadtoSizeOn, design.inspect)
+      assert(sizing.allOutdoorAirinCooling, design.inspect)
+      assert(sizing.allOutdoorAirinHeating, design.inspect)
+      assert_equal('ZoneSum', sizing.systemOutdoorAirMethod, design.inspect)
+    end
+  end
+
+  def test_standard_sizing_alone_is_not_all_outdoor_air
+    sizing = build_air_loop(design_info: { use_standard_sizing: true }).sizingSystem
+    refute(sizing.allOutdoorAirinCooling)
+    refute_equal('VentilationRequirement', sizing.typeofLoadtoSizeOn)
+  end
+
+  def test_erv_with_a_heat_exchanger_and_no_fans_is_refused_by_name
+    spec = { obj_type: 'ZoneHVACEnergyRecoveryVentilator', name: 'ERV', hx: { name: 'ERV HX' },
+             supply_fan: { obj_type: 'FanOnOff', name: 'ERV SF' } }
+    error = assert_raises(ArgumentError) { @hvac::ComponentFactory.build(spec, @ctx) }
+    assert_match(/'ERV' gives hx without exhaust_fan: an explicit ERV needs hx, supply_fan and exhaust_fan together/, error.message)
+  end
+
+  def test_unknown_schedule_type_limits_are_refused_by_name
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(@model, { schedules: [{ name: 'Sched', value: 1.0, type_limits: 'Fractionl' }] }) }
+    assert_match(/schedule 'Sched': type_limits 'Fractionl' is neither a standard limit/, error.message)
+  end
+
+  def test_standard_and_existing_schedule_type_limits_are_accepted
+    OpenStudio::Model::ScheduleTypeLimits.new(@model).setName('Site Limits')
+    @hvac.apply_hvac(@model, { schedules: [{ name: 'Standard', value: 1.0, type_limits: 'fraction' },
+                                           { name: 'Existing', value: 1.0, type_limits: 'Site Limits' },
+                                           { name: 'Constant', value: 1.0, type_limits: 'OnOff', constant_object: true }] })
+    assert(@model.getScheduleRulesetByName('Standard').get.scheduleTypeLimits.is_initialized)
+    assert_equal('Site Limits', @model.getScheduleRulesetByName('Existing').get.scheduleTypeLimits.get.name.get)
+    assert(@model.getScheduleConstantByName('Constant').get.scheduleTypeLimits.is_initialized)
+  end
+
+  # The schema typed a fan-powered terminal's fan_data as fan overrides, with no obj_type, though the
+  # builder builds a whole fan from it; a spec that followed the schema could not build.
+  def test_fan_powered_terminal_fan_data_is_a_fan_component
+    terminal = { air_terminal_type: 'AirTerminalSingleDuctSeriesPIUReheat',
+                 piu: { fan_data: { obj_type: 'FanConstantVolume', name: 'PIU Fan' },
+                        coil_data: { obj_type: 'CoilHeatingElectric', name: 'PIU Coil' } } }
+    spec = { air_system_info: [air_loop], zone_info: [{ zone_name: 'Zone 1', air_loop_name: 'AHU', air_terminal_info: terminal }] }
+    errors = @hvac::Validation.schema_errors(spec)
+    @hvac.apply_hvac(@model, spec)
+    assert_equal('PIU Fan', @model.getAirTerminalSingleDuctSeriesPIUReheats.first.fan.name.get)
+    skip('json_schemer is not installed') if errors.nil?
+
+    assert_empty(errors)
+    terminal[:piu][:fan_data] = { name: 'PIU Fan' }
+    refute_empty(@hvac::Validation.schema_errors(spec), 'fan_data without an obj_type should be a schema error')
+  end
+
+  def test_schema_requires_the_fans_of_an_explicit_erv
+    skip('json_schemer is not installed') if @hvac::Validation.schema_errors({}).nil?
+
+    erv = { obj_type: 'ZoneHVACEnergyRecoveryVentilator', name: 'ERV',
+            hx: { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: 'HX' } }
+    spec = { zone_info: [{ zone_name: 'Zone 1', zone_equipment: [erv] }] }
+    refute_empty(@hvac::Validation.schema_errors(spec))
+    erv[:supply_fan] = { obj_type: 'FanOnOff', name: 'SF' }
+    erv[:exhaust_fan] = { obj_type: 'FanOnOff', name: 'EF' }
+    assert_empty(@hvac::Validation.schema_errors(spec))
+    erv.delete(:hx)
+    erv.delete(:supply_fan)
+    erv.delete(:exhaust_fan)
+    assert_empty(@hvac::Validation.schema_errors(spec), 'a default ERV needs none of the three')
+  end
+
   # --- strict builds ---
 
   def test_strict_context_raises_on_a_warning

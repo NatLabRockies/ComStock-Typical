@@ -48,6 +48,11 @@ module OpenstudioStandards
         chilled_water_loop = context.plant_loop(loop_spec[:name])
         condenser_loop = context.plant_loop(economizer[:condenser_loop_name])
         integrated = economizer.key?(:integrated) ? economizer[:integrated] : true
+        # A non-integrated economizer is interlocked with a chiller, which it locks out while it runs.
+        if !integrated && chilled_water_loop.supplyComponents('OS:Chiller:Electric:EIR'.to_IddObjectType).empty?
+          raise ArgumentError, "plant loop '#{loop_spec[:name]}': a non-integrated waterside_economizer (integrated: false) " \
+                               'is interlocked with a ChillerElectricEIR, and the loop has none'
+        end
         OpenstudioStandards::HVAC.model_add_waterside_economizer(context.model, chilled_water_loop, condenser_loop,
                                                                  integrated: integrated)
         nil

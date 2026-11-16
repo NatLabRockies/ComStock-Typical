@@ -364,6 +364,12 @@ module OpenstudioStandards
       def self.build_energy_recovery_ventilator(spec, context)
         return OpenStudio::Model::ZoneHVACEnergyRecoveryVentilator.new(context.model) unless spec[:hx]
 
+        missing = %i[supply_fan exhaust_fan].reject { |key| spec[key] }
+        unless missing.empty?
+          raise ArgumentError, "ZoneHVACEnergyRecoveryVentilator '#{spec[:name]}' gives hx without #{missing.join(' and ')}: " \
+                               'an explicit ERV needs hx, supply_fan and exhaust_fan together'
+        end
+
         hx = build(symbolize(spec[:hx]).merge(obj_type: 'HeatExchangerAirToAirSensibleAndLatent'), context)
         supply_fan = build(symbolize(spec[:supply_fan]), context)
         exhaust_fan = build(symbolize(spec[:exhaust_fan]), context)

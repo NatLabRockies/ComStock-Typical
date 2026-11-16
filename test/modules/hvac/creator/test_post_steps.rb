@@ -53,6 +53,24 @@ class TestHVACCreatorPostSteps < Minitest::Test
     assert(on_chw, 'waterside economizer heat exchanger should be on the chilled water loop')
   end
 
+  # A non-integrated economizer is interlocked with a chiller. On a loop without one the shared
+  # method used to fail on nil; the creator now refuses the spec, naming the loop.
+  def test_non_integrated_waterside_economizer_without_a_chiller_is_refused
+    spec = plant_spec do |loops|
+      chw_loop(loops)[:supply_branches] = [[{ obj_type: 'DistrictCooling', name: 'District Cooling' }]]
+      chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop', integrated: false }
+    end
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(@model, spec) }
+    assert_match(/plant loop 'CHW Loop': a non-integrated waterside_economizer .* the loop has none/, error.message)
+    assert_equal(0, @model.getHeatExchangerFluidToFluids.size)
+  end
+
+  def test_non_integrated_waterside_economizer_with_a_chiller_builds
+    spec = plant_spec { |loops| chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop', integrated: false } }
+    @hvac.apply_hvac(@model, spec)
+    assert_equal('Non-Integrated Waterside Economizer Heat Exchanger', @model.getHeatExchangerFluidToFluids.first.name.get)
+  end
+
   def test_two_pipe_adds_availability_managers
     spec = plant_spec do |loops|
       hw_loop(loops)[:two_pipe] = { partner_loop_name: 'CHW Loop', control_strategy: 'outdoor_air_lockout', lockout_temperature_f: 60.0 }

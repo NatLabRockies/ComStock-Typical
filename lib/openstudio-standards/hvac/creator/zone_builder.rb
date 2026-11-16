@@ -192,7 +192,10 @@ module OpenstudioStandards
           when 'AirTerminalSingleDuctParallelPIUReheat'
             OpenStudio::Model::AirTerminalSingleDuctParallelPIUReheat.new(context.model, schedule, piu_fan(info, context), piu_coil(info, context))
           when 'AirTerminalSingleDuctSeriesPIUReheat'
-            OpenStudio::Model::AirTerminalSingleDuctSeriesPIUReheat.new(context.model, schedule, piu_fan(info, context), piu_coil(info, context))
+            # unlike the parallel unit, the series unit's constructor takes no availability schedule
+            series = OpenStudio::Model::AirTerminalSingleDuctSeriesPIUReheat.new(context.model, piu_fan(info, context), piu_coil(info, context))
+            checked(series, 'schedule_name').setAvailabilitySchedule(schedule)
+            series
           end
 
         apply_terminal_common(terminal, info)

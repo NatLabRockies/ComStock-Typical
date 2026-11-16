@@ -49,7 +49,7 @@ module OpenstudioStandards
         checked(coil).setFuelType(spec[:fuel_type]) if spec[:fuel_type]
         min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
         checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
-        checked(coil).setApplyPartLoadFractionToSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
+        checked(coil).setApplyPartLoadFractiontoSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
         checked(coil).setApplyLatentDegradationtoSpeedsGreaterthan1(spec[:apply_latent_degradation_above_1]) unless spec[:apply_latent_degradation_above_1].nil?
         apply_crankcase(coil, spec[:crankcase], context) if spec[:crankcase]
 

@@ -180,7 +180,7 @@
     "value": { "type": "number", "description": "The constant value, in whatever unit the referencing field expects" },
     "value_f": { "type": "number", "description": "The constant value as a temperature (F)" },
     "value_c": { "type": "number", "description": "The constant value as a temperature (C)" },
-    "type_limits": { "type": "string", "description": "Schedule type limits to apply", "examples": ["Temperature", "Fraction", "OnOff", "Dimensionless"] },
+    "type_limits": { "type": "string", "description": "Schedule type limits to apply: a standard limit (Dimensionless, Temperature, Humidity Ratio, Fraction, OnOff, Activity; case does not matter) or the name of schedule type limits already in the model. Any other name is refused.", "examples": ["Temperature", "Fraction", "OnOff", "Dimensionless"] },
     "constant_object": { "type": "boolean", "description": "Create a Schedule:Constant rather than a schedule ruleset. Required when an EnergyManagementSystem actuator drives the schedule, which a ruleset cannot be." }
   }
 },
@@ -643,7 +643,7 @@
             "min_primary_airflow_frac": { "type": "number", "description": "Minimum primary air flow fraction (0-1); takes priority over the min/max flow values" },
             "max_secondary_airflow_cfm": { "type": "number", "description": "Maximum secondary (recirculated) air flow (CFM), parallel unit" },
             "max_secondary_airflow_m3s": { "type": "number" },
-            "fan_data": { "$ref": "#/$defs/fanSysObj", "description": "Fan overrides for the unit fan" },
+            "fan_data": { "allOf": [ { "$ref": "#/$defs/hvacComponent" } ], "properties": { "obj_type": { "enum": ["FanConstantVolume", "FanSystemModel"] } }, "description": "The unit fan, as a whole fan component with its obj_type (required for a fan-powered terminal)" },
             "coil_data": { "$ref": "#/$defs/heatingCoilComponent", "description": "Reheat coil overrides; defaults to an electric heating coil if omitted" }
           }
         },
@@ -1473,7 +1473,8 @@
     },
 
     "zoneErvObj": {
-      "description": "ZoneHVACEnergyRecoveryVentilator with supply and exhaust fans and a heat exchanger.",
+      "description": "ZoneHVACEnergyRecoveryVentilator with supply and exhaust fans and a heat exchanger. Give hx, supply_fan and exhaust_fan together, or none of them for a default ERV.",
+      "dependentRequired": { "hx": ["supply_fan", "exhaust_fan"] },
       "properties": {
         "min_oa_flow_m3_per_s_per_m2": { "type": "number", "description": "Ventilation rate per floor area (m3/s-m2)" },
         "erv_preset": { "type": "string", "examples": ["residential"], "description": "Preset fan and heat exchanger configuration" },

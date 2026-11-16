@@ -99,6 +99,10 @@ module OpenstudioStandards
       raise ArgumentError, "HVAC creator spec does not match the schema:\n  #{errors.join("\n  ")}" if errors.any?
     end
 
+    # The schedule type limits names OpenstudioStandards::Schedules.create_schedule_type_limits knows
+    # how to create, lower case. Any other name must be that of limits already in the model.
+    STANDARD_TYPE_LIMITS = ['dimensionless', 'temperature', 'humidity ratio', 'fraction', 'fractional', 'onoff', 'activity'].freeze
+
     # Create one constant schedule a spec declares.
     #
     # A Schedule:Constant is a distinct class from a schedule ruleset, and only it can be the target
@@ -110,6 +114,12 @@ module OpenstudioStandards
     def self.build_schedule(spec, context)
       value = Quantities.resolve(spec, 'value', :temperature) || spec[:value]
       raise ArgumentError, "schedule '#{spec[:name]}' needs a value" if value.nil?
+
+      limits = spec[:type_limits]
+      unless limits.nil? || STANDARD_TYPE_LIMITS.include?(limits.to_s.downcase) || context.model.getScheduleTypeLimitsByName(limits.to_s).is_initialized
+        raise ArgumentError, "schedule '#{spec[:name]}': type_limits '#{limits}' is neither a standard limit " \
+                             "(#{STANDARD_TYPE_LIMITS.join(', ')}; case does not matter) nor the name of schedule type limits in the model"
+      end
 
       if spec[:constant_object]
         OpenstudioStandards::Schedules.create_schedule_constant(context.model, value,
