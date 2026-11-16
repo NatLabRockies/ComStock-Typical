@@ -239,7 +239,9 @@ Performance curves can also be given directly:
 ```
 
 By default a setpoint manager is placed on its loop's supply outlet node. `spm_node` places it
-elsewhere, naming the component whose outlet it should sit on.
+elsewhere, naming the component whose outlet it should sit on. A `FollowSystemNode` manager
+follows the node its `reference_node` names: a plant or air loop (its supply outlet node) or a
+component on a loop (its outlet node), which must be built before the loop the manager is on.
 
 To build a single component without a whole spec, for example in a measure, use
 `build_component`. Names in the component spec resolve against the model:
@@ -274,6 +276,20 @@ refused.
   "zone_equipment": [ { "obj_type": "ZoneHVACFourPipeFanCoil", "name": "Office Fan Coil",
                         "hot_water_loop_name": "HW Loop", "chilled_water_loop_name": "CHW Loop", "no_ventilation": true } ] }
 ```
+
+A **VAV terminal** takes its minimum air flow in one of three ways, each with its own key:
+`vav.min_flow_frac` (a constant fraction), `vav.min_flowfrac_schedule` (a scheduled fraction), or
+the terminal-level `min_airflow_*` (a fixed flow). Giving two of them is refused.
+`vav.min_turndown_schedule` multiplies whichever applies. `vav.heat_flow_*`, the air flow during
+reheat, is applied as a fraction of `max_airflow_*`, which must be given with it.
+`reheat.max_hw_flow_*` and `reheat.min_hw_flow_*` limit the water flow of a hot water reheat coil.
+
+A **fan-powered terminal** takes its flows in the `piu` block. The primary air comes from the air
+loop and the secondary air is zone air the unit's fan draws in. `max_primary_airflow_*` is the
+maximum primary flow (on a parallel unit the terminal's `max_airflow_*` is that flow too, so give
+one of them). `max_secondary_airflow_*` is a parallel unit's fan flow; a series unit's fan moves
+all of its air, which is `max_airflow_*`. The minimum primary flow is a fraction of the maximum:
+`min_primary_airflow_frac`, or `min_primary_airflow_*` as a flow, which is divided by the maximum.
 
 Three terminal types in the schema's list are not built yet and are refused by name:
 `AirTerminalSingleDuctVAVHeatAndCoolNoReheat`, `AirTerminalSingleDuctVAVHeatAndCoolReheat` and

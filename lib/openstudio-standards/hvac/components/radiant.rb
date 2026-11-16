@@ -30,6 +30,9 @@ module OpenstudioStandards
         radiant = OpenStudio::Model::ZoneHVACLowTemperatureRadiantElectric.new(context.model, context.model.alwaysOnDiscreteSchedule, heating_schedule)
         checked(radiant).setRadiantSurfaceType(spec[:surface_type]) if spec[:surface_type]
         checked(radiant).setMaximumElectricalPowertoPanel(spec[:max_elec_w]) if spec[:max_elec_w]
+        checked(radiant).setTemperatureControlType(spec[:temp_control_type]) if spec[:temp_control_type]
+        throttling = Quantities.resolve(spec, 'heat_throt_range', :temperature_difference)
+        checked(radiant).setHeatingThrottlingRange(throttling) unless throttling.nil?
         radiant
       end
 

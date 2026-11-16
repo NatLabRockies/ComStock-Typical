@@ -35,7 +35,17 @@ module OpenstudioStandards
         checked(fcu).setCapacityControlMethod(spec[:capacity_ctrl_method]) if spec[:capacity_ctrl_method]
         max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
         max_flow.nil? ? fcu.autosizeMaximumSupplyAirFlowRate : checked(fcu).setMaximumSupplyAirFlowRate(max_flow)
+        oa_flow = Quantities.resolve(spec, 'oa_airflow', :air_flow)
+        if spec[:no_ventilation] && oa_flow && oa_flow.positive?
+          raise ArgumentError, "ZoneHVACFourPipeFanCoil '#{spec[:name]}' gives an oa_airflow with no_ventilation, which zeroes the outdoor air flow; give one"
+        end
         checked(fcu).setMaximumOutdoorAirFlowRate(0.0) if spec[:no_ventilation]
+        checked(fcu).setMaximumOutdoorAirFlowRate(oa_flow) unless oa_flow.nil?
+        fan_operation = spec[:fan_operation] || {}
+        if fan_operation[:placement]
+          raise ArgumentError, "ZoneHVACFourPipeFanCoil '#{spec[:name]}': fan_operation.placement cannot apply, a fan coil's fan is always ahead of its coils"
+        end
+        checked(fcu, 'fan_operation.op_mode_sch_name').setSupplyAirFanOperatingModeSchedule(context.schedule(fan_operation[:op_mode_sch_name])) if fan_operation[:op_mode_sch_name]
         fcu
       end
 
@@ -49,9 +59,16 @@ module OpenstudioStandards
 
         fan = build({ obj_type: 'FanOnOff' }, context)
         cooling = build({ obj_type: 'CoilCoolingWater', plant_loop_name: spec[:chilled_water_loop_name] }, context)
+        # htg_coil_lat is the rated leaving air temperature of the synthesized hot water coil
+        leaving_air = Quantities.resolve(spec, 'htg_coil_lat', :temperature)
         heating =
           if spec[:hot_water_loop_name]
-            build({ obj_type: 'CoilHeatingWater', plant_loop_name: spec[:hot_water_loop_name] }, context)
+            coil = { obj_type: 'CoilHeatingWater', plant_loop_name: spec[:hot_water_loop_name] }
+            coil[:lat_c] = leaving_air unless leaving_air.nil?
+            build(coil, context)
+          elsif leaving_air
+            raise ArgumentError, "ZoneHVACFourPipeFanCoil '#{spec[:name]}': htg_coil_lat is the rated leaving air temperature of a hot water heating coil, " \
+                                 'and with no hot_water_loop_name the fan coil has an electric one'
           else
             build({ obj_type: 'CoilHeatingElectric' }, context)
           end
@@ -205,7 +222,17 @@ module OpenstudioStandards
              build({ obj_type: 'CoilHeatingElectric' }, context)]
           end
         wahp = OpenStudio::Model::ZoneHVACWaterToAirHeatPump.new(context.model, context.model.alwaysOnDiscreteSchedule, fan, heating, cooling, supplemental)
+        fan_operation = spec[:fan_operation] || {}
+        checked(wahp, 'fan_operation.placement').setFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
+        checked(wahp, 'fan_operation.op_mode_sch_name').setSupplyAirFanOperatingModeSchedule(context.schedule(fan_operation[:op_mode_sch_name])) if fan_operation[:op_mode_sch_name]
         apply_zone_hvac_no_ventilation(wahp, spec)
+        if spec[:operating_airflows]
+          airflows = symbolize(spec[:operating_airflows])
+          if spec[:no_ventilation] && %w[oa_cooling oa_heating oa_no_load].any? { |stem| (Quantities.resolve(airflows, stem, :air_flow) || 0.0).positive? }
+            raise ArgumentError, "ZoneHVACWaterToAirHeatPump '#{spec[:name]}' gives an outdoor air flow in operating_airflows with no_ventilation, which zeroes them; give one"
+          end
+          apply_operating_airflows(wahp, airflows, no_load: 'WhenNoCoolingorHeatingisNeeded', outdoor_air: true)
+        end
         wahp
       end
 
@@ -307,12 +334,17 @@ module OpenstudioStandards
 
       # @param spec [Hash] a ZoneHVACTerminalUnitVariableRefrigerantFlow spec (requires cu_name). An
       #   +availability_sch_name+ sets the terminal availability, +op_mode_sch_name+ the supply fan
-      #   operating mode, +no_ventilation+ zeroes the outdoor air flows, and a +fan+ sub-hash overrides
-      #   the built-in supply fan's name, pressure rise, and efficiencies.
+      #   operating mode, +fan_placement+ the fan's side of the coils, and +no_ventilation+ zeroes the
+      #   outdoor air flows. The supply fan is the built-in on/off fan, whose name, pressure rise and
+      #   efficiencies a +fan+ sub-hash overrides, or with +fan_type+ 'SystemModel' a FanSystemModel
+      #   described by +fan_data+. The coils take +cooling_cap_total+, +cooling_cap_sens+ and
+      #   +heating_cap+; +cooling_only+ and +heating_only+ leave the other coil out.
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow] the terminal
       def self.build_vrf_terminal(spec, context)
-        terminal = OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow.new(context.model)
+        terminal = new_vrf_terminal(spec, context)
+        apply_vrf_terminal_coils(terminal, spec)
+        checked(terminal).setSupplyAirFanPlacement(spec[:fan_placement]) if spec[:fan_placement]
         supply_air = Quantities.resolve(spec, 'sa', :air_flow)
         unless supply_air.nil?
           checked(terminal).setSupplyAirFlowRateDuringCoolingOperation(supply_air)
@@ -325,6 +357,68 @@ module OpenstudioStandards
         # attach the terminal to its condensing unit (built earlier, resolved by name)
         checked(context.vrf_cu(spec[:cu_name])).addTerminal(terminal)
         terminal
+      end
+
+      # Construct a VRF terminal with the supply fan its spec asks for: the on/off fan OpenStudio
+      # builds into it, or a FanSystemModel built from fan_data.
+      #
+      # @param spec [Hash] the terminal spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow] the terminal
+      # @raise [ArgumentError] when the fan keys given are not those of the fan type
+      def self.new_vrf_terminal(spec, context)
+        label = "ZoneHVACTerminalUnitVariableRefrigerantFlow '#{spec[:name]}'"
+        if (choice(spec, :fan_type, %w[OnOff SystemModel]) || 'OnOff') == 'OnOff'
+          raise ArgumentError, "#{label}: fan_data describes a FanSystemModel; give fan_type 'SystemModel' with it, or use fan for the built-in on/off fan" if spec[:fan_data]
+
+          return OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow.new(context.model)
+        end
+        raise ArgumentError, "#{label}: fan overrides the built-in on/off fan; with fan_type 'SystemModel' describe the fan in fan_data" if spec[:fan]
+
+        fan = build(symbolize(spec[:fan_data] || {}).merge(obj_type: 'FanSystemModel'), context)
+        OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow.new(
+          context.model, OpenStudio::Model::CoilCoolingDXVariableRefrigerantFlow.new(context.model),
+          OpenStudio::Model::CoilHeatingDXVariableRefrigerantFlow.new(context.model), fan
+        )
+      end
+
+      # Size a VRF terminal's coils, or leave one out. The cooling coil takes its sensible capacity as
+      # a ratio of the total, so cooling_cap_sens needs cooling_cap_total.
+      #
+      # @param terminal [OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow] the terminal
+      # @param spec [Hash] the terminal spec
+      # @return [void]
+      # @raise [ArgumentError] when a capacity is given for a coil the spec leaves out, or the
+      #   sensible capacity is given without the total
+      def self.apply_vrf_terminal_coils(terminal, spec)
+        label = "ZoneHVACTerminalUnitVariableRefrigerantFlow '#{spec[:name]}'"
+        total = Quantities.resolve(spec, 'cooling_cap_total', :capacity)
+        sensible = Quantities.resolve(spec, 'cooling_cap_sens', :capacity)
+        heating = Quantities.resolve(spec, 'heating_cap', :capacity)
+        raise ArgumentError, "#{label}: cooling_only and heating_only together leave the terminal no coil" if spec[:cooling_only] && spec[:heating_only]
+
+        if spec[:heating_only]
+          raise ArgumentError, "#{label}: a cooling capacity is given for a heating_only terminal, which has no cooling coil" if total || sensible
+
+          terminal.coolingCoil.get.remove
+        else
+          coil = terminal.coolingCoil.get.to_CoilCoolingDXVariableRefrigerantFlow.get
+          checked(coil, 'cooling_cap_total').setRatedTotalCoolingCapacity(total) unless total.nil?
+          unless sensible.nil?
+            raise ArgumentError, "#{label}: cooling_cap_sens is applied as a ratio of the total capacity; give cooling_cap_total with it" if total.nil?
+
+            checked(coil, 'cooling_cap_sens').setRatedSensibleHeatRatio(sensible / total)
+          end
+        end
+
+        if spec[:cooling_only]
+          raise ArgumentError, "#{label}: heating_cap is given for a cooling_only terminal, which has no heating coil" if heating
+
+          terminal.heatingCoil.get.remove
+        elsif heating
+          checked(terminal.heatingCoil.get.to_CoilHeatingDXVariableRefrigerantFlow.get, 'heating_cap').setRatedTotalHeatingCapacity(heating)
+        end
+        nil
       end
 
       # Override the built-in on/off supply fan of a VRF terminal (name, pressure rise, efficiencies).

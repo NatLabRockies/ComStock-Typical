@@ -126,6 +126,7 @@ module OpenstudioStandards
         apply_hx_type_fields(hx, spec) if spec[:hx_type]
         nominal_flow = Quantities.resolve(spec, 'nom_flow', :air_flow)
         checked(hx).setNominalSupplyAirFlowRate(nominal_flow) unless nominal_flow.nil?
+        checked(hx).setNominalElectricPower(spec[:nom_elec_power_w]) unless spec[:nom_elec_power_w].nil?
         checked(hx).setSupplyAirOutletTemperatureControl(spec[:sa_temp_ctrl] == true) unless spec[:sa_temp_ctrl].nil? || spec[:hx_type]
         threshold = Quantities.resolve(spec, 'threshold_temp', :temperature)
         checked(hx).setThresholdTemperature(threshold) unless threshold.nil?

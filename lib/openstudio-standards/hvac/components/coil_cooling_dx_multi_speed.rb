@@ -61,6 +61,11 @@ module OpenstudioStandards
           checked(data).setGrossRatedCoolingCOP(stage[:cop]) if stage[:cop]
           checked(data).setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
           checked(data).setEvaporativeCondenserEffectiveness(stage[:evap_cond_effectiveness]) if stage[:evap_cond_effectiveness]
+          checked(data).setRatedEvaporatorFanPowerPerVolumeFlowRate2017(stage[:evap_fan_power_2017_w_per_m3s]) unless stage[:evap_fan_power_2017_w_per_m3s].nil?
+          # latent degradation: the condensate on the coil re-evaporates when the compressor cycles off
+          checked(data).setNominalTimeforCondensateRemovaltoBegin(stage[:condensate_begin_s]) unless stage[:condensate_begin_s].nil?
+          checked(data).setRatioofInitialMoistureEvaporationRateandSteadyStateLatentCapacity(stage[:init_moisture_ratio]) unless stage[:init_moisture_ratio].nil?
+          checked(data).setLatentCapacityTimeConstant(stage[:latent_time_constant_s]) unless stage[:latent_time_constant_s].nil?
           apply_cooling_stage_curves(data, stage[:curves], context) if stage[:curves]
           checked(coil).addStage(data)
         end

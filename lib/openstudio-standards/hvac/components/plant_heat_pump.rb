@@ -13,6 +13,12 @@ module OpenstudioStandards
         checked(heat_pump).setReferenceCoefficientofPerformance(spec[:cop]) if spec[:cop]
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         checked(heat_pump).setReferenceCapacity(capacity) unless capacity.nil?
+        checked(heat_pump).setSizingFactor(spec[:sizing_factor]) if spec[:sizing_factor]
+        load_flow = Quantities.resolve(spec, 'load_flow', :water_flow)
+        checked(heat_pump).setLoadSideReferenceFlowRate(load_flow) unless load_flow.nil?
+        # the source side of an air source heat pump is outdoor air
+        source_flow = Quantities.resolve(spec, 'source_flow', :water_flow)
+        checked(heat_pump).setSourceSideReferenceFlowRate(source_flow) unless source_flow.nil?
         # A heat pump is water source exactly when it is on a condenser loop: OpenStudio refuses
         # WaterSource on one that is not, and connecting it (condenser_loop_name, after this builder)
         # sets WaterSource itself. So a spec whose type and loop disagree is refused.
@@ -38,6 +44,9 @@ module OpenstudioStandards
         capacity = Quantities.resolve(spec, 'ref_cap', :capacity)
         unless capacity.nil?
           cooling ? checked(heat_pump).setRatedCoolingCapacity(capacity) : checked(heat_pump).setRatedHeatingCapacity(capacity)
+        end
+        if spec[:ref_power_w]
+          cooling ? checked(heat_pump).setRatedCoolingPowerConsumption(spec[:ref_power_w]) : checked(heat_pump).setRatedHeatingPowerConsumption(spec[:ref_power_w])
         end
         heat_pump
       end

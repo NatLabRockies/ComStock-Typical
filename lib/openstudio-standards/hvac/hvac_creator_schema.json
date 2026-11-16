@@ -84,7 +84,7 @@
     "fan_operation": {
       "type": "object",
       "unevaluatedProperties": false,
-      "description": "Fan placement and operating-mode schedule shared by unitary systems, water-to-air heat pumps, variable refrigerant flow terminals, and fan coils.",
+      "description": "Fan placement and operating-mode schedule of a unitary system, a changeover bypass unit, a zone water-to-air heat pump or a fan coil. Packaged terminal units and VRF terminals take fan_placement and op_mode_sch_name directly.",
       "properties": {
         "placement": { "type": "string", "enum": ["DrawThrough", "BlowThrough"], "default": "DrawThrough" },
         "op_mode_sch_name": { "type": "string", "description": "Fan operating-mode schedule name (continuous vs cycling)" }
@@ -94,7 +94,7 @@
     "operating_airflows": {
       "type": "object",
       "unevaluatedProperties": false,
-      "description": "Supply and outdoor airflows by operating mode. Each mode accepts a CFM or m3/s value.",
+      "description": "Supply airflows of a unitary system by operating mode. Each mode accepts a CFM or m3/s value.",
       "properties": {
         "autosize": { "type": "boolean", "description": "Size the cooling, heating, and no-load supply airflows from the design run when no value is given for them." },
         "cooling_cfm": { "type": "number" },
@@ -102,12 +102,27 @@
         "heating_cfm": { "type": "number" },
         "heating_m3s": { "type": "number" },
         "no_load_cfm": { "type": "number" },
+        "no_load_m3s": { "type": "number" }
+      }
+    },
+
+    "unit_operating_airflows": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "description": "Supply and outdoor airflows by operating mode, for the units that have both: the changeover bypass unit and the zone water-to-air heat pump. Each mode accepts a CFM or m3/s value.",
+      "properties": {
+        "autosize": { "type": "boolean", "description": "Size the cooling, heating, and no-load supply airflows from the design run when no value is given for them." },
+        "cooling_cfm": { "type": "number", "description": "Supply airflow during cooling (CFM)" },
+        "cooling_m3s": { "type": "number" },
+        "heating_cfm": { "type": "number", "description": "Supply airflow during heating (CFM)" },
+        "heating_m3s": { "type": "number" },
+        "no_load_cfm": { "type": "number", "description": "Supply airflow with no cooling or heating load (CFM)" },
         "no_load_m3s": { "type": "number" },
-        "oa_cooling_cfm": { "type": "number", "description": "Outdoor airflow during cooling. Default 0." },
+        "oa_cooling_cfm": { "type": "number", "description": "Outdoor airflow during cooling (CFM)" },
         "oa_cooling_m3s": { "type": "number" },
-        "oa_heating_cfm": { "type": "number", "description": "Outdoor airflow during heating. Default 0." },
+        "oa_heating_cfm": { "type": "number", "description": "Outdoor airflow during heating (CFM)" },
         "oa_heating_m3s": { "type": "number" },
-        "oa_no_load_cfm": { "type": "number", "description": "Outdoor airflow with no cooling or heating load. Default 0." },
+        "oa_no_load_cfm": { "type": "number", "description": "Outdoor airflow with no cooling or heating load (CFM)" },
         "oa_no_load_m3s": { "type": "number" }
       }
     },
@@ -569,7 +584,7 @@
         "oa_ctrl": { "type": "boolean", "description": "Inlet-side mixer: whether the terminal controls its primary air for outdoor air. A VAV terminal uses vav.control_for_oa" },
         "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM). On a parallel fan-powered terminal, the maximum primary air flow rate. Not for a chilled beam (give chilled_beam.supply_air_flow) or an inlet-side mixer (its flow is its zone unit's)" },
         "max_airflow_m3s": { "type": "number" },
-        "min_airflow_cfm": { "type": "number", "description": "Minimum fixed air flow rate (CFM)" },
+        "min_airflow_cfm": { "type": "number", "description": "VAV terminals: fixed minimum air flow rate (CFM). Selects the FixedFlowRate minimum air flow input method, so not with another vav.min_flow_input_method or with vav.min_flowfrac_schedule" },
         "min_airflow_m3s": { "type": "number" },
         "vav": {
           "type": "object",
@@ -581,12 +596,12 @@
             "control_for_oa": { "type": "boolean", "description": "Let the terminal control its outdoor air (demand controlled ventilation), on the terminal types that offer it" },
             "max_reheat_air_temp_f": { "type": "number", "description": "Maximum reheat air temperature (F)" },
             "max_reheat_air_temp_c": { "type": "number" },
-            "min_flowfrac_schedule": { "type": "string", "description": "Schedule name driving the minimum air flow fraction" },
-            "min_turndown_schedule": { "type": "string", "description": "Minimum air flow turndown schedule name" },
+            "min_flowfrac_schedule": { "type": "string", "description": "Schedule of the minimum air flow fraction. Selects the Scheduled minimum air flow input method" },
+            "min_turndown_schedule": { "type": "string", "description": "Minimum air flow turndown schedule name: a multiplier on the minimum air flow" },
             "damper_action": { "type": "string", "enum": ["Normal", "Reverse", "ReverseWithLimits"], "description": "Damper action" },
             "max_flow_per_area_reheat_m2": { "type": "number", "description": "Maximum flow per zone floor area during reheat (m3/s-m2)" },
             "max_flow_frac_reheat": { "type": "number", "description": "Maximum flow fraction during reheat (0-1)" },
-            "heat_flow_cfm": { "type": "number", "description": "Heating airflow rate (CFM), ReverseWithLimits" },
+            "heat_flow_cfm": { "type": "number", "description": "VAV reheat: air flow during reheat (CFM). Applied as a fraction of max_airflow, which must be given with it. Not with max_flow_frac_reheat" },
             "heat_flow_m3s": { "type": "number" }
           }
         },
@@ -596,9 +611,9 @@
           "description": "Reheat coil and controls for reheat terminals.",
           "properties": {
             "coil_info": { "$ref": "#/$defs/heatingCoilComponent", "description": "Reheat coil definition" },
-            "max_hw_flow_gpm": { "type": "number", "description": "Maximum hot water flow (GPM)" },
+            "max_hw_flow_gpm": { "type": "number", "description": "Maximum hot water flow through the reheat coil (GPM). The reheat coil must be a hot water coil" },
             "max_hw_flow_m3s": { "type": "number" },
-            "min_hw_flow_gpm": { "type": "number", "description": "Minimum hot water flow (GPM)" },
+            "min_hw_flow_gpm": { "type": "number", "description": "Minimum hot water flow through the reheat coil (GPM). The reheat coil must be a hot water coil" },
             "min_hw_flow_m3s": { "type": "number" }
           }
         },
@@ -633,12 +648,12 @@
           "unevaluatedProperties": false,
           "description": "Fields for series and parallel powered induction unit terminals.",
           "properties": {
-            "max_primary_airflow_cfm": { "type": "number", "description": "Maximum primary air flow (CFM)" },
+            "max_primary_airflow_cfm": { "type": "number", "description": "Maximum primary air flow, from the air loop (CFM). On a parallel unit the terminal max_airflow is this flow too; give one of them" },
             "max_primary_airflow_m3s": { "type": "number" },
-            "min_primary_airflow_cfm": { "type": "number", "description": "Minimum primary air flow (CFM), used to compute the fraction" },
+            "min_primary_airflow_cfm": { "type": "number", "description": "Minimum primary air flow (CFM). Applied as a fraction of the maximum primary air flow, which must be given with it" },
             "min_primary_airflow_m3s": { "type": "number" },
-            "min_primary_airflow_frac": { "type": "number", "description": "Minimum primary air flow fraction (0-1); takes priority over the min/max flow values" },
-            "max_secondary_airflow_cfm": { "type": "number", "description": "Maximum secondary (recirculated) air flow (CFM), parallel unit" },
+            "min_primary_airflow_frac": { "type": "number", "minimum": 0, "maximum": 1, "description": "Minimum primary air flow as a fraction of the maximum (0-1). Takes priority over min_primary_airflow" },
+            "max_secondary_airflow_cfm": { "type": "number", "description": "Parallel unit: maximum secondary air flow, the zone air its fan draws in (CFM). A series unit has none: its fan moves all of its air, which is max_airflow" },
             "max_secondary_airflow_m3s": { "type": "number" },
             "fan_data": { "allOf": [ { "$ref": "#/$defs/hvacComponent" } ], "properties": { "obj_type": { "enum": ["FanConstantVolume", "FanSystemModel"] } }, "description": "The unit fan, as a whole fan component with its obj_type (required for a fan-powered terminal)" },
             "coil_data": { "$ref": "#/$defs/heatingCoilComponent", "description": "Reheat coil overrides; defaults to an electric heating coil if omitted" }
@@ -1168,13 +1183,13 @@
       "required": ["plant_loop_name"],
       "properties": {
         "plant_loop_name": { "type": "string" },
-        "air_flow_cfm": { "type": "number" },
+        "air_flow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "air_flow_m3s": { "type": "number" },
-        "water_flow_gpm": { "type": "number" },
+        "water_flow_gpm": { "type": "number", "description": "Rated water flow rate (GPM)" },
         "water_flow_m3s": { "type": "number" },
-        "cooling_cap_total_btuh": { "type": "number" },
+        "cooling_cap_total_btuh": { "type": "number", "description": "Rated total cooling capacity (Btu/h)" },
         "cooling_cap_total_w": { "type": "number" },
-        "cooling_cap_sens_btuh": { "type": "number" },
+        "cooling_cap_sens_btuh": { "type": "number", "description": "Rated sensible cooling capacity (Btu/h)" },
         "cooling_cap_sens_w": { "type": "number" },
         "rated_cop": { "type": "number" },
         "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Total and sensible capacity and power curves. Not read for the variable-speed coil. Packaged: Default, EPlus Example 1" }
@@ -1248,9 +1263,9 @@
       "required": ["plant_loop_name"],
       "properties": {
         "plant_loop_name": { "type": "string" },
-        "air_flow_cfm": { "type": "number" },
+        "air_flow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "air_flow_m3s": { "type": "number" },
-        "water_flow_gpm": { "type": "number" },
+        "water_flow_gpm": { "type": "number", "description": "Rated water flow rate (GPM)" },
         "water_flow_m3s": { "type": "number" },
         "heating_cap_btuh": { "type": "number" },
         "heating_cap_w": { "type": "number" },
@@ -1285,7 +1300,7 @@
         "fan_operation": { "$ref": "#/$defs/fan_operation" },
         "priority_ctrl_mode": { "type": "string", "enum": ["CoolingPriority", "HeatingPriority", "ZonePriority", "LoadPriority"] },
         "dehum_ctrl_type": { "type": "string", "enum": ["None", "Multimode", "CoolReheat"] },
-        "operating_airflows": { "$ref": "#/$defs/operating_airflows" }
+        "operating_airflows": { "$ref": "#/$defs/unit_operating_airflows" }
       }
     },
 
@@ -1296,23 +1311,21 @@
         "cu_name": { "type": "string", "description": "Name of the variable refrigerant flow condensing unit" },
         "sa_cfm": { "type": "number", "description": "Supply air flow rate (CFM)" },
         "sa_m3s": { "type": "number" },
-        "cooling_cap_total_btuh": { "type": "number" },
+        "cooling_cap_total_btuh": { "type": "number", "description": "Rated total cooling capacity of the cooling coil (Btu/h)" },
         "cooling_cap_total_w": { "type": "number" },
-        "cooling_cap_sens_btuh": { "type": "number" },
+        "cooling_cap_sens_btuh": { "type": "number", "description": "Rated sensible cooling capacity (Btu/h). Applied as a ratio of cooling_cap_total, which must be given with it" },
         "cooling_cap_sens_w": { "type": "number" },
-        "heating_cap_btuh": { "type": "number" },
+        "heating_cap_btuh": { "type": "number", "description": "Rated total heating capacity of the heating coil (Btu/h)" },
         "heating_cap_w": { "type": "number" },
-        "motor_w": { "type": "number", "description": "Fan motor power (W)" },
-        "fan_type": { "type": "string", "enum": ["OnOff", "SystemModel"], "description": "Supply fan type" },
-        "fan_data": { "$ref": "#/$defs/fanSysObj", "description": "Additional fan property overrides" },
-        "fan_operation": { "$ref": "#/$defs/fan_operation" },
+        "fan_type": { "type": "string", "enum": ["OnOff", "SystemModel"], "description": "Supply fan: the on/off fan OpenStudio builds into the terminal (fan overrides it), or a FanSystemModel described by fan_data. Default OnOff" },
+        "fan_data": { "$ref": "#/$defs/fanSysObj", "description": "The FanSystemModel of a terminal with fan_type SystemModel" },
+        "fan_placement": { "type": "string", "enum": ["DrawThrough", "BlowThrough"], "description": "Supply fan placement" },
         "availability_sch_name": { "type": "string", "description": "Terminal unit availability schedule name" },
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
         "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates" },
         "fan": { "type": "object", "unevaluatedProperties": false, "description": "Overrides for the terminal's built-in supply fan", "properties": { "name": { "type": "string" }, "pressure_rise_pa": { "type": "number" }, "pressure_rise_inh2o": { "type": "number" }, "motor_eff": { "type": "number", "description": "Motor efficiency (0-1)" }, "fan_total_eff": { "type": "number", "description": "Fan total efficiency (0-1)" } } },
-        "heating_only": { "type": "boolean", "description": "Disable the cooling coil" },
-        "cooling_only": { "type": "boolean", "description": "Disable the heating coil" },
-        "zone_name": { "type": "string" }
+        "heating_only": { "type": "boolean", "description": "Leave out the cooling coil. Not with a cooling capacity or cooling_only" },
+        "cooling_only": { "type": "boolean", "description": "Leave out the heating coil. Not with heating_cap or heating_only" }
       }
     },
 
@@ -1321,7 +1334,7 @@
       "required": ["surface_type"],
       "properties": {
         "surface_type": { "type": "string", "enum": ["Ceilings", "Floors", "CeilingsAndFloors", "AllSurfaces"], "description": "Radiant surface type" },
-        "temp_control_type": { "type": "string" },
+        "temp_control_type": { "type": "string", "enum": ["MeanAirTemperature", "MeanRadiantTemperature", "OperativeTemperature", "OutdoorDryBulbTemperature", "OutdoorWetBulbTemperature", "SurfaceFaceTemperature", "SurfaceInteriorTemperature"], "description": "Temperature the panel is controlled to" },
         "heat_throt_range_k": { "type": "number", "description": "Heating throttling range (K)" },
         "heat_throt_range_r": { "type": "number", "description": "Heating throttling range (R)" },
         "max_elec_w": { "type": "number", "description": "Maximum electrical power to the panel (W)" }
@@ -1334,13 +1347,13 @@
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Fan, cooling coil, heating coil" },
         "chilled_water_loop_name": { "type": "string", "description": "Chilled water loop for a synthesized cooling coil" },
         "hot_water_loop_name": { "type": "string", "description": "Hot water loop for a synthesized heating coil; electric heat when absent" },
-        "htg_coil_lat_f": { "type": "number", "description": "Synthesized heating coil rated leaving air temperature (F)" },
+        "htg_coil_lat_f": { "type": "number", "description": "Rated leaving air temperature of the synthesized hot water heating coil (F). Needs hot_water_loop_name" },
         "htg_coil_lat_c": { "type": "number" },
         "max_airflow_cfm": { "type": "number" },
         "max_airflow_m3s": { "type": "number" },
-        "oa_airflow_cfm": { "type": "number" },
+        "oa_airflow_cfm": { "type": "number", "description": "Maximum outdoor air flow rate (CFM). Not with no_ventilation" },
         "oa_airflow_m3s": { "type": "number" },
-        "fan_operation": { "$ref": "#/$defs/fan_operation" },
+        "fan_operation": { "allOf": [{ "$ref": "#/$defs/fan_operation" }], "not": { "required": ["placement"] }, "description": "The fan operating-mode schedule. A fan coil has no fan placement: its fan is always ahead of its coils" },
         "capacity_ctrl_method": { "type": "string", "enum": ["ConstantFanVariableFlow", "CyclingFan", "VariableFanVariableFlow", "VariableFanConstantFlow", "MultiSpeedFan", "ASHRAE90VariableFan"] },
         "no_ventilation": { "type": "boolean", "description": "Zero the maximum outdoor air flow rate (ventilation supplied by a separate system)" },
         "schedule_name": { "type": "string" }
@@ -1370,7 +1383,7 @@
         "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" },
         "schedule_name": { "type": "string" },
         "fan_operation": { "$ref": "#/$defs/fan_operation" },
-        "operating_airflows": { "$ref": "#/$defs/operating_airflows" }
+        "operating_airflows": { "$ref": "#/$defs/unit_operating_airflows" }
       }
     },
 
@@ -1380,7 +1393,6 @@
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Explicit sub-components: fan, cooling coil, heating coil" },
         "heating_type": { "type": "string", "enum": ["Water", "DistrictHeating", "DistrictHeatingWater", "DistrictHeatingSteam", "NaturalGas", "Gas", "Electricity", "Electric"], "description": "Heating coil fuel (synthesized form). Defaults to Water when hot_water_loop_name is given, otherwise Electricity." },
         "hot_water_loop_name": { "type": "string", "description": "Hot water loop for a Water heating coil. Selects a hot-water coil on its own when heating_type is absent." },
-        "cooling_type": { "type": "string", "examples": ["Single Speed DX AC", "Two Speed DX AC"] },
         "fan_type": { "type": "string", "enum": ["Cycling", "ConstantVolume"] },
         "fan_placement": { "type": "string", "enum": ["DrawThrough", "BlowThrough"] },
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
@@ -1467,7 +1479,6 @@
       "description": "ZoneHVACEnergyRecoveryVentilator with supply and exhaust fans and a heat exchanger. Give hx, supply_fan and exhaust_fan together, or none of them for a default ERV.",
       "dependentRequired": { "hx": ["supply_fan", "exhaust_fan"] },
       "properties": {
-        "erv_preset": { "type": "string", "examples": ["residential"], "description": "Preset fan and heat exchanger configuration" },
         "hx": { "$ref": "#/$defs/subComponent", "description": "Heat exchanger sub-hash" },
         "supply_fan": { "$ref": "#/$defs/subComponent", "description": "Supply fan sub-hash" },
         "exhaust_fan": { "$ref": "#/$defs/subComponent", "description": "Exhaust fan sub-hash" },
@@ -1485,7 +1496,6 @@
     "unitVentilatorObj": {
       "description": "ZoneHVACUnitVentilator.",
       "properties": {
-        "min_oa_flow_m3_per_s_per_m2": { "type": "number", "description": "Ventilation rate per floor area (m3/s-m2)" },
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Supply fan sub-hash (first component)" },
         "max_supply_airflow_cfm": { "type": "number", "description": "Maximum supply air flow rate (CFM)" },
         "max_supply_airflow_m3s": { "type": "number" }
@@ -1747,10 +1757,10 @@
         "cop": { "type": "number" },
         "capacity_btuh": { "type": "number", "description": "Reference capacity (Btu/h)" },
         "capacity_w": { "type": "number" },
-        "sizing_factor": { "type": "number" },
-        "source_flow_m3s": { "type": "number" },
+        "sizing_factor": { "type": "number", "description": "Sizing factor" },
+        "source_flow_m3s": { "type": "number", "description": "Source side reference flow rate (m3/s). The source side of an AirSource heat pump is outdoor air" },
         "source_flow_gpm": { "type": "number" },
-        "load_flow_m3s": { "type": "number" },
+        "load_flow_m3s": { "type": "number", "description": "Load side reference flow rate (m3/s)" },
         "load_flow_gpm": { "type": "number" },
         "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. No set is packaged for these heat pumps" }
       }
@@ -1974,7 +1984,7 @@
     "spmFollowSysNodeObj": {
       "description": "SetpointManagerFollowSystemNodeTemperature.",
       "properties": {
-        "reference_node": { "type": "string", "description": "Name of the reference node, or Supply to use the supply outlet node" }
+        "reference_node": { "type": "string", "description": "The node followed, named by what it belongs to: a plant or air loop (its supply outlet node) or a component on a loop (its outlet node). A node's own name is accepted too. What is named must be built before the loop this manager is on" }
       }
     },
 

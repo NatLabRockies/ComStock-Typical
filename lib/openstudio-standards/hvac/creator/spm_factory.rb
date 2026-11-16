@@ -200,12 +200,41 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::SetpointManagerFollowSystemNodeTemperature] the setpoint manager
       def self.build_follow_system_node(spec, context)
         manager = OpenStudio::Model::SetpointManagerFollowSystemNodeTemperature.new(context.model)
+        checked(manager, 'reference_node').setReferenceNode(reference_node(spec[:reference_node], context)) if spec[:reference_node]
         checked(manager).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
         checked(manager).setReferenceTemperatureType(spec[:ref_temp]) if spec[:ref_temp]
         offset = Quantities.resolve(spec, 'offset_temp', :temperature_difference)
         checked(manager).setOffsetTemperatureDifference(offset) unless offset.nil?
         apply_setpoint_limits(manager, spec)
         manager
+      end
+
+      # The node a FollowSystemNode manager follows. OpenStudio names nodes itself, so the node is
+      # usually named by what it belongs to: a plant or air loop (its supply outlet node) or a
+      # component (its outlet node). A node's own name is accepted too. What is named must already be
+      # in the model, so a loop is followed by one built after it.
+      #
+      # @param name [String] the name of a loop, a component or a node
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::Node] the node
+      # @raise [ArgumentError] when nothing of that name has a node to follow
+      def self.reference_node(name, context)
+        model = context.model
+        plant_loop = model.getPlantLoopByName(name)
+        return plant_loop.get.supplyOutletNode if plant_loop.is_initialized
+
+        air_loop = model.getAirLoopHVACByName(name)
+        return air_loop.get.supplyOutletNode if air_loop.is_initialized
+
+        node = model.getNodeByName(name)
+        return node.get if node.is_initialized
+
+        component = model.getStraightComponents.find { |candidate| candidate.name.get == name }
+        outlet = component&.outletModelObject
+        return outlet.get.to_Node.get if outlet&.is_initialized && outlet.get.to_Node.is_initialized
+
+        raise ArgumentError, "FollowSystemNode reference_node '#{name}' is not a plant loop, an air loop, a node, or a component on a loop in the model. " \
+                             'The loop or component it names must be built before the loop this manager is on'
       end
 
       # @param spec [Hash] an OAPretreat spec

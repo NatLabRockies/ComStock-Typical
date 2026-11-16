@@ -37,6 +37,10 @@ module OpenstudioStandards
         checked(coil).setRatedHeatingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         capacity = Quantities.resolve(spec, 'heating_cap', :capacity)
         checked(coil).setRatedHeatingCapacity(capacity) unless capacity.nil?
+        air_flow = Quantities.resolve(spec, 'air_flow', :air_flow)
+        checked(coil).setRatedAirFlowRate(air_flow) unless air_flow.nil?
+        water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
+        checked(coil).setRatedWaterFlowRate(water_flow) unless water_flow.nil?
         coil
       end
     end

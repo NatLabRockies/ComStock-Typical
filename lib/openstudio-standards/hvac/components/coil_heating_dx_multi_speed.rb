@@ -23,6 +23,7 @@ module OpenstudioStandards
           checked(data).setGrossRatedHeatingCapacity(stage[:capacity_w]) if stage[:capacity_w]
           checked(data).setGrossRatedHeatingCOP(stage[:cop]) if stage[:cop]
           checked(data).setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
+          checked(data).setRatedSupplyAirFanPowerPerVolumeFlowRate2017(stage[:supply_fan_power_2017_w_per_m3s]) unless stage[:supply_fan_power_2017_w_per_m3s].nil?
           apply_heating_stage_curves(data, stage[:curves], context) if stage[:curves]
           checked(coil).addStage(data)
         end

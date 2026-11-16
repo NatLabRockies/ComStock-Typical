@@ -201,9 +201,9 @@ module OpenstudioStandards
           when 'AirTerminalSingleDuctConstantVolumeNoReheat'
             OpenStudio::Model::AirTerminalSingleDuctConstantVolumeNoReheat.new(context.model, schedule)
           when 'AirTerminalSingleDuctVAVNoReheat'
-            apply_vav_fields(OpenStudio::Model::AirTerminalSingleDuctVAVNoReheat.new(context.model, schedule), info)
+            apply_vav_fields(OpenStudio::Model::AirTerminalSingleDuctVAVNoReheat.new(context.model, schedule), info, context)
           when 'AirTerminalSingleDuctVAVReheat'
-            apply_vav_fields(OpenStudio::Model::AirTerminalSingleDuctVAVReheat.new(context.model, schedule, reheat_coil(info, context)), info)
+            apply_vav_fields(OpenStudio::Model::AirTerminalSingleDuctVAVReheat.new(context.model, schedule, reheat_coil(info, context)), info, context)
           when 'AirTerminalSingleDuctConstantVolumeReheat'
             OpenStudio::Model::AirTerminalSingleDuctConstantVolumeReheat.new(context.model, schedule, reheat_coil(info, context))
           when 'AirTerminalSingleDuctParallelPIUReheat'
@@ -218,6 +218,9 @@ module OpenstudioStandards
           end
 
         apply_terminal_common(terminal, info)
+        apply_minimum_airflow(terminal, info)
+        apply_reheat_water_flows(terminal, info) if %w[AirTerminalSingleDuctVAVReheat AirTerminalSingleDuctConstantVolumeReheat].include?(type)
+        apply_piu_flows(terminal, info) if type.end_with?('PIUReheat')
         terminal
       end
 
@@ -369,13 +372,113 @@ module OpenstudioStandards
         terminal
       end
 
-      # Apply the VAV-specific fields (minimum flow fraction and, for reheat terminals, the damper
-      # heating action) for a VAV terminal.
+      # The terminal-level min_airflow: a fixed minimum air flow rate, which only a VAV terminal has.
+      # It selects the FixedFlowRate minimum air flow input method, so it cannot be given with
+      # another method or with the schedule another method uses.
+      #
+      # @param terminal [OpenStudio::Model::StraightComponent] the terminal
+      # @param info [Hash] the air_terminal_info spec
+      # @return [void]
+      # @raise [ArgumentError] when the terminal has no minimum air flow rate, or the spec asks for
+      #   another minimum air flow input method
+      def self.apply_minimum_airflow(terminal, info)
+        min_flow = Quantities.resolve(info, 'min_airflow', :air_flow)
+        return if min_flow.nil?
+
+        unless terminal.respond_to?(:setFixedMinimumAirFlowRate)
+          raise ArgumentError, "air terminal type '#{info[:air_terminal_type]}' has no minimum air flow rate, so min_airflow cannot apply"
+        end
+
+        vav = info[:vav] || {}
+        method = vav[:min_flow_input_method]
+        if (method && method != 'FixedFlowRate') || vav[:min_flowfrac_schedule]
+          other = method ? "vav.min_flow_input_method '#{method}'" : 'vav.min_flowfrac_schedule'
+          raise ArgumentError, "min_airflow is a fixed minimum air flow rate (the FixedFlowRate input method), and the spec also gives #{other}; give one"
+        end
+        checked(terminal, 'min_airflow').setZoneMinimumAirFlowInputMethod('FixedFlowRate')
+        checked(terminal, 'min_airflow').setFixedMinimumAirFlowRate(min_flow)
+        nil
+      end
+
+      # The hot water flow limits of a reheat terminal's coil (reheat.max_hw_flow, reheat.min_hw_flow).
+      #
+      # @param terminal [OpenStudio::Model::StraightComponent] a VAV or constant volume reheat terminal
+      # @param info [Hash] the air_terminal_info spec
+      # @return [void]
+      # @raise [ArgumentError] when a water flow is given and the reheat coil is not a hot water coil
+      def self.apply_reheat_water_flows(terminal, info)
+        reheat = info[:reheat] || {}
+        # OpenStudio spells these setters differently on the two reheat terminals
+        { 'max_hw_flow' => %i[setMaximumHotWaterOrSteamFlowRate setMaximumHotWaterorSteamFlowRate],
+          'min_hw_flow' => %i[setMinimumHotWaterOrStreamFlowRate setMinimumHotWaterorSteamFlowRate] }.each do |stem, setters|
+          flow = Quantities.resolve(reheat, stem, :water_flow)
+          next if flow.nil?
+
+          unless terminal.reheatCoil.to_CoilHeatingWater.is_initialized
+            raise ArgumentError, "reheat.#{stem} is a hot water flow, and the reheat coil of terminal '#{info[:name]}' is not a hot water coil"
+          end
+          checked(terminal, "reheat.#{stem}").public_send(setters.find { |setter| terminal.respond_to?(setter) }, flow)
+        end
+        nil
+      end
+
+      # The air flows of a fan-powered terminal (the piu block). The primary air comes from the air
+      # loop and the secondary air is zone air the unit's fan draws in. A parallel unit's fan moves
+      # the secondary air only; a series unit's fan moves all the air, so it has no secondary maximum
+      # (its total is the terminal's max_airflow).
+      #
+      # The minimum primary air flow is a fraction of the maximum: piu.min_primary_airflow_frac, or
+      # piu.min_primary_airflow as a flow, which is divided by the maximum primary air flow.
+      #
+      # @param terminal [OpenStudio::Model::StraightComponent] a series or parallel fan-powered terminal
+      # @param info [Hash] the air_terminal_info spec
+      # @return [void]
+      # @raise [ArgumentError] when the spec gives a flow the unit does not have, gives the maximum
+      #   primary air flow twice, or gives a minimum primary flow with no maximum to divide it by
+      def self.apply_piu_flows(terminal, info)
+        piu = info[:piu] || {}
+        parallel = terminal.respond_to?(:setMaximumSecondaryAirFlowRate)
+        max_primary = Quantities.resolve(piu, 'max_primary_airflow', :air_flow)
+        # on a parallel unit the terminal's max_airflow is the maximum primary air flow
+        parallel_max = parallel ? Quantities.resolve(info, 'max_airflow', :air_flow) : nil
+        if max_primary && parallel_max
+          raise ArgumentError, 'max_airflow and piu.max_primary_airflow both give the maximum primary air flow of a parallel fan-powered terminal; give one'
+        end
+
+        checked(terminal, 'piu.max_primary_airflow').setMaximumPrimaryAirFlowRate(max_primary) unless max_primary.nil?
+        max_secondary = Quantities.resolve(piu, 'max_secondary_airflow', :air_flow)
+        unless max_secondary.nil?
+          unless parallel
+            raise ArgumentError, "piu.max_secondary_airflow is the air flow of a parallel unit's fan; a series fan-powered terminal's fan moves all of its air, which max_airflow gives"
+          end
+
+          checked(terminal, 'piu.max_secondary_airflow').setMaximumSecondaryAirFlowRate(max_secondary)
+        end
+
+        fraction = piu[:min_primary_airflow_frac]
+        min_primary = Quantities.resolve(piu, 'min_primary_airflow', :air_flow)
+        if fraction.nil? && !min_primary.nil?
+          primary = max_primary || parallel_max
+          if primary.nil?
+            raise ArgumentError, 'piu.min_primary_airflow is applied as a fraction of the maximum primary air flow: give piu.max_primary_airflow with it, or give piu.min_primary_airflow_frac'
+          end
+
+          fraction = min_primary / primary
+        end
+        checked(terminal, 'piu.min_primary_airflow').setMinimumPrimaryAirFlowFraction(fraction) unless fraction.nil?
+        nil
+      end
+
+      # Apply the VAV-specific fields (minimum flow fraction or schedule, turndown schedule and, for
+      # reheat terminals, the damper heating action and the air flow during reheat) for a VAV terminal.
       #
       # @param terminal [OpenStudio::Model::StraightComponent] the VAV terminal
       # @param info [Hash] the air_terminal_info spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::StraightComponent] the terminal
-      def self.apply_vav_fields(terminal, info)
+      # @raise [ArgumentError] when the minimum flow schedule is given with a method that does not use
+      #   it, or the air flow during reheat cannot be applied
+      def self.apply_vav_fields(terminal, info, context)
         vav = info[:vav] || {}
         checked(terminal).setZoneMinimumAirFlowInputMethod(vav[:min_flow_input_method]) if vav[:min_flow_input_method] && terminal.respond_to?(:setZoneMinimumAirFlowInputMethod)
         checked(terminal).setConstantMinimumAirFlowFraction(vav[:min_flow_frac]) if vav[:min_flow_frac]
@@ -391,7 +494,45 @@ module OpenstudioStandards
           checked(terminal).setMaximumFlowFractionDuringReheat(vav[:max_flow_frac_reheat])
         end
         checked(terminal).setControlForOutdoorAir(true) if vav[:control_for_oa] && terminal.respond_to?(:setControlForOutdoorAir)
+        if vav[:min_flowfrac_schedule]
+          method = vav[:min_flow_input_method]
+          if method && method != 'Scheduled'
+            raise ArgumentError, "vav.min_flowfrac_schedule is the schedule of the Scheduled minimum air flow input method, and the spec gives vav.min_flow_input_method '#{method}'"
+          end
+
+          checked(terminal, 'vav.min_flowfrac_schedule').setZoneMinimumAirFlowInputMethod('Scheduled')
+          checked(terminal, 'vav.min_flowfrac_schedule').setMinimumAirFlowFractionSchedule(context.schedule(vav[:min_flowfrac_schedule]))
+        end
+        checked(terminal, 'vav.min_turndown_schedule').setMinimumAirFlowTurndownSchedule(context.schedule(vav[:min_turndown_schedule])) if vav[:min_turndown_schedule]
+        apply_vav_heating_flow(terminal, info, vav)
         terminal
+      end
+
+      # The air flow during reheat (vav.heat_flow). A VAV reheat terminal takes it as a fraction of its
+      # maximum air flow, so the spec must give max_airflow too.
+      #
+      # @param terminal [OpenStudio::Model::StraightComponent] the VAV terminal
+      # @param info [Hash] the air_terminal_info spec
+      # @param vav [Hash] its vav block
+      # @return [void]
+      # @raise [ArgumentError] when the terminal has no reheat, the spec gives no max_airflow, or it
+      #   also gives vav.max_flow_frac_reheat
+      def self.apply_vav_heating_flow(terminal, info, vav)
+        heat_flow = Quantities.resolve(vav, 'heat_flow', :air_flow)
+        return if heat_flow.nil?
+
+        unless terminal.respond_to?(:setMaximumFlowFractionDuringReheat)
+          raise ArgumentError, "vav.heat_flow is the air flow during reheat, and air terminal type '#{info[:air_terminal_type]}' has no reheat"
+        end
+        raise ArgumentError, 'vav.heat_flow and vav.max_flow_frac_reheat both give the air flow during reheat; give one' if vav[:max_flow_frac_reheat]
+
+        max_flow = Quantities.resolve(info, 'max_airflow', :air_flow)
+        if max_flow.nil?
+          raise ArgumentError, 'vav.heat_flow is applied as a fraction of the maximum air flow: give max_airflow with it, or give vav.max_flow_frac_reheat'
+        end
+
+        checked(terminal, 'vav.heat_flow').setMaximumFlowFractionDuringReheat(heat_flow / max_flow)
+        nil
       end
 
       # Build zone equipment and add each to the zone with its list priorities.

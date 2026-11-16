@@ -13,6 +13,8 @@ module OpenstudioStandards
         assign_unitary_subcomponents(unitary, spec[:components] || [], context)
 
         checked(unitary).setControlType(spec[:control_type]) if spec[:control_type]
+        checked(unitary).setDehumidificationControlType(spec[:dehum_ctrl_type]) if spec[:dehum_ctrl_type]
+        checked(unitary).setLatentLoadControl(spec[:latent_ctrl]) if spec[:latent_ctrl]
         fan_operation = spec[:fan_operation] || {}
         checked(unitary).setFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
         checked(unitary).setSupplyAirFanOperatingModeSchedule(context.schedule(fan_operation[:op_mode_sch_name])) if fan_operation[:op_mode_sch_name]
@@ -54,32 +56,33 @@ module OpenstudioStandards
         nil
       end
 
-      # Apply the operating airflows to a unitary system from the spec sub-object.
+      # Apply a unit's air flows by operating mode from its operating_airflows block: the supply air
+      # flow while cooling, while heating, and with no load, and on the units that have them the
+      # outdoor air flows in the same three modes.
       #
-      # @param unitary [OpenStudio::Model::AirLoopHVACUnitarySystem] the unitary system
+      # +autosize+ sizes the supply airflows the block does not give from the design run. Left off on
+      # a unitary system, an airflow the spec does not give keeps the 'None' method, which is a
+      # different system: it supplies no air in that operating mode rather than its design flow.
+      #
+      # @param unit [OpenStudio::Model::ModelObject] a unitary system, a changeover bypass unit, or a
+      #   zone water-to-air heat pump
       # @param airflows [Hash] the operating_airflows spec
+      # @param supply [String] what the unit calls its supply air flow in its setter names
+      # @param no_load [String] how the unit's setter names end for the no-load mode
+      # @param outdoor_air [Boolean] whether the unit has outdoor air flows by operating mode
       # @return [void]
-      def self.apply_operating_airflows(unitary, airflows)
-        # +autosize+ sizes all three operating airflows from the design run. Left off, an airflow the
-        # spec does not give keeps the unitary's 'None' method, which is a different system: it
-        # supplies no air in that operating mode rather than its design flow.
-        cooling = Quantities.resolve(airflows, 'cooling', :air_flow)
-        if cooling.nil?
-          unitary.autosizeSupplyAirFlowRateDuringCoolingOperation if airflows[:autosize]
-        else
-          checked(unitary).setSupplyAirFlowRateDuringCoolingOperation(cooling)
-        end
-        heating = Quantities.resolve(airflows, 'heating', :air_flow)
-        if heating.nil?
-          unitary.autosizeSupplyAirFlowRateDuringHeatingOperation if airflows[:autosize]
-        else
-          checked(unitary).setSupplyAirFlowRateDuringHeatingOperation(heating)
-        end
-        no_load = Quantities.resolve(airflows, 'no_load', :air_flow)
-        if no_load.nil?
-          unitary.autosizeSupplyAirFlowRateWhenNoCoolingorHeatingisRequired if airflows[:autosize]
-        else
-          checked(unitary).setSupplyAirFlowRateWhenNoCoolingorHeatingisRequired(no_load)
+      def self.apply_operating_airflows(unit, airflows, supply: 'SupplyAirFlowRate', no_load: 'WhenNoCoolingorHeatingisRequired', outdoor_air: false)
+        { 'cooling' => 'DuringCoolingOperation', 'heating' => 'DuringHeatingOperation', 'no_load' => no_load }.each do |mode, ending|
+          flow = Quantities.resolve(airflows, mode, :air_flow)
+          if flow.nil?
+            unit.public_send("autosize#{supply}#{ending}") if airflows[:autosize]
+          else
+            checked(unit, "operating_airflows.#{mode}").public_send("set#{supply}#{ending}", flow)
+          end
+          next unless outdoor_air
+
+          outdoor_flow = Quantities.resolve(airflows, "oa_#{mode}", :air_flow)
+          checked(unit, "operating_airflows.oa_#{mode}").public_send("setOutdoorAirFlowRate#{ending}", outdoor_flow) unless outdoor_flow.nil?
         end
         nil
       end
@@ -103,6 +106,11 @@ module OpenstudioStandards
         checked(unitary).setPriorityControlMode(spec[:priority_ctrl_mode]) if spec[:priority_ctrl_mode]
         fan_operation = spec[:fan_operation] || {}
         checked(unitary).setSupplyAirFanPlacement(fan_operation[:placement]) if fan_operation[:placement]
+        checked(unitary).setSupplyAirFanOperatingModeSchedule(context.schedule(fan_operation[:op_mode_sch_name])) if fan_operation[:op_mode_sch_name]
+        checked(unitary).setDehumidificationControlType(spec[:dehum_ctrl_type]) if spec[:dehum_ctrl_type]
+        if spec[:operating_airflows]
+          apply_operating_airflows(unitary, symbolize(spec[:operating_airflows]), supply: 'SystemAirFlowRate', no_load: 'WhenNoCoolingorHeatingisNeeded', outdoor_air: true)
+        end
         unitary
       end
     end

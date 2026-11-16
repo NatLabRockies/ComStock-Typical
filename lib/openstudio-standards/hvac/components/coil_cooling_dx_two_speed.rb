@@ -46,6 +46,8 @@ module OpenstudioStandards
         low = Quantities.resolve(spec, 'ls_rated_capacity', :capacity)
         checked(coil).setRatedLowSpeedTotalCoolingCapacity(low) unless low.nil?
         checked(coil).setRatedLowSpeedCOP(spec[:ls_rated_cop]) if spec[:ls_rated_cop]
+        checked(coil).setRatedHighSpeedSensibleHeatRatio(spec[:hs_shr]) if spec[:hs_shr]
+        checked(coil).setRatedLowSpeedSensibleHeatRatio(spec[:ls_shr]) if spec[:ls_shr]
         coil
       end
     end

@@ -47,6 +47,12 @@ module OpenstudioStandards
         checked(coil).setRatedCoolingCoefficientofPerformance(spec[:rated_cop]) if spec[:rated_cop]
         total = Quantities.resolve(spec, 'cooling_cap_total', :capacity)
         checked(coil).setRatedTotalCoolingCapacity(total) unless total.nil?
+        sensible = Quantities.resolve(spec, 'cooling_cap_sens', :capacity)
+        checked(coil).setRatedSensibleCoolingCapacity(sensible) unless sensible.nil?
+        air_flow = Quantities.resolve(spec, 'air_flow', :air_flow)
+        checked(coil).setRatedAirFlowRate(air_flow) unless air_flow.nil?
+        water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
+        checked(coil).setRatedWaterFlowRate(water_flow) unless water_flow.nil?
         coil
       end
     end
