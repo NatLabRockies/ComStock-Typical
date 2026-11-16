@@ -371,8 +371,12 @@ module OpenstudioStandards
         checked(sizing).setZoneCoolingDesignSupplyAirTemperature(cooling) unless cooling.nil?
         heating = Quantities.resolve(sizing_spec, 'htg_dsgn_sup_air_temp', :temperature)
         checked(sizing).setZoneHeatingDesignSupplyAirTemperature(heating) unless heating.nil?
-        checked(sizing).setZoneCoolingDesignSupplyAirHumidityRatio(sizing_spec[:clg_dsgn_sup_air_humidity_ratio]) if sizing_spec[:clg_dsgn_sup_air_humidity_ratio]
-        checked(sizing).setZoneHeatingDesignSupplyAirHumidityRatio(sizing_spec[:htg_dsgn_sup_air_humidity_ratio]) if sizing_spec[:htg_dsgn_sup_air_humidity_ratio]
+        # *_kgpkg are the schema names; the unsuffixed names are the legacy composers', consulted only
+        # when the schema name is absent.
+        cooling_ratio = sizing_spec.fetch(:clg_dsgn_sup_air_humidity_ratio_kgpkg) { sizing_spec[:clg_dsgn_sup_air_humidity_ratio] }
+        checked(sizing).setZoneCoolingDesignSupplyAirHumidityRatio(cooling_ratio) unless cooling_ratio.nil?
+        heating_ratio = sizing_spec.fetch(:htg_dsgn_sup_air_humidity_ratio_kgpkg) { sizing_spec[:htg_dsgn_sup_air_humidity_ratio] }
+        checked(sizing).setZoneHeatingDesignSupplyAirHumidityRatio(heating_ratio) unless heating_ratio.nil?
         checked(sizing).setHeatingMaximumAirFlowFraction(sizing_spec[:htg_max_airflow_fraction]) if sizing_spec[:htg_max_airflow_fraction]
         checked(sizing).setCoolingDesignAirFlowMethod(sizing_spec[:clg_dsgn_airflow_method]) if sizing_spec[:clg_dsgn_airflow_method]
         checked(sizing).setHeatingDesignAirFlowMethod(sizing_spec[:htg_dsgn_airflow_method]) if sizing_spec[:htg_dsgn_airflow_method]

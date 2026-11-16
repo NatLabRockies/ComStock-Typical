@@ -97,13 +97,26 @@ class TestHVACCreatorValidation < Minitest::Test
     assert_error_matching(/duplicate name 'Hot Water Loop'/, spec)
   end
 
-  # A name the spec does not declare may name an object already in the model, so it only warns.
-  def test_undeclared_reference_warns
+  # A name the spec does not declare may name an object already in the model. Checked without a
+  # model to look in, it can only warn.
+  def test_undeclared_reference_warns_without_a_model
     spec = valid_spec
     spec[:zone_info][0][:zone_equipment][0][:plant_loop_name] = 'Some Other Loop'
     warnings = check(spec)
     assert_equal(1, warnings.size)
     assert_match(/references 'Some Other Loop', which this spec does not declare/, warnings.first)
+  end
+
+  # Given the model, the reference is settled: found there it is fine, absent it is an error.
+  def test_undeclared_reference_is_looked_up_in_the_model
+    spec = valid_spec
+    spec[:zone_info][0][:zone_equipment][0][:plant_loop_name] = 'Some Other Loop'
+    model = OpenStudio::Model::Model.new
+    error = assert_raises(ArgumentError) { OpenstudioStandards::HVAC::Validation.check(spec, model: model) }
+    assert_match(/plant_loop_name references 'Some Other Loop', which this spec does not declare and the model does not hold/, error.message)
+
+    OpenStudio::Model::PlantLoop.new(model).setName('Some Other Loop')
+    assert_empty(OpenstudioStandards::HVAC::Validation.check(spec, model: model))
   end
 
   # Sections build in order, so a plant loop may not reference an air loop.

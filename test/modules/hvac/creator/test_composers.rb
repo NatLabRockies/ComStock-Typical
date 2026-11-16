@@ -21,8 +21,9 @@ OpenstudioStandards::HVAC.singleton_class.prepend(ApplyHvacRecorder)
 # model_add_* counterpart — same object counts by type, same object names, and the same values on a
 # numeric checklist.
 #
-# Every test also checks that its composers emitted no spec key left unread: a key no builder reads
-# has no effect on the model (see SpecAudit).
+# Every test also checks that the specs its composers built are ones a strict build accepts: no key
+# left unread (a key no builder reads has no effect on the model, see SpecAudit), no warning, and,
+# where the json_schemer gem is installed, no schema error.
 class TestHVACCreatorComposers < Minitest::Test
   include ModelParity
 
@@ -33,11 +34,20 @@ class TestHVACCreatorComposers < Minitest::Test
   end
 
   def teardown
-    contexts = ApplyHvacRecorder.builds.map(&:last)
+    builds = ApplyHvacRecorder.builds.dup
     ApplyHvacRecorder.builds.clear
+    contexts = builds.map(&:last)
 
     unread = contexts.flat_map(&:unread_keys).map { |path| path.gsub(/\[\d+\]/, '[]') }.uniq
     assert_empty(unread, "the composers in this test emitted spec keys no builder reads:\n  #{unread.join("\n  ")}")
+
+    warnings = contexts.flat_map(&:messages).select { |message| message[:level] == OpenStudio::Warn }.map { |message| message[:message] }.uniq
+    assert_empty(warnings, "the composers in this test built specs that warn:\n  #{warnings.join("\n  ")}")
+
+    # nil without json_schemer (the OpenStudio CLI), where the schema is not checked
+    schema_errors = builds.flat_map { |spec, _context| OpenstudioStandards::HVAC::Validation.schema_errors(spec) || [] }
+                          .map { |error| error.gsub(%r{/\d+}, '/N') }.uniq
+    assert_empty(schema_errors, "the composers in this test built specs the schema refuses:\n  #{schema_errors.join("\n  ")}")
   end
 
   # The pre-conversion implementation, loaded from the commit the cutover started from.

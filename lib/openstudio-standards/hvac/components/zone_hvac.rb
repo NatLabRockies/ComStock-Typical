@@ -271,10 +271,6 @@ module OpenstudioStandards
         design_flow = Quantities.resolve(spec, 'design_flow', :air_flow)
         checked(ventilation).setDesignFlowRate(design_flow) unless design_flow.nil?
         checked(ventilation).setFlowRateperZoneFloorArea(spec[:flow_per_area_m3s]) if spec[:flow_per_area_m3s]
-        # ZoneVentilation takes a plain schedule, not an availability schedule, so apply_common's
-        # schedule_name handling does not reach it.
-        checked(ventilation).setSchedule(context.schedule(spec[:schedule_name])) if spec[:schedule_name]
-
         pressure = Quantities.resolve(spec, 'fan_pressure_rise', :pressure)
         checked(ventilation).setFanPressureRise(pressure) unless pressure.nil?
         checked(ventilation).setFanTotalEfficiency(spec[:fan_total_eff]) if spec[:fan_total_eff]

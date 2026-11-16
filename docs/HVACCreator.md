@@ -85,8 +85,9 @@ OpenStudio refuses is caught separately, as above. The tracking lives in the spe
 (`SpecHash`, a Hash that reports reads through `[]`, `fetch`, `dig`, `key?` and iteration), so
 builders read a spec as they would any Hash. Every shipped example is tested to have no unread key.
 
-The system composers build non-strict, because they use a few internal keys the schema does not
-declare (the DOAS terminal's economizing cooling-fraction override, for one).
+The system composers build non-strict, so that a warning in a stock run stays a warning. Their
+specs are nonetheless ones a strict build accepts: the composer tests check every build for unread
+keys, warnings and schema errors.
 
 ## Build order
 
@@ -136,9 +137,9 @@ Objects are wired together by name, not by nesting:
   `mixing_source` — thermal zones
 - `*_sch_name` — schedules
 
-A name the spec does not declare is assumed to already exist in the model, which is how a spec can
-extend a model that already has systems in it. That case warns rather than failing, so a typo is
-visible without blocking a legitimate reference.
+A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
+model, which is how a spec can extend a model that already has systems in it. A name found there
+is accepted without comment; a name found in neither place is an error naming the reference.
 
 ## Topology
 

@@ -1753,8 +1753,7 @@ module OpenstudioStandards
       def self.doas_terminal(zone_name, doas_type, hot_water_loop, dcv, economizing)
         terminal = {
           name: "#{zone_name} Air Terminal",
-          cool_priority: 1, heat_priority: 1,
-          sequential_cooling_fraction: 0.0, sequential_heating_fraction: 0.0
+          equipment_list_position: { cool_priority: 1, heat_priority: 1, sequential_cool_fraction: 0.0, sequential_heat_fraction: 0.0 }
         }
         # When economizing, the DOAS meets the cooling load first by overriding the cooling fraction to 1.
         terminal[:sequential_cooling_fraction_override] = 1.0 if economizing
@@ -2252,7 +2251,7 @@ module OpenstudioStandards
               ]
             }],
             zone_sizing: { clg_dsgn_sup_air_temp_f: 57.0, htg_dsgn_sup_air_temp_f: 122.0,
-                           clg_dsgn_sup_air_humidity_ratio: 0.008, htg_dsgn_sup_air_humidity_ratio: 0.008 }
+                           clg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008, htg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008 }
           }
         end
 
@@ -2328,7 +2327,7 @@ module OpenstudioStandards
               ]
             }],
             zone_sizing: { clg_dsgn_sup_air_temp_f: 57.0, htg_dsgn_sup_air_temp_f: 122.0,
-                           clg_dsgn_sup_air_humidity_ratio: 0.008, htg_dsgn_sup_air_humidity_ratio: 0.008 }
+                           clg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008, htg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008 }
           }
         end
 
@@ -2772,7 +2771,7 @@ module OpenstudioStandards
             zone_name: zone.name.to_s, air_loop_name: loop_name,
             air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat', name: "#{zone.name} SAC Diffuser" },
             zone_sizing: { clg_dsgn_sup_air_temp_f: 55.0, htg_dsgn_sup_air_temp_f: 122.0,
-                           clg_dsgn_sup_air_humidity_ratio: 0.008, htg_dsgn_sup_air_humidity_ratio: 0.008 }
+                           clg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008, htg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008 }
           }
         end
 
@@ -2952,7 +2951,8 @@ module OpenstudioStandards
           equipment = {
             obj_type: 'ZoneHVACEnergyRecoveryVentilator', name: erv_name,
             controller_name: "#{zone.name} ERV Controller", high_humidity_control: false, vent_per_occupant_m3s: 0.0,
-            hx: { name: "#{zone.name} ERV HX", hx_type: 'Rotary', economizer_lockout: false, sa_temp_ctrl: false,
+            hx: { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: "#{zone.name} ERV HX", hx_type: 'Rotary',
+                  economizer_lockout: false, sa_temp_ctrl: false,
                   frost_control_type: 'ExhaustOnly', schedule_name: 'AlwaysOn',
                   threshold_temp_c: -23.3, initial_defrost_time_fraction: 0.167, defrost_time_increase_rate: 1.44 },
             supply_fan: residential_erv_fan("#{zone.name} ERV Supply Fan", 270.64755),
@@ -3144,7 +3144,8 @@ module OpenstudioStandards
             zone_equipment: [{
               obj_type: 'ZoneHVACEnergyRecoveryVentilator', name: erv_name,
               controller_name: "#{zone.name} ERV Controller", vent_per_area_m3s_m2: vent_per_area,
-              hx: { name: "#{zone.name} ERV HX", hx_type: 'Plate', economizer_lockout: false, sa_temp_ctrl: false,
+              hx: { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: "#{zone.name} ERV HX", hx_type: 'Plate',
+                    economizer_lockout: false, sa_temp_ctrl: false,
                     sens_eff_heat_100: 0.76, sens_eff_heat_75: 0.81, lat_eff_heat_100: 0.68, lat_eff_heat_75: 0.73,
                     sens_eff_cool_100: 0.76, sens_eff_cool_75: 0.81, lat_eff_cool_100: 0.68, lat_eff_cool_75: 0.73 },
               supply_fan: zone_erv_fan("#{zone.name} ERV Supply Fan"),

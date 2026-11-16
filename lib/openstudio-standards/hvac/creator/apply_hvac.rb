@@ -11,8 +11,8 @@ module OpenstudioStandards
     # every value would not take effect. It validates the whole spec against the JSON Schema when
     # the json_schemer gem is available, and raises on any warning instead of logging it - an
     # unrecognized key, a schedule given to equipment that cannot take one, a night cycle on a
-    # plant loop, a key no builder read. The system composers build non-strict, since they use a
-    # few internal keys the schema does not declare.
+    # plant loop, a key no builder read. The system composers build non-strict, though their specs
+    # are ones a strict build accepts (the composer tests check that).
     #
     # @param model [OpenStudio::Model::Model] the model to build into (zones must already exist)
     # @param spec [Hash] a spec conforming to the HVAC creator schema
@@ -29,7 +29,7 @@ module OpenstudioStandards
 
       # Structural check first, so a malformed spec fails naming the offending path instead of
       # deep inside a builder with an OpenStudio-level message.
-      Validation.check(spec).each { |warning| context.warn(warning) }
+      Validation.check(spec, model: model).each { |warning| context.warn(warning) }
 
       context.audit.recording do
         # Schedules first: any section may name one, including the loop-level setpoint managers that

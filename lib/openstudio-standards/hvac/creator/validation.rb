@@ -54,9 +54,10 @@ module OpenstudioStandards
       # @param spec [Hash] a deep-symbolized creator spec
       # @return [Array<String>] the warnings raised (already logged by the caller's context)
       # @raise [ArgumentError] listing every structural error found, each with its spec path
-      def self.check(spec)
+      def self.check(spec, model: nil)
         errors = []
         warnings = []
+        @model = model
 
         spec.each_key do |key|
           next if SECTION_ORDER.include?(key) || METADATA_KEYS.include?(key)
@@ -214,11 +215,30 @@ module OpenstudioStandards
         nil
       end
 
+      # Whether the model given to {check} holds the object a reference key names: the plant loop,
+      # air loop, or variable refrigerant flow condensing unit.
+      #
+      # @param path [String] the spec path of the reference, ending in its key
+      # @param name [String] the name referenced
+      # @return [Boolean, nil] nil when {check} was given no model to look in
+      def self.in_model?(path, name)
+        return nil if @model.nil?
+
+        case REFERENCE_KEYS[path.split('.').last.to_sym]
+        when :plant_loop_info then @model.getPlantLoopByName(name).is_initialized
+        when :air_system_info then @model.getAirLoopHVACByName(name).is_initialized
+        when :vrf_info then @model.getAirConditionerVariableRefrigerantFlowByName(name).is_initialized
+        end
+      end
+
       # @return [void]
       def self.check_reference(name, path, position, declared, errors, warnings)
         target = declared[name]
         if target.nil?
-          warnings << "#{path} references '#{name}', which this spec does not declare; it must already exist in the model"
+          case in_model?(path, name)
+          when nil then warnings << "#{path} references '#{name}', which this spec does not declare; it must already exist in the model"
+          when false then errors << "#{path} references '#{name}', which this spec does not declare and the model does not hold"
+          end
         elsif (target <=> position) == 1
           errors << "#{path} references '#{name}', which this spec builds later (#{SECTION_ORDER[target.first]} " \
                     "entry #{target.last}); a reference may only point backwards in the build order"

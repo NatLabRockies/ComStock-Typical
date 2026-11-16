@@ -323,16 +323,10 @@
         "oa_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Components on the outdoor air stream, ordered outboard to mixed air" },
         "relief_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Relief/exhaust components, ordered inboard to outboard" },
         "return_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Components on the return air branch" },
+        "supply_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/airSupplyComponent" }, "description": "Components placed in series at the supply inlet, upstream of the outdoor air system (for example a return or exhaust fan), in airflow order" },
         "supply_components": { "type": "array", "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "Supply-side components in airflow order, from the mixed-air supply inlet to the supply outlet (discharge to the zones): the first entry is nearest the inlet, the last nearest the discharge. Use the branch key on components for DualDuct." },
         "controls": { "type": "array", "items": { "$ref": "#/$defs/setpointManager" }, "description": "Setpoint managers placed on the supply side" }
-      },
-      "allOf": [
-        {
-          "if": { "properties": { "existing": { "const": true } }, "required": ["existing"] },
-          "then": {},
-          "else": { "required": ["controls"] }
-        }
-      ]
+      }
     },
 
     "airLoopDesignInfo": {
@@ -571,6 +565,7 @@
         "name": { "type": "string", "description": "Terminal name override" },
         "schedule_name": { "type": "string", "description": "Availability schedule name. Defaults to AlwaysOn." },
         "equipment_list_position": { "$ref": "#/$defs/equipment_list_position" },
+        "sequential_cooling_fraction_override": { "type": "number", "minimum": 0, "maximum": 1, "description": "A second sequential cooling fraction, assigned after equipment_list_position's. The DOAS system creator uses it to give an economizing DOAS terminal the whole cooling load (1) after first assigning 0" },
         "oa_ctrl": { "type": "boolean", "description": "Enable outdoor air control on the terminal" },
         "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM)" },
         "max_airflow_m3s": { "type": "number" },
@@ -583,6 +578,7 @@
           "properties": {
             "min_flow_frac": { "type": "number", "description": "Constant minimum air flow fraction (0-1)" },
             "min_flow_input_method": { "type": "string", "enum": ["Constant", "Scheduled", "FixedFlowRate"], "description": "Zone minimum air flow input method" },
+            "control_for_oa": { "type": "boolean", "description": "Let the terminal control its outdoor air (demand controlled ventilation), on the terminal types that offer it" },
             "max_reheat_air_temp_f": { "type": "number", "description": "Maximum reheat air temperature (F)" },
             "max_reheat_air_temp_c": { "type": "number" },
             "min_flowfrac_schedule": { "type": "string", "description": "Schedule name driving the minimum air flow fraction" },
@@ -1024,7 +1020,6 @@
           "items": {
             "type": "object",
             "unevaluatedProperties": false,
-            "required": ["cop", "curves"],
             "properties": {
               "cop": { "type": "number", "description": "Reference gross rated cooling COP" },
               "capacity_frac": { "type": "number", "description": "Fraction of rated_total_capacity. Mutually exclusive with capacity_w." },
@@ -1316,7 +1311,7 @@
         "availability_sch_name": { "type": "string", "description": "Terminal unit availability schedule name" },
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
         "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates" },
-        "fan": { "$ref": "#/$defs/subComponent", "description": "Overrides for the terminal's built-in supply fan (name, pressure rise, efficiencies)" },
+        "fan": { "type": "object", "unevaluatedProperties": false, "description": "Overrides for the terminal's built-in supply fan", "properties": { "name": { "type": "string" }, "pressure_rise_pa": { "type": "number" }, "pressure_rise_inh2o": { "type": "number" }, "motor_eff": { "type": "number", "description": "Motor efficiency (0-1)" }, "fan_total_eff": { "type": "number", "description": "Fan total efficiency (0-1)" } } },
         "heating_only": { "type": "boolean", "description": "Disable the cooling coil" },
         "cooling_only": { "type": "boolean", "description": "Disable the heating coil" },
         "zone_name": { "type": "string" }
@@ -1774,6 +1769,7 @@
     "hpWWEFObj": {
       "description": "HeatPumpWaterToWaterEquationFitCooling and HeatPumpWaterToWaterEquationFitHeating.",
       "properties": {
+        "condenser_loop_name": { "type": "string", "description": "Plant loop the heat pump's source side connects to" },
         "ref_load_flow_gpm": { "type": "number", "description": "Reference load side flow rate (GPM)" },
         "ref_load_flow_m3s": { "type": "number" },
         "ref_src_flow_gpm": { "type": "number", "description": "Reference source side flow rate (GPM)" },

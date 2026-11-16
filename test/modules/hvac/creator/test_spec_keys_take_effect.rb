@@ -205,6 +205,51 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     assert(@ctx.messages.any? { |m| m[:message].include?('has no availability schedule') })
   end
 
+  # --- keys the system creators use, now declared ---
+
+  def test_zone_sizing_takes_the_schema_humidity_ratio_names
+    @hvac::ZoneBuilder.build({ zone_name: 'Zone 1', zone_sizing: { clg_dsgn_sup_air_humidity_ratio_kgpkg: 0.009,
+                                                                   htg_dsgn_sup_air_humidity_ratio_kgpkg: 0.007 } }, @ctx)
+    sizing = @zone.sizingZone
+    assert_in_delta(0.009, sizing.zoneCoolingDesignSupplyAirHumidityRatio, 1e-9)
+    assert_in_delta(0.007, sizing.zoneHeatingDesignSupplyAirHumidityRatio, 1e-9)
+  end
+
+  def test_zone_sizing_still_reads_the_legacy_humidity_ratio_names
+    @hvac::ZoneBuilder.build({ zone_name: 'Zone 1', zone_sizing: { clg_dsgn_sup_air_humidity_ratio: 0.0095 } }, @ctx)
+    assert_in_delta(0.0095, @zone.sizingZone.zoneCoolingDesignSupplyAirHumidityRatio, 1e-9)
+  end
+
+  # Zone ventilation is scheduled by a plain schedule, which the common schedule_name handling now
+  # sets; it used to be set by the builder and then reported as ignored.
+  def test_zone_ventilation_schedule_applies_without_a_warning
+    schedule('Exhaust Hours', 1.0, 'OnOff')
+    ventilation = @hvac::ComponentFactory.build({ obj_type: 'ZoneVentilationDesignFlowRate', name: 'Exhaust', ventilation_type: 'Exhaust',
+                                                  design_flow_cfm: 100.0, schedule_name: 'Exhaust Hours' }, @ctx)
+    assert_equal('Exhaust Hours', ventilation.to_ZoneVentilationDesignFlowRate.get.schedule.name.get)
+    assert_empty(@ctx.messages.select { |m| m[:level] == OpenStudio::Warn })
+  end
+
+  # A reference to a loop the model already holds is settled by looking, so it no longer warns.
+  def test_reference_to_a_loop_already_in_the_model_does_not_warn
+    model = OpenStudio::Model::Model.new
+    OpenStudio::Model::PlantLoop.new(model).setName('Existing HW')
+    zone = OpenStudio::Model::ThermalZone.new(model)
+    zone.setName('Zone 1')
+    spec = { zone_info: [{ zone_name: 'Zone 1', zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'BB',
+                                                                  hot_water_loop_name: 'Existing HW' }] }] }
+    context = @hvac.apply_hvac(model, spec, strict: true)
+    assert_empty(context.messages.select { |m| m[:level] == OpenStudio::Warn })
+    assert_equal(1, model.getZoneHVACBaseboardConvectiveWaters.size)
+  end
+
+  def test_reference_to_a_loop_neither_declared_nor_in_the_model_is_an_error
+    spec = { zone_info: [{ zone_name: 'Zone 1', zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'BB',
+                                                                  hot_water_loop_name: 'Missing HW' }] }] }
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(@model, spec) }
+    assert_match(/hot_water_loop_name references 'Missing HW', which this spec does not declare and the model does not hold/, error.message)
+  end
+
   # --- strict builds ---
 
   def test_strict_context_raises_on_a_warning
@@ -229,5 +274,23 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     spec = { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating' }, misspelled_key: 1 }] }
     error = assert_raises(ArgumentError) { @hvac.apply_hvac(OpenStudio::Model::Model.new, spec, strict: true) }
     assert_match(/does not match the schema/, error.message)
+  end
+
+  # Specs of the shapes the system creators build validate against the schema.
+  def test_system_creator_shapes_are_schema_valid
+    skip('json_schemer is not installed') if @hvac::Validation.schema_errors({}).nil?
+
+    spec = {
+      air_system_info: [{ name: 'AHU', supply_inlet_components: [{ obj_type: 'FanConstantVolume', name: 'Return Fan' }],
+                          supply_components: [{ obj_type: 'CoilCoolingDXVariableSpeed', name: 'DX', speeds: [{}] },
+                                              { obj_type: 'FanConstantVolume', name: 'SF' }] }],
+      zone_info: [{ zone_name: 'Zone 1', air_loop_name: 'AHU',
+                    air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', sequential_cooling_fraction_override: 1.0,
+                                         vav: { min_flow_input_method: 'Constant', control_for_oa: true } },
+                    zone_sizing: { clg_dsgn_sup_air_humidity_ratio_kgpkg: 0.008 },
+                    zone_equipment: [{ obj_type: 'ZoneHVACTerminalUnitVariableRefrigerantFlow', name: 'VRF', cu_name: 'CU',
+                                       fan: { name: 'VRF Fan', pressure_rise_pa: 300.0, motor_eff: 0.8, fan_total_eff: 0.6 } }] }]
+    }
+    assert_empty(@hvac::Validation.schema_errors(spec))
   end
 end
