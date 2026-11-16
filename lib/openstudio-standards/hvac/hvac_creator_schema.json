@@ -567,7 +567,7 @@
         "equipment_list_position": { "$ref": "#/$defs/equipment_list_position" },
         "sequential_cooling_fraction_override": { "type": "number", "minimum": 0, "maximum": 1, "description": "A second sequential cooling fraction, assigned after equipment_list_position's. The DOAS system creator uses it to give an economizing DOAS terminal the whole cooling load (1) after first assigning 0" },
         "oa_ctrl": { "type": "boolean", "description": "Enable outdoor air control on the terminal" },
-        "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM)" },
+        "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM). On a parallel fan-powered terminal, the maximum primary air flow rate" },
         "max_airflow_m3s": { "type": "number" },
         "min_airflow_cfm": { "type": "number", "description": "Minimum fixed air flow rate (CFM)" },
         "min_airflow_m3s": { "type": "number" },

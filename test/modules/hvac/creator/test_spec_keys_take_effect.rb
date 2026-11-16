@@ -320,6 +320,23 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     refute_empty(@hvac::Validation.schema_errors(spec), 'fan_data without an obj_type should be a schema error')
   end
 
+  # A parallel fan-powered terminal has no setMaximumAirFlowRate, so max_airflow raised
+  # NoMethodError on it. It sets the maximum primary air flow there.
+  def test_fan_powered_terminals_take_a_maximum_airflow
+    terminal = lambda do |type|
+      { air_terminal_type: type, max_airflow_m3s: 0.25,
+        piu: { fan_data: { obj_type: 'FanConstantVolume', name: "#{type} Fan" }, coil_data: { obj_type: 'CoilHeatingElectric', name: "#{type} Coil" } } }
+    end
+    zone('Zone 2')
+    spec = { air_system_info: [air_loop],
+             zone_info: [{ zone_name: 'Zone 1', air_loop_name: 'AHU', air_terminal_info: terminal.call('AirTerminalSingleDuctParallelPIUReheat') },
+                         { zone_name: 'Zone 2', air_loop_name: 'AHU', air_terminal_info: terminal.call('AirTerminalSingleDuctSeriesPIUReheat') }] }
+    context = @hvac.apply_hvac(@model, spec)
+    assert_empty(context.unread_keys)
+    assert_in_delta(0.25, @model.getAirTerminalSingleDuctParallelPIUReheats.first.maximumPrimaryAirFlowRate.get, 1e-9)
+    assert_in_delta(0.25, @model.getAirTerminalSingleDuctSeriesPIUReheats.first.maximumAirFlowRate.get, 1e-9)
+  end
+
   def test_schema_requires_the_fans_of_an_explicit_erv
     skip('json_schemer is not installed') if @hvac::Validation.schema_errors({}).nil?
 

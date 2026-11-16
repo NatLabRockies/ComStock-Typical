@@ -240,13 +240,23 @@ module OpenstudioStandards
 
       # Apply the name and maximum air flow shared by all terminals.
       #
+      # The maximum air flow is the most air the terminal takes from the air loop. A parallel
+      # fan-powered terminal has no single maximum (its fan adds secondary air beside the primary
+      # stream), so there it is the maximum primary air flow.
+      #
       # @param terminal [OpenStudio::Model::StraightComponent] the terminal
       # @param info [Hash] the air_terminal_info spec
       # @return [OpenStudio::Model::StraightComponent] the terminal
       def self.apply_terminal_common(terminal, info)
         terminal.setName(info[:name]) if info[:name]
         max_flow = Quantities.resolve(info, 'max_airflow', :air_flow)
-        checked(terminal).setMaximumAirFlowRate(max_flow) unless max_flow.nil?
+        return terminal if max_flow.nil?
+
+        if terminal.respond_to?(:setMaximumAirFlowRate)
+          checked(terminal, 'max_airflow').setMaximumAirFlowRate(max_flow)
+        else
+          checked(terminal, 'max_airflow').setMaximumPrimaryAirFlowRate(max_flow)
+        end
         terminal
       end
 
