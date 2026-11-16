@@ -23,7 +23,11 @@ module OpenstudioStandards
         capacity: { ip: ['_btuh', 'Btu/h'], si: ['_w', 'W'] },
         power: { ip: ['_bhp', 'hp'], si: ['_w', 'W'] },
         enthalpy: { ip: ['_btu_per_lb', 'Btu/lb'], si: ['_j_per_kg', 'J/kg'] },
-        humidity_ratio: { ip: nil, si: ['_kgpkg', nil] }
+        humidity_ratio: { ip: nil, si: ['_kgpkg', nil] },
+        length: { ip: ['_ft', 'ft'], si: ['_m', 'm'] },
+        diameter: { ip: ['_in', 'in'], si: ['_m', 'm'] },
+        # surface area per unit length reduces to a length
+        area_per_length: { ip: ['_ft2_per_ft', 'ft'], si: ['_m2_per_m', 'm'] }
       }.freeze
 
       # Maximum allowed relative disagreement between the IP and SI keys of a quantity.

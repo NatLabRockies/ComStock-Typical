@@ -17,7 +17,21 @@ module OpenstudioStandards
         'AirTerminalSingleDuctVAVReheat',
         'AirTerminalSingleDuctConstantVolumeReheat',
         'AirTerminalSingleDuctParallelPIUReheat',
-        'AirTerminalSingleDuctSeriesPIUReheat'
+        'AirTerminalSingleDuctSeriesPIUReheat',
+        'AirTerminalSingleDuctConstantVolumeChilledBeam',
+        'AirTerminalSingleDuctInletSideMixer'
+      ].freeze
+
+      # The zone units an inlet-side mixer can feed: the types EnergyPlus accepts as the unit of an
+      # AirTerminal:SingleDuct:Mixer.
+      MIXER_UNITS = [
+        'ZoneHVACFourPipeFanCoil',
+        'ZoneHVACWaterToAirHeatPump',
+        'ZoneHVACPackagedTerminalAirConditioner',
+        'ZoneHVACPackagedTerminalHeatPump',
+        'ZoneHVACTerminalUnitVariableRefrigerantFlow',
+        'ZoneHVACUnitVentilator',
+        'AirLoopHVACUnitarySystem'
       ].freeze
 
       # Apply the zone HVAC for one zone spec.
@@ -29,8 +43,9 @@ module OpenstudioStandards
         spec = ComponentFactory.deep_symbolize(spec)
         zone = context.zone(spec[:zone_name])
 
-        attach_terminal(zone, spec, context) if spec[:air_loop_name] && spec[:air_terminal_info]
-        add_zone_equipment(zone, spec[:zone_equipment] || [], context)
+        terminal = attach_terminal(zone, spec, context) if spec[:air_loop_name] && spec[:air_terminal_info]
+        equipment = add_zone_equipment(zone, spec[:zone_equipment] || [], context)
+        connect_inlet_mixer(terminal, spec[:air_terminal_info], equipment) if terminal && terminal.to_AirTerminalSingleDuctInletSideMixer.is_initialized
         apply_load_distribution(zone, spec[:load_distribution])
         apply_zone_sizing(zone, spec[:zone_sizing]) if spec[:zone_sizing]
         apply_humidistat(zone, spec[:humidistat], context) if spec[:humidistat]
@@ -138,14 +153,14 @@ module OpenstudioStandards
       # @param zone [OpenStudio::Model::ThermalZone] the zone
       # @param spec [Hash] the zoneHvac spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [void]
+      # @return [OpenStudio::Model::StraightComponent] the terminal
       def self.attach_terminal(zone, spec, context)
         info = spec[:air_terminal_info]
         terminal = build_terminal(info, context)
         air_loop = context.air_loop(spec[:air_loop_name])
         checked(air_loop).addBranchForZone(zone, terminal)
         apply_terminal_zone_control(zone, terminal, info)
-        nil
+        terminal
       end
 
       # Apply the zone-list controls a terminal carries once it is attached: its cooling/heating
@@ -177,6 +192,8 @@ module OpenstudioStandards
         type = info[:air_terminal_type]
         raise ArgumentError, "air terminal type '#{type}' is not yet supported" unless SUPPORTED_TERMINALS.include?(type)
 
+        return apply_terminal_common(build_inlet_mixer(info, context), info) if type == 'AirTerminalSingleDuctInletSideMixer'
+
         schedule = info[:schedule_name] ? context.schedule(info[:schedule_name]) : context.model.alwaysOnDiscreteSchedule
 
         terminal =
@@ -196,10 +213,96 @@ module OpenstudioStandards
             series = OpenStudio::Model::AirTerminalSingleDuctSeriesPIUReheat.new(context.model, piu_fan(info, context), piu_coil(info, context))
             checked(series, 'schedule_name').setAvailabilitySchedule(schedule)
             series
+          when 'AirTerminalSingleDuctConstantVolumeChilledBeam'
+            build_chilled_beam(info, schedule, context)
           end
 
         apply_terminal_common(terminal, info)
         terminal
+      end
+
+      # Build a chilled beam terminal (the cooled beam object: supply air passes through, and the
+      # beam's coil, on the chilled water loop, cools the zone by convection) with its coil.
+      #
+      # @param info [Hash] the air_terminal_info spec, with its chilled_beam block
+      # @param schedule [OpenStudio::Model::Schedule] the availability schedule
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::AirTerminalSingleDuctConstantVolumeCooledBeam] the terminal
+      # @raise [ArgumentError] when the chilled_beam block or its chilled water loop is missing
+      def self.build_chilled_beam(info, schedule, context)
+        beam = info[:chilled_beam]
+        raise ArgumentError, 'a chilled beam terminal requires chilled_beam, with its chilled_water_loop_name' if beam.nil? || beam[:chilled_water_loop_name].nil?
+
+        coil = OpenStudio::Model::CoilCoolingCooledBeam.new(context.model)
+        coil.setName("#{info[:name]} Coil") if info[:name]
+        surface_area = Quantities.resolve(beam, 'coil_surf_area', :area_per_length)
+        checked(coil, 'chilled_beam.coil_surf_area').setCoilSurfaceAreaperCoilLength(surface_area) unless surface_area.nil?
+        pipe_diameter = Quantities.resolve(beam, 'pipe_diam', :diameter)
+        checked(coil, 'chilled_beam.pipe_diam').setLeavingPipeInsideDiameter(pipe_diameter) unless pipe_diameter.nil?
+
+        terminal = OpenStudio::Model::AirTerminalSingleDuctConstantVolumeCooledBeam.new(context.model, schedule, coil)
+        checked(terminal, 'chilled_beam.beam_type').setCooledBeamType(beam[:beam_type]) if beam[:beam_type]
+        air_flow = Quantities.resolve(beam, 'supply_air_flow', :air_flow)
+        checked(terminal, 'chilled_beam.supply_air_flow').setSupplyAirVolumetricFlowRate(air_flow) unless air_flow.nil?
+        water_flow = Quantities.resolve(beam, 'chw_flow', :water_flow)
+        checked(terminal, 'chilled_beam.chw_flow').setMaximumTotalChilledWaterVolumetricFlowRate(water_flow) unless water_flow.nil?
+        checked(terminal, 'chilled_beam.num_beams').setNumberofBeams(beam[:num_beams]) if beam[:num_beams]
+        length = Quantities.resolve(beam, 'beam_len', :length)
+        checked(terminal, 'chilled_beam.beam_len').setBeamLength(length) unless length.nil?
+        entering = Quantities.resolve(beam, 'ewt', :temperature)
+        checked(terminal, 'chilled_beam.ewt').setDesignInletWaterTemperature(entering) unless entering.nil?
+        leaving = Quantities.resolve(beam, 'lwt', :temperature)
+        checked(terminal, 'chilled_beam.lwt').setDesignOutletWaterTemperature(leaving) unless leaving.nil?
+        checked(terminal, 'chilled_beam.induc_coeff').setCoefficientofInductionKin(beam[:induc_coeff]) if beam[:induc_coeff]
+
+        checked(context.plant_loop(beam[:chilled_water_loop_name]), 'chilled_beam.chilled_water_loop_name').addDemandBranchForComponent(coil)
+        terminal
+      end
+
+      # Build an inlet-side mixer terminal: it mixes the air loop's supply (typically a dedicated
+      # outdoor air system's) with the zone air ahead of a zone unit, which {connect_inlet_mixer}
+      # attaches once the zone equipment is built.
+      #
+      # @param info [Hash] the air_terminal_info spec, with its optional inlet_mixer block
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::AirTerminalSingleDuctInletSideMixer] the terminal
+      # @raise [ArgumentError] when a schedule is given: the mixer has no availability schedule
+      def self.build_inlet_mixer(info, context)
+        if info[:schedule_name]
+          raise ArgumentError, "an inlet-side mixer has no availability schedule, so schedule_name '#{info[:schedule_name]}' cannot apply; " \
+                               'schedule the zone unit it feeds'
+        end
+
+        mixer = OpenStudio::Model::AirTerminalSingleDuctInletSideMixer.new(context.model)
+        options = info[:inlet_mixer] || {}
+        checked(mixer, 'inlet_mixer.per_vent_rate_mode').setPerPersonVentilationRateMode(options[:per_vent_rate_mode]) if options[:per_vent_rate_mode]
+        checked(mixer, 'oa_ctrl').setControlForOutdoorAir(info[:oa_ctrl]) unless info[:oa_ctrl].nil?
+        mixer
+      end
+
+      # Put a zone unit on the outlet of the zone's inlet-side mixer, so the unit draws the mixed
+      # air. The unit is the one +inlet_mixer.unit_name+ names, or the zone's only unit of a type a
+      # mixer can feed.
+      #
+      # @param mixer [OpenStudio::Model::StraightComponent] the attached inlet-side mixer
+      # @param info [Hash] the air_terminal_info spec
+      # @param equipment [Array<Array>] the zone's built equipment, as [object, spec] pairs
+      # @return [void]
+      # @raise [ArgumentError] when no unit, or more than one, could be the mixer's
+      def self.connect_inlet_mixer(mixer, info, equipment)
+        wanted = (info[:inlet_mixer] || {})[:unit_name]
+        candidates = equipment.select { |_object, unit_spec| MIXER_UNITS.include?(unit_spec[:obj_type].to_s) }
+        candidates = candidates.select { |_object, unit_spec| unit_spec[:name] == wanted } if wanted
+        if candidates.size != 1
+          problem = if wanted then "inlet_mixer.unit_name '#{wanted}' is not a zone unit a mixer can feed"
+                    elsif candidates.empty? then 'the zone has no unit a mixer can feed'
+                    else "the zone has #{candidates.size} units a mixer can feed (#{candidates.map { |_object, unit_spec| unit_spec[:name] }.join(', ')}); name one with inlet_mixer.unit_name"
+                    end
+          raise ArgumentError, "an inlet-side mixer feeds one zone unit in zone_equipment, of type #{MIXER_UNITS.join(', ')}: #{problem}"
+        end
+
+        checked(candidates.first.first, 'inlet_mixer').addToNode(mixer.outletModelObject.get.to_Node.get)
+        nil
       end
 
       # Build the terminal fan for a fan-powered (PIU) terminal.
@@ -242,11 +345,14 @@ module OpenstudioStandards
       #
       # The maximum air flow is the most air the terminal takes from the air loop. A parallel
       # fan-powered terminal has no single maximum (its fan adds secondary air beside the primary
-      # stream), so there it is the maximum primary air flow.
+      # stream), so there it is the maximum primary air flow. A chilled beam's air flow is its
+      # chilled_beam.supply_air_flow, and an inlet-side mixer passes whatever its zone unit draws,
+      # so neither takes a maximum.
       #
       # @param terminal [OpenStudio::Model::StraightComponent] the terminal
       # @param info [Hash] the air_terminal_info spec
       # @return [OpenStudio::Model::StraightComponent] the terminal
+      # @raise [ArgumentError] when a maximum air flow is given to a terminal that has none
       def self.apply_terminal_common(terminal, info)
         terminal.setName(info[:name]) if info[:name]
         max_flow = Quantities.resolve(info, 'max_airflow', :air_flow)
@@ -254,8 +360,11 @@ module OpenstudioStandards
 
         if terminal.respond_to?(:setMaximumAirFlowRate)
           checked(terminal, 'max_airflow').setMaximumAirFlowRate(max_flow)
-        else
+        elsif terminal.respond_to?(:setMaximumPrimaryAirFlowRate)
           checked(terminal, 'max_airflow').setMaximumPrimaryAirFlowRate(max_flow)
+        else
+          instead = info[:air_terminal_type] == 'AirTerminalSingleDuctConstantVolumeChilledBeam' ? 'give chilled_beam.supply_air_flow instead' : 'size the zone unit it feeds instead'
+          raise ArgumentError, "air terminal type '#{info[:air_terminal_type]}' has no maximum air flow, so max_airflow cannot apply; #{instead}"
         end
         terminal
       end
@@ -290,16 +399,16 @@ module OpenstudioStandards
       # @param zone [OpenStudio::Model::ThermalZone] the zone
       # @param specs [Array<Hash>] the zone_equipment specs
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [void]
+      # @return [Array<Array>] the built equipment, as [object, spec] pairs in spec order
       def self.add_zone_equipment(zone, specs, context)
-        specs.each do |equipment_spec|
+        specs.map do |equipment_spec|
           equipment = ComponentFactory.build(equipment_spec, context)
           checked(equipment).addToThermalZone(zone)
           apply_equipment_priorities(zone, equipment, equipment_spec[:equipment_list_position])
           # a variable-flow radiant system needs internal-source constructions on the zone floors
           apply_radiant_floor(zone, context.model) if equipment.to_ZoneHVACLowTempRadiantVarFlow.is_initialized
+          [equipment, equipment_spec]
         end
-        nil
       end
 
       # Assign an internal-source floor construction to the zone floor surfaces (and their adjacent

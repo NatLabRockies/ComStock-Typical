@@ -566,8 +566,8 @@
         "schedule_name": { "type": "string", "description": "Availability schedule name. Defaults to AlwaysOn." },
         "equipment_list_position": { "$ref": "#/$defs/equipment_list_position" },
         "sequential_cooling_fraction_override": { "type": "number", "minimum": 0, "maximum": 1, "description": "A second sequential cooling fraction, assigned after equipment_list_position's. The DOAS system creator uses it to give an economizing DOAS terminal the whole cooling load (1) after first assigning 0" },
-        "oa_ctrl": { "type": "boolean", "description": "Enable outdoor air control on the terminal" },
-        "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM). On a parallel fan-powered terminal, the maximum primary air flow rate" },
+        "oa_ctrl": { "type": "boolean", "description": "Inlet-side mixer: whether the terminal controls its primary air for outdoor air. A VAV terminal uses vav.control_for_oa" },
+        "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM). On a parallel fan-powered terminal, the maximum primary air flow rate. Not for a chilled beam (give chilled_beam.supply_air_flow) or an inlet-side mixer (its flow is its zone unit's)" },
         "max_airflow_m3s": { "type": "number" },
         "min_airflow_cfm": { "type": "number", "description": "Minimum fixed air flow rate (CFM)" },
         "min_airflow_m3s": { "type": "number" },
@@ -606,7 +606,7 @@
           "type": "object",
           "unevaluatedProperties": false,
           "required": ["chilled_water_loop_name"],
-          "description": "Fields for the chilled-beam terminal.",
+          "description": "Fields for the chilled-beam terminal (the cooled beam object and its coil, which goes on the chilled water loop). A quantity left out is autosized or keeps the object's default.",
           "properties": {
             "chilled_water_loop_name": { "type": "string", "description": "Chilled water plant loop name" },
             "coil_surf_area_ft2_per_ft": { "type": "number", "description": "Beam coil surface area per coil length (ft2/ft)" },
@@ -616,7 +616,7 @@
             "beam_len_ft": { "type": "number", "description": "Beam length (ft)" },
             "beam_len_m": { "type": "number" },
             "induc_coeff": { "type": "number", "description": "Beam induction coefficient" },
-            "beam_type": { "type": "string", "description": "Cooled beam type", "examples": ["Active", "Passive"] },
+            "beam_type": { "type": "string", "enum": ["Active", "Passive"], "description": "Cooled beam type" },
             "ewt_f": { "type": "number", "description": "Beam entering water temperature (F)" },
             "ewt_c": { "type": "number" },
             "lwt_f": { "type": "number", "description": "Beam leaving water temperature (F)" },
@@ -647,9 +647,10 @@
         "inlet_mixer": {
           "type": "object",
           "unevaluatedProperties": false,
-          "description": "Fields for the inlet-side mixer terminal.",
+          "description": "Fields for the inlet-side mixer terminal, which mixes the air loop's supply with zone air ahead of one zone unit in zone_equipment (a fan coil, packaged terminal unit, water-to-air heat pump, VRF terminal, unit ventilator or unitary system).",
           "properties": {
-            "per_vent_rate_mode": { "type": "string", "description": "Per person ventilation rate mode", "examples": ["CurrentOccupancy", "DesignOccupancy"] }
+            "unit_name": { "type": "string", "description": "Name of the zone unit the mixer feeds. Needed only when the zone has more than one unit a mixer can feed" },
+            "per_vent_rate_mode": { "type": "string", "enum": ["CurrentOccupancy", "DesignOccupancy"], "description": "Per person ventilation rate mode" }
           }
         }
       },

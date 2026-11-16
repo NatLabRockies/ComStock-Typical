@@ -9,6 +9,8 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
   # Schema definition and key (nested keys by their path) => the OpenStudio object and field the
   # builder sets from it.
   OPENSTUDIO_FIELDS = {
+    %w[airTerminalInfo chilled_beam beam_type] => ['OS:AirTerminal:SingleDuct:ConstantVolume:CooledBeam', 'Cooled Beam Type'],
+    %w[airTerminalInfo inlet_mixer per_vent_rate_mode] => ['OS:AirTerminal:SingleDuct:InletSideMixer', 'Per Person Ventilation Rate Mode'],
     %w[boilerHWObj eff_curve_temp_eval_var] => ['OS:Boiler:HotWater', 'Efficiency Curve Temperature Evaluation Variable'],
     %w[boilerHWObj flow_mode] => ['OS:Boiler:HotWater', 'Boiler Flow Mode'],
     %w[chillerEIRObj flow_mode] => ['OS:Chiller:Electric:EIR', 'Chiller Flow Mode'],

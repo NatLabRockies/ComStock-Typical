@@ -223,6 +223,36 @@ coil = OpenstudioStandards::HVAC.build_component(model, obj_type: 'CoilHeatingDX
                                                         name: 'Zone 1 HP Htg Coil', preset: 'default', rated_cop: 3.6)
 ```
 
+## Air terminals
+
+A zone on an air loop names its terminal in `air_terminal_info.air_terminal_type`. The fields a
+type alone takes sit in a block of their own (`vav`, `reheat`, `piu`, `chilled_beam`,
+`inlet_mixer`).
+
+A **chilled beam** (`AirTerminalSingleDuctConstantVolumeChilledBeam`) is the cooled beam object
+with its coil, which goes on the chilled water loop `chilled_beam.chilled_water_loop_name` names.
+What the block leaves out is autosized. A beam has no maximum air flow; its air flow is
+`chilled_beam.supply_air_flow_*`.
+
+An **inlet-side mixer** (`AirTerminalSingleDuctInletSideMixer`) mixes the air loop's supply,
+typically a dedicated outdoor air system's, with zone air ahead of one zone unit, which then draws
+the mixed air. The unit is one of the zone's `zone_equipment`: a fan coil, packaged terminal air
+conditioner or heat pump, water-to-air heat pump, VRF terminal, unit ventilator or unitary system.
+When the zone has more than one such unit, `inlet_mixer.unit_name` says which. The mixer has no
+availability schedule and no maximum air flow of its own, and a spec that gives it either is
+refused.
+
+```json
+{ "zone_name": "Office", "air_loop_name": "DOAS",
+  "air_terminal_info": { "air_terminal_type": "AirTerminalSingleDuctInletSideMixer", "name": "Office Mixer" },
+  "zone_equipment": [ { "obj_type": "ZoneHVACFourPipeFanCoil", "name": "Office Fan Coil",
+                        "hot_water_loop_name": "HW Loop", "chilled_water_loop_name": "CHW Loop", "no_ventilation": true } ] }
+```
+
+Three terminal types in the schema's list are not built yet and are refused by name:
+`AirTerminalSingleDuctVAVHeatAndCoolNoReheat`, `AirTerminalSingleDuctVAVHeatAndCoolReheat` and
+`AirTerminalDualDuctVAVOutdoorAir`.
+
 ## The examples
 
 | Example | What it shows |
