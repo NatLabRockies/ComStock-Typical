@@ -13,7 +13,8 @@ module OpenstudioStandards
         checked(radiant).setFractionofInputConvertedtoRadiantEnergy(spec[:radiant_fraction]) if spec[:radiant_fraction]
         checked(radiant).setHeatingSetpointTemperatureSchedule(context.schedule(spec[:heating_setpoint_sch_name])) if spec[:heating_setpoint_sch_name]
         checked(radiant).setTemperatureControlType(spec[:control_type]) if spec[:control_type]
-        checked(radiant).setHeatingThrottlingRange(spec[:throttling_range_k]) if spec[:throttling_range_k]
+        throttling = Quantities.resolve(spec, 'throttling_range', :temperature_difference)
+        checked(radiant).setHeatingThrottlingRange(throttling) unless throttling.nil?
         radiant
       end
 

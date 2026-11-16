@@ -336,6 +336,65 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     assert_empty(@hvac::Validation.schema_errors(spec), 'a default ERV needs none of the three')
   end
 
+  # --- second names ---
+
+  # Each key on the left was declared beside the differently named key on the right, which the
+  # builder reads, and was itself read by nothing. They are no longer declared.
+  SECOND_NAMES = {
+    'HeatExchangerAirToAirSensibleAndLatent' => { 'econ_lockout' => 'economizer_lockout', 'frost_ctrl_type' => 'frost_control_type' },
+    'ZoneHVACIdealLoadsAirSystem' => { 'dehum_ctrl_type' => 'dehumid_limit_type', 'enable_dcv' => 'dcv_type',
+                                       'hvac_op_sch_name' => 'schedule_name', 'include_outdoor_air' => 'design_oa_name' },
+    'ZoneHVACLowTempRadiantVarFlow' => { 'radiant_temperature_control_type' => 'temperature_control_type',
+                                         'radiant_setpoint_control_type' => 'setpoint_control_type' },
+    'EvaporativeCoolerDirectResearchSpecial' => { 'pump_power_sizing_factor' => 'water_pump_power_sizing_factor' },
+    'ThermalStorageIceDetailed' => { 'capacity_mbtu' => 'capacity_gj' },
+    'ZoneHVACEnergyRecoveryVentilator' => { 'min_oa_flow_m3_per_s_per_m2' => 'vent_per_area_m3s_m2' },
+    'ZoneHVACFourPipeFanCoil' => { 'ventilation' => 'no_ventilation' },
+    'ZoneHVACPackagedTerminalAirConditioner' => { 'ventilation' => 'no_ventilation' },
+    'ZoneHVACPackagedTerminalHeatPump' => { 'ventilation' => 'no_ventilation' },
+    'ZoneHVACWaterToAirHeatPump' => { 'ventilation' => 'no_ventilation' }
+  }.freeze
+
+  def test_second_names_are_not_declared
+    SECOND_NAMES.each do |obj_type, names|
+      allowed = @hvac::ComponentFactory.allowed_keys_for(obj_type)
+      names.each do |second_name, read_name|
+        refute_includes(allowed, second_name, "#{obj_type} still declares #{second_name}")
+        assert_includes(allowed, read_name, "#{obj_type} should declare #{read_name}")
+      end
+    end
+  end
+
+  def test_a_second_name_is_reported_as_unrecognized
+    @hvac::ComponentFactory.build({ obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: 'HX', econ_lockout: true }, @ctx)
+    assert(@ctx.messages.any? { |m| m[:level] == OpenStudio::Warn && m[:message].include?("unrecognized key 'econ_lockout'") })
+  end
+
+  # The reheat block's own limits were second names for the coil's controller_convergence_tolerance
+  # and for vav.max_reheat_air_temp_*.
+  def test_reheat_second_names_are_schema_errors
+    skip('json_schemer is not installed') if @hvac::Validation.schema_errors({}).nil?
+
+    terminal = { air_terminal_type: 'AirTerminalSingleDuctVAVReheat', vav: { max_reheat_air_temp_f: 95.0 },
+                 reheat: { coil_info: { obj_type: 'CoilHeatingElectric', name: 'Reheat' } } }
+    spec = { air_system_info: [air_loop], zone_info: [{ zone_name: 'Zone 1', air_loop_name: 'AHU', air_terminal_info: terminal }] }
+    assert_empty(@hvac::Validation.schema_errors(spec))
+    { max_reheat_temp_f: 95.0, max_reheat_temp_c: 35.0, convergence_tolerance: 0.001 }.each do |key, value|
+      terminal[:reheat][key] = value
+      refute_empty(@hvac::Validation.schema_errors(spec), "reheat.#{key} should not be declared")
+      terminal[:reheat].delete(key)
+    end
+  end
+
+  # throttling_range_r was declared and only throttling_range_k was read; the pair is now read as
+  # a unit pair, like the low temperature radiant system's.
+  def test_high_temperature_radiant_takes_the_throttling_range_in_either_unit
+    si = @hvac::ComponentFactory.build({ obj_type: 'ZoneHVACHighTemperatureRadiant', name: 'SI', throttling_range_k: 3.0 }, @ctx)
+    assert_in_delta(3.0, si.to_ZoneHVACHighTemperatureRadiant.get.heatingThrottlingRange, 1e-9)
+    ip = @hvac::ComponentFactory.build({ obj_type: 'ZoneHVACHighTemperatureRadiant', name: 'IP', throttling_range_r: 3.6 }, @ctx)
+    assert_in_delta(2.0, ip.to_ZoneHVACHighTemperatureRadiant.get.heatingThrottlingRange, 1e-9)
+  end
+
   # --- strict builds ---
 
   def test_strict_context_raises_on_a_warning

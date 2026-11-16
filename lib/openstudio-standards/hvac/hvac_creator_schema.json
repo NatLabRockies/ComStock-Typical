@@ -596,13 +596,10 @@
           "description": "Reheat coil and controls for reheat terminals.",
           "properties": {
             "coil_info": { "$ref": "#/$defs/heatingCoilComponent", "description": "Reheat coil definition" },
-            "max_reheat_temp_f": { "type": "number", "description": "Maximum reheat air temperature (F)" },
-            "max_reheat_temp_c": { "type": "number" },
             "max_hw_flow_gpm": { "type": "number", "description": "Maximum hot water flow (GPM)" },
             "max_hw_flow_m3s": { "type": "number" },
             "min_hw_flow_gpm": { "type": "number", "description": "Minimum hot water flow (GPM)" },
-            "min_hw_flow_m3s": { "type": "number" },
-            "convergence_tolerance": { "type": "number" }
+            "min_hw_flow_m3s": { "type": "number" }
           }
         },
         "chilled_beam": {
@@ -955,7 +952,6 @@
     "hxAirToAirObj": {
       "description": "HeatExchangerAirToAirSensibleAndLatent.",
       "properties": {
-        "econ_lockout": { "type": "boolean", "description": "Lock out heat recovery during economizer operation" },
         "sa_temp_ctrl": { "type": "boolean", "description": "Enable supply air outlet temperature control" },
         "hx_type": { "type": "string", "enum": ["Plate", "Rotary"] },
         "economizer_lockout": { "type": "boolean", "description": "Lock out heat recovery during economizer operation (delegated-creator form)" },
@@ -966,7 +962,6 @@
         "defrost_time_increase_rate": { "type": "number", "description": "Rate of defrost time fraction increase" },
         "nom_flow_cfm": { "type": "number", "description": "Nominal supply air flow rate (CFM)" },
         "nom_flow_m3s": { "type": "number" },
-        "frost_ctrl_type": { "type": "string" },
         "sens_eff_cool_100": { "type": "number" },
         "sens_eff_heat_100": { "type": "number" },
         "sens_eff_cool_75": { "type": "number" },
@@ -1338,7 +1333,6 @@
         "hot_water_loop_name": { "type": "string", "description": "Hot water loop for a synthesized heating coil; electric heat when absent" },
         "htg_coil_lat_f": { "type": "number", "description": "Synthesized heating coil rated leaving air temperature (F)" },
         "htg_coil_lat_c": { "type": "number" },
-        "ventilation": { "type": "boolean", "description": "Include outdoor air ventilation on the unit" },
         "max_airflow_cfm": { "type": "number" },
         "max_airflow_m3s": { "type": "number" },
         "oa_airflow_cfm": { "type": "number" },
@@ -1370,7 +1364,6 @@
       "properties": {
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Cooling coil, heating coil, fan, and optional supplemental coil" },
         "condenser_loop_name": { "type": "string", "description": "Condenser loop for synthesized water-to-air heat pump coils" },
-        "ventilation": { "type": "boolean", "description": "Include outdoor air ventilation on the unit" },
         "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" },
         "schedule_name": { "type": "string" },
         "fan_operation": { "$ref": "#/$defs/fan_operation" },
@@ -1388,8 +1381,7 @@
         "fan_type": { "type": "string", "enum": ["Cycling", "ConstantVolume"] },
         "fan_placement": { "type": "string", "enum": ["DrawThrough", "BlowThrough"] },
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
-        "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" },
-        "ventilation": { "type": "boolean", "description": "Include outdoor air ventilation on the unit" }
+        "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" }
       }
     },
 
@@ -1400,8 +1392,7 @@
         "fan_type": { "type": "string", "enum": ["Cycling", "ConstantVolume"] },
         "fan_placement": { "type": "string", "enum": ["DrawThrough", "BlowThrough"] },
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
-        "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" },
-        "ventilation": { "type": "boolean", "description": "Include outdoor air ventilation on the unit" }
+        "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" }
       }
     },
 
@@ -1452,8 +1443,6 @@
         "circuit_length_m": { "type": "number", "description": "Hydronic circuit length (m)" },
         "temperature_control_type": { "type": "string", "enum": ["MeanAirTemperature", "MeanRadiantTemperature", "OperativeTemperature", "OutdoorDryBulbTemperature", "OutdoorWetBulbTemperature", "SurfaceFaceTemperature", "SurfaceInteriorTemperature"] },
         "setpoint_control_type": { "type": "string", "enum": ["ZeroFlowPower", "HalfFlowPower"] },
-        "radiant_temperature_control_type": { "type": "string", "examples": ["SurfaceFaceTemperature", "MeanAirTemperature", "OperativeTemperature"] },
-        "radiant_setpoint_control_type": { "type": "string", "enum": ["ZeroFlowPower", "HalfFlowPower"] },
         "include_carpet": { "type": "boolean" },
         "carpet_thickness_in": { "type": "number" },
         "carpet_thickness_mm": { "type": "number" },
@@ -1476,7 +1465,6 @@
       "description": "ZoneHVACEnergyRecoveryVentilator with supply and exhaust fans and a heat exchanger. Give hx, supply_fan and exhaust_fan together, or none of them for a default ERV.",
       "dependentRequired": { "hx": ["supply_fan", "exhaust_fan"] },
       "properties": {
-        "min_oa_flow_m3_per_s_per_m2": { "type": "number", "description": "Ventilation rate per floor area (m3/s-m2)" },
         "erv_preset": { "type": "string", "examples": ["residential"], "description": "Preset fan and heat exchanger configuration" },
         "hx": { "$ref": "#/$defs/subComponent", "description": "Heat exchanger sub-hash" },
         "supply_fan": { "$ref": "#/$defs/subComponent", "description": "Supply fan sub-hash" },
@@ -1543,7 +1531,6 @@
       "description": "EvaporativeCoolerDirectResearchSpecial.",
       "properties": {
         "design_effectiveness": { "type": "number", "description": "Cooler design effectiveness (0-1)", "default": 0.90 },
-        "pump_power_sizing_factor": { "type": "number", "description": "Recirculating water pump sizing factor (W-s/m3)", "default": 90 },
         "water_pump_power_sizing_factor": { "type": "number", "description": "Recirculating water pump power sizing factor (W-s/m3)" },
         "water_pump_power_w": { "type": "number", "description": "Recirculating water pump power consumption (W)" },
         "autosize_primary_air": { "type": "boolean", "description": "Autosize the primary air design flow rate" },
@@ -1795,8 +1782,7 @@
     "iceStorageObj": {
       "description": "ThermalStorageIceDetailed.",
       "properties": {
-        "capacity_gj": { "type": "number", "description": "Storage capacity (GJ)" },
-        "capacity_mbtu": { "type": "number", "description": "Storage capacity (MBtu)" }
+        "capacity_gj": { "type": "number", "description": "Storage capacity (GJ)" }
       }
     },
 
@@ -1807,18 +1793,14 @@
         "max_heat_c": { "type": "number" },
         "min_cool_f": { "type": "number", "description": "Minimum cooling supply air temperature (F)" },
         "min_cool_c": { "type": "number" },
-        "hvac_op_sch_name": { "type": "string", "description": "Availability schedule name" },
         "heat_avail_sch_name": { "type": "string", "description": "Heating availability schedule name" },
         "cool_avail_sch_name": { "type": "string", "description": "Cooling availability schedule name" },
         "heat_limit_type": { "type": "string", "enum": ["NoLimit", "LimitFlowRate", "LimitCapacity", "LimitFlowRateAndCapacity"] },
         "cool_limit_type": { "type": "string", "enum": ["NoLimit", "LimitFlowRate", "LimitCapacity", "LimitFlowRateAndCapacity"] },
-        "dehum_ctrl_type": { "type": "string" },
         "dehumid_limit_type": { "type": "string", "enum": ["ConstantSensibleHeatRatio", "Humidistat", "None", "ConstantSupplyHumidityRatio"], "description": "Dehumidification control type" },
         "design_oa_name": { "type": "string", "description": "Design specification outdoor air object name to reference" },
         "cool_sensible_heat_ratio": { "type": "number", "description": "Cooling sensible heat ratio (with ConstantSensibleHeatRatio dehumidification)" },
         "humid_ctrl_type": { "type": "string", "enum": ["None", "Humidistat", "ConstantSupplyHumidityRatio"] },
-        "include_outdoor_air": { "type": "boolean", "description": "Use the zone design specification outdoor air object" },
-        "enable_dcv": { "type": "boolean", "description": "Enable demand controlled ventilation" },
         "dcv_type": { "type": "string", "enum": ["None", "OccupancySchedule", "CO2Setpoint"] },
         "econo_ctrl_mthd": { "type": "string", "enum": ["NoEconomizer", "DifferentialDryBulb", "DifferentialEnthalpy"], "description": "Outdoor air economizer type" },
         "heat_recovery_type": { "type": "string", "enum": ["None", "Sensible", "Enthalpy"] },
