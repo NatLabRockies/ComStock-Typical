@@ -3,15 +3,41 @@ require_relative '../../../helpers/minitest_helper'
 require_relative 'legacy_reference'
 require_relative 'model_parity'
 
+# Collects the spec and build context of every apply_hvac call, so a test can inspect the builds a
+# composer ran internally (a composer returns the objects it built, not the context).
+module ApplyHvacRecorder
+  # @return [Array<Array>] the [spec, context] pairs recorded since the last clear
+  def self.builds
+    @builds ||= []
+  end
+
+  def apply_hvac(model, spec, **options)
+    super.tap { |context| ApplyHvacRecorder.builds << [spec, context] }
+  end
+end
+OpenstudioStandards::HVAC.singleton_class.prepend(ApplyHvacRecorder)
+
 # Parity tests: each converted composer must build a model identical to its legacy
 # model_add_* counterpart — same object counts by type, same object names, and the same values on a
 # numeric checklist.
+#
+# Every test also checks that its composers emitted no spec key left unread: a key no builder reads
+# has no effect on the model (see SpecAudit).
 class TestHVACCreatorComposers < Minitest::Test
   include ModelParity
 
   def setup
     @hvac = OpenstudioStandards::HVAC
     @composers = OpenstudioStandards::HVAC::Composers
+    ApplyHvacRecorder.builds.clear
+  end
+
+  def teardown
+    contexts = ApplyHvacRecorder.builds.map(&:last)
+    ApplyHvacRecorder.builds.clear
+
+    unread = contexts.flat_map(&:unread_keys).map { |path| path.gsub(/\[\d+\]/, '[]') }.uniq
+    assert_empty(unread, "the composers in this test emitted spec keys no builder reads:\n  #{unread.join("\n  ")}")
   end
 
   # The pre-conversion implementation, loaded from the commit the cutover started from.

@@ -32,7 +32,7 @@ module OpenstudioStandards
                 end
         object = klass.new(context.model)
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        if capacity.nil? || spec[:autosize]
+        if spec[:autosize] || capacity.nil?
           object.autosizeNominalCapacity
         else
           checked(object).setNominalCapacity(capacity)

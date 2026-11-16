@@ -1613,12 +1613,9 @@
       "properties": {
         "type": { "type": "string", "examples": ["HotWater", "Condensing"], "description": "When Condensing, the efficiency curve uses the entering boiler temperature." },
         "fuel_type": { "type": "string", "description": "Boiler fuel type. Gas and PropaneGas are accepted as NaturalGas and Propane", "enum": ["NaturalGas", "Electricity", "Propane", "FuelOilNo1", "FuelOilNo2", "Coal", "Diesel", "Gasoline", "OtherFuel1", "OtherFuel2", "Gas", "PropaneGas"] },
-        "draft_type": { "type": "string", "description": "Boiler draft type. Has no effect on the model: the boiler object has no draft field. Use type Condensing for a condensing boiler.", "examples": ["Natural", "Mechanical", "Condensing"] },
         "eff": { "type": "number", "description": "Nominal thermal efficiency (0-1)" },
         "eff_curve_temp_eval_var": { "type": "string", "description": "Efficiency curve temperature evaluation variable", "examples": ["LeavingBoiler", "EnteringBoiler"] },
         "flow_mode": { "type": "string", "description": "Boiler flow mode", "examples": ["LeavingSetpointModulated", "ConstantFlow", "NotModulated"] },
-        "leaving_temp_design_f": { "type": "number", "description": "Design leaving water temperature (F). Has no effect on the model: OpenStudio 3.0 removed the field; the plant loop design exit temperature governs." },
-        "leaving_temp_design_c": { "type": "number" },
         "outlet_temp_limit_f": { "type": "number", "description": "Water outlet upper temperature limit (F)" },
         "outlet_temp_limit_c": { "type": "number" },
         "min_plr": { "type": "number", "description": "Minimum part-load ratio" },

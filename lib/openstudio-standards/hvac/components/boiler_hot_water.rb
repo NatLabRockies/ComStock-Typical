@@ -55,8 +55,8 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::BoilerHotWater] the boiler (the BoilerHotWater default curves)
       # @note A condensing boiler (type 'Condensing') takes the 'EnteringBoiler' efficiency curve
       #   evaluation variable unless the spec says otherwise, but keeps the 0.80 default efficiency: give
-      #   eff for a condensing boiler. draft_type and leaving_temp_design have no effect; a boiler has
-      #   no draft field, and OpenStudio 3.0 removed its design outlet temperature.
+      #   eff for a condensing boiler. There is no draft type or design leaving temperature key: a
+      #   boiler has no draft field, and OpenStudio 3.0 removed its design outlet temperature.
       def self.build_boiler_hot_water(spec, context)
         boiler = OpenStudio::Model::BoilerHotWater.new(context.model)
         boiler.setName(spec[:name] || BOILER_DEFAULTS[:name])

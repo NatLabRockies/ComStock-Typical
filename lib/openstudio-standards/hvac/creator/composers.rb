@@ -22,7 +22,7 @@ module OpenstudioStandards
       # @param dsgn_sup_wtr_temp_delt [Double] design supply-return temperature difference (R)
       # @param pump_spd_ctrl [String] 'Variable' or 'Constant'
       # @param pump_tot_hd [Double, nil] pump rated head (ft H2O)
-      # @param boiler_draft_type [String, nil] boiler draft type
+      # @param boiler_draft_type [String, nil] boiler draft type; has no effect (the boiler object has no draft field)
       # @param boiler_eff_curve_temp_eval_var [String, nil] boiler efficiency curve evaluation variable
       # @param boiler_lvg_temp_dsgn [Double, nil] boiler design leaving temperature (F)
       # @param boiler_out_temp_lmt [Double, nil] boiler outlet temperature limit (F)
@@ -129,7 +129,9 @@ module OpenstudioStandards
       # @param loop_name [String] the loop name
       # @param fuel_type [String] the boiler fuel type
       # @param supply_temp_f [Double] the design supply water temperature (F)
-      # @param options [Hash] boiler overrides (draft_type, eff_curve_temp_eval_var, lvg_temp, out_temp_lmt, max_plr, sizing_factor)
+      # @param options [Hash] boiler overrides (eff_curve_temp_eval_var, out_temp_lmt, max_plr, sizing_factor).
+      #   draft_type and lvg_temp are accepted and have no effect: the boiler object has no draft field,
+      #   and OpenStudio 3.0 removed its design leaving temperature (the loop design exit temperature governs)
       # @return [Hash] the boiler spec
       def self.boiler_spec(loop_name, fuel_type, supply_temp_f, options)
         # No name key: the shared boiler creator defaults an unnamed boiler to "Boiler", matching
@@ -138,10 +140,8 @@ module OpenstudioStandards
           obj_type: 'BoilerHotWater',
           fuel_type: fuel_type,
           eff: 0.78,
-          leaving_temp_design_f: options[:lvg_temp] || supply_temp_f,
           outlet_temp_limit_f: options[:out_temp_lmt] || 203.0
         }
-        spec[:draft_type] = options[:draft_type] if options[:draft_type]
         spec[:eff_curve_temp_eval_var] = options[:eff_curve_temp_eval_var] if options[:eff_curve_temp_eval_var]
         spec[:max_plr] = options[:max_plr] if options[:max_plr]
         spec[:sizing_factor] = options[:sizing_factor] if options[:sizing_factor]
@@ -639,7 +639,7 @@ module OpenstudioStandards
           equipment_name = "#{loop_name} Supplemental Boiler"
           spec = {
             obj_type: 'BoilerHotWater', name: equipment_name, fuel_type: heating_fuel,
-            flow_mode: 'ConstantFlow', leaving_temp_design_f: 86.0, min_plr: 0.0, max_plr: 1.2, opt_plr: 1.0
+            flow_mode: 'ConstantFlow', min_plr: 0.0, max_plr: 1.2, opt_plr: 1.0
           }
           [spec, "#{loop_name} Boiler Scheduled Dual Setpoint", equipment_name]
         end
@@ -967,7 +967,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O)
+      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
+      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
       # @param min_sys_airflow_ratio [Double, Symbol] central heating maximum system air flow ratio, the
       #   fraction of the cooling design flow the central heating coil is sized to heat; :autosize (the
       #   default) lets EnergyPlus derive it from the zones' heating design flows, a number pins it
@@ -1001,7 +1002,7 @@ module OpenstudioStandards
 
         main_heat = vav_main_heating_coil(loop_name, heating_type, hot_water_loop)
         fan = { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan',
-                fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency, pressure_rise_inh2o: fan_pressure_rise,
+                fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
                 enduse_subcat: 'VAV System Fans', schedule_name: 'AlwaysOn' }
         economizer = { reset_min_db: true }
         economizer[:type] = econo_ctrl_mthd if econo_ctrl_mthd
@@ -1234,7 +1235,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O)
+      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
+      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
       # @return [OpenStudio::Model::AirLoopHVAC] the created air loop
       def self.cav(model, thermal_zones,
                    system_name: nil,
@@ -1268,7 +1270,7 @@ module OpenstudioStandards
             vav_cooling_coil(loop_name, chilled_water_loop),
             water_heating_coil("#{loop_name} Main Htg Coil", hot_water_loop, eat_f: 45.0, lat_f: 62.0),
             { obj_type: 'FanConstantVolume', name: "#{loop_name} Fan", preset: 'Packaged_RTU_SZ_AC_CAV_Fan',
-              fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency, pressure_rise_inh2o: fan_pressure_rise,
+              fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
               enduse_subcat: 'CAV System Fans', schedule_name: 'AlwaysOn' }
           ],
           controls: [{ spm_type: 'Scheduled', name: "#{loop_name} Supply Air Setpoint Manager", spm_sch_name: supply_sch }]
@@ -1313,7 +1315,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule (unused, kept for signature parity)
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O)
+      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
+      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
       # @return [OpenStudio::Model::AirLoopHVAC] the created air loop
       def self.vav_pfp_boxes(model, thermal_zones,
                              system_name: nil,
@@ -1344,7 +1347,7 @@ module OpenstudioStandards
             { obj_type: 'CoilCoolingWater', name: "#{loop_name} Clg Coil", plant_loop_name: chilled_water_loop.name.get },
             { obj_type: 'CoilHeatingElectric', name: "#{loop_name} Htg Coil" },
             { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan',
-              fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency, pressure_rise_inh2o: fan_pressure_rise,
+              fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
               enduse_subcat: 'VAV System Fans', schedule_name: 'AlwaysOn' }
           ],
           controls: [{ spm_type: 'Scheduled', name: "#{loop_name} Supply Air Setpoint Manager", spm_sch_name: supply_sch }]
@@ -1370,7 +1373,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O)
+      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
+      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
       # @return [OpenStudio::Model::AirLoopHVAC] the created air loop
       def self.pvav_pfp_boxes(model, thermal_zones,
                               system_name: nil,
@@ -1401,7 +1405,7 @@ module OpenstudioStandards
             vav_cooling_coil(loop_name, chilled_water_loop),
             { obj_type: 'CoilHeatingElectric', name: "#{loop_name} Main Htg Coil" },
             { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan',
-              fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency, pressure_rise_inh2o: fan_pressure_rise,
+              fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
               enduse_subcat: 'VAV System Fans', schedule_name: 'AlwaysOn' }
           ],
           controls: [{ spm_type: 'Scheduled', name: "#{loop_name} Supply Air Setpoint Manager", spm_sch_name: supply_sch }]
@@ -1656,7 +1660,7 @@ module OpenstudioStandards
           availability: { schedule_name: op_sch, night_cycle: { control_type: 'CycleOnAnyZoneFansOnly' } },
           oa_control: doas_oa_control(loop_name, econo_ctrl_mthd, min_oa_sch, min_frac_oa_sch, demand_control_ventilation),
           supply_components: supply,
-          controls: [{ spm_type: 'OutdoorAirReset', name: "#{loop_name} SAT Reset", ctrl_var: 'Temperature',
+          controls: [{ spm_type: 'OutdoorAirReset', name: "#{loop_name} SAT Reset",
                        oat_low_f: 55.0, setpoint_at_oat_low_f: htg_f, oat_high_f: 70.0, setpoint_at_oat_high_f: clg_f }]
         }
         if include_exhaust_fan
@@ -1839,7 +1843,7 @@ module OpenstudioStandards
           availability: { schedule_name: op_sch, night_cycle: { control_type: 'CycleOnAny' } },
           oa_control: doas_cold_supply_oa_control(loop_name, econo_ctrl_mthd, min_oa_sch, min_frac_oa_sch),
           supply_components: supply,
-          controls: [{ spm_type: 'OutdoorAirReset', name: "#{loop_name} SAT Reset", ctrl_var: 'Temperature',
+          controls: [{ spm_type: 'OutdoorAirReset', name: "#{loop_name} SAT Reset",
                        oat_low_f: 60.0, setpoint_at_oat_low_f: htg_f, oat_high_f: 70.0, setpoint_at_oat_high_f: clg_f }]
         }
 
