@@ -189,6 +189,7 @@ module OpenstudioStandards
         OpenStudio.logFree(OpenStudio::Info, 'openstudio.Model.Model', "Zone #{zone.name} does not have a thermostat. Creating a thermostat for radiant system control.")
         zone_thermostat = OpenStudio::Model::ThermostatSetpointDualSetpoint.new(model)
         zone_thermostat.setName("#{zone_name}_Thermostat_DualSetpoint")
+        zone.setThermostatSetpointDualSetpoint(zone_thermostat)
       end
 
       # create new heating and cooling schedules to be used with all radiant systems
@@ -567,8 +568,8 @@ module OpenstudioStandards
           end
 
           # assign slab setpoint schedule
-          coil_heating_radiant.setHeatingControlTemperatureSchedule(sch_radiant_slab_setp)
-          coil_cooling_radiant.setCoolingControlTemperatureSchedule(sch_radiant_slab_setp)
+          coil_heating_radiant.setHeatingControlTemperatureSchedule(schedule_interval)
+          coil_cooling_radiant.setCoolingControlTemperatureSchedule(schedule_interval)
         else
           OpenStudio.logFree(OpenStudio::Error, 'openstudio.Model.Model',
                              'Model does not have a weather file associated with it. Define to implement slab setpoint based on outdoor weather.')
