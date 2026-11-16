@@ -60,8 +60,7 @@ module OpenstudioStandards
         checked(cooling_coil).setCoolingControlThrottlingRange(throttling) unless throttling.nil?
         checked(context.plant_loop(spec[:chilled_water_loop_name])).addDemandBranchForComponent(cooling_coil) if spec[:chilled_water_loop_name]
 
-        availability = spec[:schedule_name] ? context.schedule(spec[:schedule_name]) : context.model.alwaysOnDiscreteSchedule
-        radiant = OpenStudio::Model::ZoneHVACLowTempRadiantVarFlow.new(context.model, availability, heating_coil, cooling_coil)
+        radiant = OpenStudio::Model::ZoneHVACLowTempRadiantVarFlow.new(context.model, radiant_availability_schedule(spec, context), heating_coil, cooling_coil)
         checked(radiant).setRadiantSurfaceType(spec[:radiant_type] == 'ceiling' ? 'Ceilings' : 'Floors') if spec[:radiant_type]
         checked(radiant).setHydronicTubingInsideDiameter(spec[:tubing_inside_diameter_m]) if spec[:tubing_inside_diameter_m]
         checked(radiant).setNumberofCircuits(spec[:number_of_circuits]) if spec[:number_of_circuits]
@@ -69,6 +68,83 @@ module OpenstudioStandards
         checked(radiant).setTemperatureControlType(spec[:temperature_control_type]) if spec[:temperature_control_type]
         checked(radiant).setSetpointControlType(spec[:setpoint_control_type]) if spec[:setpoint_control_type]
         radiant
+      end
+
+      # The hours a radiant availability preset switches the system off, as [start, end] decimal
+      # hours. 'occupancy' is off outside the occupied hours, so it has none of its own.
+      RADIANT_AVAILABILITY_OFF_HOURS = { 'all_day' => nil, 'precool' => [10.0, 22.0], 'afternoon_shutoff' => [15.0, 22.0] }.freeze
+
+      # The availability schedule of a low temperature radiant system: the named schedule, or the
+      # one a preset describes, or always on.
+      #
+      # +radiant_lockout+ switches the system off from +radiant_lockout_start_time+ to
+      # +radiant_lockout_end_time+ (12 to 20 when absent) and takes the place of
+      # +radiant_availability_type+: 'all_day', 'precool' (off 10 to 22, so the slab is charged
+      # overnight), 'afternoon_shutoff' (off 15 to 22) or 'occupancy' (on from +model_occ_hr_start+
+      # to +model_occ_hr_end+, 6 to 18 when absent). A preset schedule is shared by the radiant
+      # systems that ask for the same one.
+      #
+      # @param spec [Hash] the radiant spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::Schedule] the availability schedule
+      # @raise [ArgumentError] when a named schedule is given together with a preset
+      def self.radiant_availability_schedule(spec, context)
+        lockout = spec[:radiant_lockout]
+        preset = lockout ? nil : choice(spec, :radiant_availability_type, RADIANT_AVAILABILITY_OFF_HOURS.keys + ['occupancy'])
+        if spec[:schedule_name]
+          if lockout || preset
+            raise ArgumentError, "#{spec[:obj_type]} '#{spec[:name]}': schedule_name names the availability schedule, " \
+                                 'so it cannot be given with radiant_availability_type or radiant_lockout'
+          end
+          return context.schedule(spec[:schedule_name])
+        end
+        return context.model.alwaysOnDiscreteSchedule if !lockout && (preset.nil? || preset == 'all_day')
+
+        if lockout
+          off = [spec.fetch(:radiant_lockout_start_time, 12.0), spec.fetch(:radiant_lockout_end_time, 20.0)]
+          name = "Radiant Availability - Locked Out #{off[0]} to #{off[1]}"
+        elsif preset == 'occupancy'
+          # off from the end of occupancy, around midnight, to its start
+          off = [spec.fetch(:model_occ_hr_end, 18.0), spec.fetch(:model_occ_hr_start, 6.0)]
+          name = "Radiant Availability - Occupied #{off[1]} to #{off[0]}"
+        else
+          off = RADIANT_AVAILABILITY_OFF_HOURS.fetch(preset)
+          name = "Radiant Availability - #{preset}"
+        end
+        existing = context.model.getScheduleRulesetByName(name)
+        return existing.get if existing.is_initialized
+
+        radiant_off_period_schedule(context.model, name, off[0], off[1])
+      end
+
+      # A daily on/off schedule that is off from one decimal hour to another, wrapping past
+      # midnight when the period ends before it starts.
+      #
+      # @param model [OpenStudio::Model::Model] the model
+      # @param name [String] the schedule name
+      # @param off_start [Numeric] decimal hour the off period starts
+      # @param off_end [Numeric] decimal hour the off period ends
+      # @return [OpenStudio::Model::ScheduleRuleset] the schedule
+      def self.radiant_off_period_schedule(model, name, off_start, off_end)
+        time = ->(hour) { OpenStudio::Time.new(0, hour.to_i, ((hour % 1) * 60).round, 0) }
+        schedule = OpenStudio::Model::ScheduleRuleset.new(model)
+        schedule.setName(name)
+        day = schedule.defaultDaySchedule
+        day.setName("#{name} Default")
+        if off_end > off_start
+          checked(day).addValue(time.call(off_start), 1.0) if off_start.positive?
+          checked(day).addValue(time.call(off_end), 0.0)
+          checked(day).addValue(time.call(24), 1.0) if off_end < 24
+        elsif off_start > off_end
+          checked(day).addValue(time.call(off_end), 0.0) if off_end.positive?
+          checked(day).addValue(time.call(off_start), 1.0)
+          checked(day).addValue(time.call(24), 0.0) if off_start < 24
+        else
+          checked(day).addValue(time.call(24), 1.0)
+        end
+        limits = OpenstudioStandards::Schedules.create_schedule_type_limits(model, standard_schedule_type_limit: 'OnOff')
+        checked(schedule).setScheduleTypeLimits(limits)
+        schedule
       end
     end
   end

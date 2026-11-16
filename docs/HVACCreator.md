@@ -253,6 +253,42 @@ Three terminal types in the schema's list are not built yet and are refused by n
 `AirTerminalSingleDuctVAVHeatAndCoolNoReheat`, `AirTerminalSingleDuctVAVHeatAndCoolReheat` and
 `AirTerminalDualDuctVAVOutdoorAir`.
 
+## Low temperature radiant systems
+
+A `ZoneHVACLowTempRadiantVarFlow` in a zone's `zone_equipment` declares more than its loop and
+coils, because a radiant system works through the building:
+
+- **The slab.** The zone's floors (or its ceilings, for `radiant_type: "ceiling"`) and the surfaces
+  adjacent to them take an internal-source construction: two 4 in. concrete layers with the tubing
+  between them. `include_carpet` adds a carpet tile to the floor side, `carpet_thickness_*` thick
+  (1/4 in. when absent): on top of a radiant floor, or on the floor above a radiant ceiling. The
+  creator does not add insulation; a slab on grade or an exposed slab needs it in the model.
+- **Availability.** `schedule_name` names a schedule, or a preset builds one:
+  `radiant_availability_type` (`all_day`, `precool`, `afternoon_shutoff`, `occupancy`), or
+  `radiant_lockout` with its start and end times, which takes the preset's place.
+- **The slab setpoint.** `control_strategy` selects how it is controlled:
+
+| `control_strategy` | Slab setpoint | Reads |
+| --- | --- | --- |
+| `proportional_control` | Follows the previous day's zone temperatures, by energy management system programs (Raftery et al. 2017). The zone thermostat is given 20 C heating and 26 C cooling schedules | `use_zone_occupancy_for_control`, `occupied_percentage_threshold`, `proportional_gain`; `model_occ_hr_start` and `model_occ_hr_end` when the zone's own occupancy is not used |
+| `oa_based_control` | Follows the rolling mean outdoor temperature of the model's weather file | `slab_setpoint_reset` |
+| `constant_control` | A constant 22 C | |
+| `none`, or absent | The coils' control temperature schedules apply | |
+
+Every strategy also reads `switch_over_time_hr` and controls a slab temperature, so
+`temperature_control_type` must be `SurfaceFaceTemperature` (the default with a strategy) or
+`SurfaceInteriorTemperature`. A strategy gives the heating and cooling coils one slab setpoint,
+which EnergyPlus runs only when the system reaches zero flow at its setpoint, so
+`setpoint_control_type` is `ZeroFlowPower` with a strategy (the default then; `HalfFlowPower` is
+refused).
+
+The strategies are the shared methods in `radiant_system_controls.rb`, which keep some settings in
+one model-wide schedule or program: the switch-over time, the proportional gain, the stated
+occupied hours and the outdoor air reset. Radiant systems in one spec must agree on them; a second
+system that states a different value is refused instead of being quietly given the first one's.
+A strategy the model cannot support is refused too: `oa_based_control` without a weather file,
+or zone occupancy control in a zone with no people.
+
 ## The examples
 
 | Example | What it shows |
@@ -281,6 +317,8 @@ other than what was asked:
 `model_add_unitheater` is unchanged: its default `fan_control_type: 'ConstantVolume'` is not an
 OpenStudio fan control type and always built `OnOff`, which the composer now sets explicitly.
 
-One method is not a thin translation: `model_add_low_temp_radiant`. Its climate-zone-dependent
-constructions, surface reassignment, and EMS control strategies are not declarative, and only its
-per-zone radiant loop goes through the factory.
+One method is not a translation at all: `model_add_low_temp_radiant` still builds everything
+itself, including climate-zone-dependent insulation and plant loop temperatures the creator has
+no key for. A spec can describe the same radiant loop, slab, availability and control strategy
+(see Low temperature radiant systems); the control strategies are the same shared methods either
+way.

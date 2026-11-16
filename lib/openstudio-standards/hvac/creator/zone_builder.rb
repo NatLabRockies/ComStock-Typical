@@ -405,49 +405,11 @@ module OpenstudioStandards
           equipment = ComponentFactory.build(equipment_spec, context)
           checked(equipment).addToThermalZone(zone)
           apply_equipment_priorities(zone, equipment, equipment_spec[:equipment_list_position])
-          # a variable-flow radiant system needs internal-source constructions on the zone floors
-          apply_radiant_floor(zone, context.model) if equipment.to_ZoneHVACLowTempRadiantVarFlow.is_initialized
+          # a variable-flow radiant system takes its slab constructions and control strategy from its zone
+          radiant = equipment.to_ZoneHVACLowTempRadiantVarFlow
+          SpecError.at(equipment_spec) { RadiantBuilder.apply(zone, radiant.get, equipment_spec, context) } if radiant.is_initialized
           [equipment, equipment_spec]
         end
-      end
-
-      # Assign an internal-source floor construction to the zone floor surfaces (and their adjacent
-      # surfaces), so a low-temperature radiant system has radiant surfaces to condition through.
-      #
-      # @param zone [OpenStudio::Model::ThermalZone] the zone
-      # @param model [OpenStudio::Model::Model] the model
-      # @return [void]
-      def self.apply_radiant_floor(zone, model)
-        construction = radiant_floor_construction(model)
-        zone.spaces.each do |space|
-          space.surfaces.each do |surface|
-            next unless surface.surfaceType == 'Floor'
-
-            checked(surface).setConstruction(construction)
-            checked(surface.adjacentSurface.get).setConstruction(construction) if surface.adjacentSurface.is_initialized
-          end
-        end
-        nil
-      end
-
-      # The internal-source floor construction, created once per model and reused. The layers are
-      # symmetric (concrete / source / concrete) so the same construction can be assigned to both
-      # sides of an interior floor without an interzone construction mismatch.
-      #
-      # @param model [OpenStudio::Model::Model] the model
-      # @return [OpenStudio::Model::ConstructionWithInternalSource] the construction
-      def self.radiant_floor_construction(model)
-        existing = model.getConstructionWithInternalSourceByName('Creator Radiant Floor Slab')
-        return existing.get if existing.is_initialized
-
-        concrete = OpenStudio::Model::StandardOpaqueMaterial.new(model, 'MediumRough', 0.1016, 2.31, 2322.0, 832.0)
-        concrete.setName('Creator Radiant Concrete 4in')
-        construction = OpenStudio::Model::ConstructionWithInternalSource.new([concrete, concrete])
-        construction.setName('Creator Radiant Floor Slab')
-        checked(construction).setSourcePresentAfterLayerNumber(1)
-        checked(construction).setTemperatureCalculationRequestedAfterLayerNumber(1)
-        checked(construction).setTubeSpacing(0.2286)
-        construction
       end
 
       # Apply cooling/heating priorities and sequential load fractions for a zone equipment object.

@@ -31,6 +31,10 @@ module OpenstudioStandards
       # @return [Array<String>] the spec paths no builder read, set when {HVAC.apply_hvac} finishes
       attr_accessor :unread_keys
 
+      # @return [Hash{String=>Hash}] settings that are one value for the whole model, keyed by name,
+      #   each { value:, by: } with the object that first stated it (see RadiantBuilder.claim_shared)
+      attr_reader :shared_settings
+
       # @param model [OpenStudio::Model::Model] the model under construction
       # @param strict [Boolean] raise on the first warning: something in the spec is unrecognized or
       #   cannot take effect, so the model would not be the one the spec describes
@@ -39,6 +43,7 @@ module OpenstudioStandards
         @strict = strict
         @audit = SpecAudit.new
         @unread_keys = []
+        @shared_settings = {}
         @plant_loops = {}
         @air_loops = {}
         @vrf_units = {}

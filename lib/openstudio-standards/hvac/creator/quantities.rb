@@ -26,6 +26,8 @@ module OpenstudioStandards
         humidity_ratio: { ip: nil, si: ['_kgpkg', nil] },
         length: { ip: ['_ft', 'ft'], si: ['_m', 'm'] },
         diameter: { ip: ['_in', 'in'], si: ['_m', 'm'] },
+        # a small thickness, kept in millimetres
+        thickness: { ip: ['_in', 'in'], si: ['_mm', 'mm'] },
         # surface area per unit length reduces to a length
         area_per_length: { ip: ['_ft2_per_ft', 'ft'], si: ['_m2_per_m', 'm'] }
       }.freeze
