@@ -673,6 +673,14 @@ class SchemaKeyProbe
       'air_system_info' => ->(spec) { spec['name'] = 'Air Loop 1' if spec['existing'] },
       # a ground heat exchanger loop is driven through the temperature source on its supply side
       'plant_loop_info' => lambda do |spec|
+        # the outdoor air temperature below which a loop is off is below the one above which it is off
+        [spec, spec['secondary_loop']].each do |loop|
+          availability = loop.is_a?(Hash) ? loop['availability'] : nil
+          next unless availability.is_a?(Hash)
+
+          availability['min_oat_f'] = 41.0 if availability.key?('min_oat_f')
+          availability['min_oat_c'] = 5.0 if availability.key?('min_oat_c')
+        end
         next unless spec['ground_hx_loop'] && spec['supply_branches'].is_a?(Array)
 
         spec['supply_branches'] << [{ 'obj_type' => 'PlantComponentTemperatureSource', 'name' => 'Probe Ground Source' }]

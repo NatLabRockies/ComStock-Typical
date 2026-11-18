@@ -89,21 +89,85 @@ module OpenstudioStandards
         nil
       end
 
-      # Apply the loop's availability: a scheduled availability manager on the named schedule. Night
-      # cycling is an air-loop control, so a night_cycle given here is reported rather than dropped.
+      # Apply the loop's availability: its outdoor air temperature limits and its schedule, each an
+      # availability manager on the loop. The loop is off at or above max_oat and at or below
+      # min_oat, and follows the schedule between them.
+      #
+      # EnergyPlus gives a plant loop the status of the first of its availability managers that has
+      # one. A temperature limit has none while the outdoor air is inside it, and a scheduled
+      # manager always has one, so the limits go before the schedule (see
+      # {order_availability_managers}).
+      #
+      # Night cycling is an air-loop control, so a night_cycle given here is reported rather than
+      # dropped.
       #
       # @param loop [OpenStudio::Model::PlantLoop] the loop
       # @param availability [Hash] the availability spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
+      # @raise [ArgumentError] when min_oat is not below max_oat, which leaves the loop always off
       def self.apply_availability(loop, availability, context)
+        max_oat = Quantities.resolve(availability, 'max_oat', :temperature)
+        min_oat = Quantities.resolve(availability, 'min_oat', :temperature)
+        if max_oat && min_oat && min_oat >= max_oat
+          raise ArgumentError, "plant loop '#{loop.name}': availability.min_oat (#{min_oat.round(1)} C) is not below max_oat " \
+                               "(#{max_oat.round(1)} C), so the loop would be off at every outdoor air temperature"
+        end
+
+        add_outdoor_air_limit(loop, OpenStudio::Model::AvailabilityManagerHighTemperatureTurnOff, 'High', max_oat, :max_oat, context)
+        add_outdoor_air_limit(loop, OpenStudio::Model::AvailabilityManagerLowTemperatureTurnOff, 'Low', min_oat, :min_oat, context)
         if availability[:schedule_name]
           manager = OpenStudio::Model::AvailabilityManagerScheduled.new(context.model)
           manager.setName("#{loop.name} Availability Manager")
           checked(manager).setSchedule(context.schedule(availability[:schedule_name]))
           checked(loop).addAvailabilityManager(manager)
         end
+        order_availability_managers(loop)
         context.warn("plant loop '#{loop.name}': availability.night_cycle applies to air loops only and is ignored") if availability[:night_cycle]
+        nil
+      end
+
+      # Add an availability manager that turns the loop off beyond an outdoor air temperature.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @param manager_class [Class] the high or the low temperature turn off manager
+      # @param side [String] 'High' or 'Low', for the manager's name
+      # @param limit_c [Float, nil] the outdoor air dry-bulb temperature (C); nil adds nothing
+      # @param key [Symbol] the spec key the limit came from
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.add_outdoor_air_limit(loop, manager_class, side, limit_c, key, context)
+        return if limit_c.nil?
+
+        manager = manager_class.new(context.model)
+        manager.setName("#{loop.name} #{side} Outdoor Temperature Lockout")
+        checked(manager, key).setSensorNode(context.model.outdoorAirNode)
+        checked(manager, key).setTemperature(limit_c)
+        checked(loop).addAvailabilityManager(manager)
+        nil
+      end
+
+      # Put a plant loop's availability managers in the order in which each one takes effect.
+      #
+      # EnergyPlus runs a plant loop's managers in list order, and the first that gives a status sets
+      # the loop's (air loops differ: there an off status from any manager wins). A scheduled manager
+      # gives one at every time step, on or off, so a manager listed after it is never asked. The
+      # scheduled manager therefore goes last, and a loop can follow only one of them.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @return [void]
+      # @raise [ArgumentError] when the loop has more than one scheduled manager
+      def self.order_availability_managers(loop)
+        managers = loop.availabilityManagers
+        scheduled, others = managers.partition { |manager| manager.to_AvailabilityManagerScheduled.is_initialized }
+        if scheduled.size > 1
+          raise ArgumentError, "plant loop '#{loop.name}' has #{scheduled.size} scheduled availability managers " \
+                               "(#{scheduled.map { |manager| "'#{manager.name}'" }.join(', ')}): each decides at every time step, so EnergyPlus " \
+                               'would follow the first and never ask the others'
+        end
+
+        ordered = others + scheduled
+        checked(loop).setAvailabilityManagers(ordered) unless ordered.map(&:handle) == managers.map(&:handle)
         nil
       end
 

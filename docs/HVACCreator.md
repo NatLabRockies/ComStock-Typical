@@ -284,6 +284,42 @@ The schedule is a schedule ruleset with one rule for each set of days that share
 A schedule of any other shape (several periods in a day, a value that varies through the hours)
 belongs in the model before the spec is applied, and is referenced by name.
 
+## Plant loop availability
+
+A plant loop runs whenever something on it calls for water. `availability` on a `plant_loop_info`
+entry says when it may not: outside the hours of a schedule, in warm weather, in cold weather.
+
+```json
+{ "name": "Hot Water Loop",
+  "availability": { "schedule_name": "Boiler Hours", "max_oat_f": 65.0 } }
+```
+
+- **`schedule_name`** names an on/off [schedule](#schedules): the loop is off while the schedule
+  is 0. A boiler or a chiller has no schedule of its own, so this is where plant hours and a
+  heating or cooling season go.
+- **`max_oat_f`** or **`max_oat_c`** is the outdoor air dry-bulb temperature at and above which
+  the loop is off: the warm weather lockout of a heating plant.
+- **`min_oat_f`** or **`min_oat_c`** is the temperature at and below which the loop is off: the
+  cold weather lockout of a cooling plant.
+
+Any of them can be given alone or together. The loop is off outside either temperature limit and
+follows the schedule between them. Limits with `min_oat` at or above `max_oat` would leave the
+loop off in all weather, and are refused.
+
+Each key is an availability manager on the loop, and their order matters. EnergyPlus runs a plant
+loop's managers in list order and takes the status of the first that gives one. A temperature
+limit gives none while the outdoor air is inside it. A scheduled manager gives one at every time
+step, on or off, so a manager listed after it is never asked. The limits are therefore listed
+before the schedule, and the readback reads a limit only where it takes effect: listed before the
+schedule, and sensing the outdoor air.
+
+A night cycle is an air loop control. The schema does not take it on a plant loop, and the
+builder warns about it.
+
+What `availability` turns off is the whole loop. Equipment on the loop that keeps hours of its
+own, such as a district source used only in season beside chillers that run all year, has no
+key yet, and takes an `ems_info` program.
+
 ## Zone groups
 
 The geometry that zones a building names the zones itself (`Zone Story B1 Office`) and tags each

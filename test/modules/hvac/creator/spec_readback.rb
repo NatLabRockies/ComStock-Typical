@@ -101,6 +101,22 @@ class SpecReadback
     manager = loop.availabilityManagers.find { |m| m.to_AvailabilityManagerNightCycle.is_initialized }
     manager&.to_AvailabilityManagerNightCycle&.get
   end
+  # What a plant loop's availability keys say, from how EnergyPlus reads a plant loop's availability
+  # managers: in list order, and the first that gives a status sets the loop's. A scheduled manager
+  # gives one at every time step, so a manager listed after it decides nothing and is not read. A
+  # temperature limit counts when it senses the outdoor air.
+  PLANT_AVAILABILITY = lambda do |type, getter|
+    custom do |loop, _value, env|
+      managers = loop.availabilityManagers.map { |manager| SpecReadback.typed(manager) }
+      last = managers.index { |manager| manager.class.name.end_with?('::AvailabilityManagerScheduled') }
+      manager = managers.first(last.nil? ? managers.size : last + 1).find { |m| m.class.name.end_with?("::AvailabilityManager#{type}") }
+      if manager.respond_to?(:sensorNode)
+        sensor = SpecReadback.plain_object(manager.sensorNode)
+        manager = nil unless sensor && sensor.handle == env[:model].outdoorAirNode.handle
+      end
+      [:converted, SpecReadback.read(manager, getter)]
+    end
+  end
   TERMINAL = lambda do |zone, _env|
     terminal = zone.airLoopHVACTerminals.first
     terminal.nil? ? nil : SpecReadback.typed(terminal)
@@ -319,6 +335,11 @@ class SpecReadback
       'loop_type' => via(->(loop, _env) { loop.sizingPlant }, :loopType),
       'supply_temp_f' => via(->(loop, _env) { loop.sizingPlant }, :designLoopExitTemperature),
       'temp_delta_r' => via(->(loop, _env) { loop.sizingPlant }, :loopDesignTemperatureDifference)
+    },
+    'plant_loop_info.availability' => {
+      'schedule_name' => PLANT_AVAILABILITY.call('Scheduled', :schedule),
+      'max_oat_f' => PLANT_AVAILABILITY.call('HighTemperatureTurnOff', :temperature),
+      'min_oat_f' => PLANT_AVAILABILITY.call('LowTemperatureTurnOff', :temperature)
     },
     'air_system_info.availability' => { 'schedule_name' => :availabilitySchedule },
     'air_system_info.availability.night_cycle' => {

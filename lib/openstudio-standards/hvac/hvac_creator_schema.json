@@ -66,18 +66,31 @@
     "availability": {
       "type": "object",
       "unevaluatedProperties": false,
-      "description": "Availability schedule and optional night-cycle operation for a loop or system.",
+      "description": "Availability schedule and optional night-cycle operation for an air loop or a dedicated outdoor air system. A plant loop takes plantAvailability.",
       "properties": {
         "schedule_name": { "type": "string", "description": "Availability schedule name. The sentinels AlwaysOn and AlwaysOff are resolved to the corresponding constant schedules; any other name must reference an existing schedule." },
         "night_cycle": {
           "type": "object",
           "unevaluatedProperties": false,
-          "description": "Air-loop night-cycle control. Ignored for plant loops.",
+          "description": "Air-loop night-cycle control.",
           "properties": {
             "control_type": { "type": "string", "enum": ["StayOff", "CycleOnAny", "CycleOnAnyZoneFansOnly", "CycleOnControlZone"] },
             "run_time_s": { "type": "number", "description": "Cycling run time (s)" }
           }
         }
+      }
+    },
+
+    "plantAvailability": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "description": "When a plant loop may run: an availability schedule, outdoor air temperature limits, or both. The loop is off at or above max_oat and at or below min_oat, and follows the schedule between them; without a schedule it runs on demand between them. min_oat must be below max_oat.",
+      "properties": {
+        "schedule_name": { "type": "string", "description": "Availability schedule name: a schedules entry, a schedule in the model, or the sentinels AlwaysOn and AlwaysOff." },
+        "max_oat_f": { "type": "number", "description": "Outdoor air dry-bulb temperature at and above which the loop is off (F): the warm weather lockout of a heating plant" },
+        "max_oat_c": { "type": "number" },
+        "min_oat_f": { "type": "number", "description": "Outdoor air dry-bulb temperature at and below which the loop is off (F): the cold weather lockout of a cooling plant" },
+        "min_oat_c": { "type": "number" }
       }
     },
 
@@ -433,7 +446,7 @@
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
-        "availability": { "$ref": "#/$defs/availability" },
+        "availability": { "$ref": "#/$defs/plantAvailability" },
         "design_info": { "$ref": "#/$defs/plantLoopDesignInfo" },
         "supply_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" }, "description": "Series components from the loop supply inlet to the supply splitter, in flow order (for example the loop pump)." },
         "supply_branches": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" } }, "description": "Parallel branches between the supply splitter and mixer. Each inner array is one branch, ordered inlet to outlet; multiple entries in an inner array are placed in series on that branch." },

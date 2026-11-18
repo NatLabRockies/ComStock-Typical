@@ -39,12 +39,13 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         supply_branches: [[{ obj_type: 'CoolingTowerVariableSpeed', name: 'Tower', fan_power_w: 7457.0, sizing_factor: 0.5 }]],
         controls: [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb', offset_temp_r: 7.0, min_setpt_f: 70.0, max_setpt_f: 85.0 }] },
       { name: 'Hot Water Loop', design_info: { loop_type: 'Heating', supply_temp_f: 160.0, temp_delta_r: 30.0 },
-        load_distribution_scheme: 'SequentialLoad',
+        load_distribution_scheme: 'SequentialLoad', availability: { schedule_name: 'Occupied Hours', max_oat_f: 65.0 },
         supply_inlet_components: [pump('Hot Water Pump', vsd_control_type: 'Riding Curve')],
         supply_branches: [[{ obj_type: 'DistrictHeatingWater', name: 'Steam Heat Exchanger', capacity_btuh: 3_050_000.0 }],
                           [{ obj_type: 'BoilerHotWater', name: 'Boiler', fuel_type: 'NaturalGas', eff: 0.805, capacity_btuh: 4_432_000.0 }]],
         controls: [{ spm_type: 'OutdoorAirReset', setpoint_at_oat_low_f: 160.0, oat_low_f: 35.0, setpoint_at_oat_high_f: 100.0, oat_high_f: 50.0 }] },
       { name: 'Chilled Water Loop', design_info: { loop_type: 'Cooling', supply_temp_f: 44.0, temp_delta_r: 10.0 },
+        availability: { min_oat_f: 55.0 },
         supply_inlet_components: [{ obj_type: 'PumpConstantSpeed', name: 'Chilled Water Pump', pump_head_fth2o: 60.0, pump_ctrl_type: 'Intermittent' }],
         supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller', capacity_btuh: 1_200_000.0, cop: 4.9, condenser_type: 'WaterCooled',
                              condenser_loop_name: 'Condenser Water Loop', leaving_chw_temp_f: 44.0, entering_cw_temp_f: 85.0 }],
@@ -242,6 +243,27 @@ class TestHVACCreatorSpecReadback < Minitest::Test
 
     saturday.setEndDate(model.getYearDescription.makeDate(9, 30))
     assert_equal([['schedules.hours.saturday', 'end'], ['schedules.season', 'end_month']], dropped.call)
+  end
+
+  # EnergyPlus gives a plant loop the status of the first of its availability managers that has one,
+  # and a scheduled manager always has one. A temperature limit listed after the schedule, or one
+  # that senses another node than the outdoor air, is in the model and does not do what its key says.
+  def test_a_plant_lockout_that_would_not_take_effect_is_reported
+    model = new_model
+    spec = { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating' },
+                                 availability: { schedule_name: 'AlwaysOn', max_oat_f: 65.0, min_oat_c: -20.0 } }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    dropped = -> { SpecReadback.dropped(SpecReadback.new(model).check(spec)).map(&:key) }
+    assert_empty(dropped.call)
+
+    loop = model.getPlantLoopByName('HW').get
+    high, low, scheduled = loop.availabilityManagers
+    assert(loop.setAvailabilityManagers([low, scheduled, high]))
+    assert_equal(%w[max_oat_f], dropped.call)
+
+    assert(loop.setAvailabilityManagers([high, low, scheduled]))
+    assert(low.to_AvailabilityManagerLowTemperatureTurnOff.get.setSensorNode(loop.supplyOutletNode))
+    assert_equal(%w[min_oat_c], dropped.call)
   end
 
   # EnergyPlus reads a hot water coil's rated capacity only under the NominalCapacity input method,

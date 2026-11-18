@@ -132,6 +132,107 @@ class TestHVACCreatorPlantLoopBuilder < Minitest::Test
     assert(@ctx.messages.any? { |m| m[:message].include?('matched no component') })
   end
 
+  # --- availability ---
+
+  def schedule(name, value = 1.0)
+    OpenstudioStandards::HVAC.build_schedule({ name: name, value: value, type_limits: 'OnOff' }, @ctx)
+  end
+
+  def available(availability)
+    @builder.build(hw_loop_spec.merge(availability: availability), @ctx)
+  end
+
+  # the loop's availability managers in list order, each as [class, name]
+  def managers(loop)
+    loop.availabilityManagers.map { |manager| [manager.iddObjectType.valueName.sub('OS_AvailabilityManager_', ''), manager.name.get] }
+  end
+
+  def test_a_loop_without_availability_has_no_manager
+    assert_empty(@builder.build(hw_loop_spec, @ctx).availabilityManagers)
+  end
+
+  def test_max_oat_turns_the_loop_off_in_warm_weather
+    loop = available(max_oat_f: 65.0)
+    assert_equal([['HighTemperatureTurnOff', 'HW Loop High Outdoor Temperature Lockout']], managers(loop))
+    manager = loop.availabilityManagers.first.to_AvailabilityManagerHighTemperatureTurnOff.get
+    assert_in_delta(18.333, manager.temperature, 0.001)
+    assert_equal(@model.outdoorAirNode.handle, manager.sensorNode.get.handle)
+  end
+
+  def test_min_oat_turns_the_loop_off_in_cold_weather
+    loop = available(min_oat_c: 12.0)
+    assert_equal([['LowTemperatureTurnOff', 'HW Loop Low Outdoor Temperature Lockout']], managers(loop))
+    manager = loop.availabilityManagers.first.to_AvailabilityManagerLowTemperatureTurnOff.get
+    assert_in_delta(12.0, manager.temperature, 1e-9)
+    assert_equal(@model.outdoorAirNode.handle, manager.sensorNode.get.handle)
+    assert_equal(@model.alwaysOnDiscreteSchedule.handle, manager.applicabilitySchedule.handle)
+  end
+
+  # EnergyPlus gives a plant loop the status of the first manager that has one, and a scheduled
+  # manager always has one: listed first, it would leave the temperature limits unasked.
+  def test_the_temperature_limits_go_before_the_schedule
+    schedule('Boiler Hours')
+    loop = available(schedule_name: 'Boiler Hours', min_oat_f: -10.0, max_oat_f: 65.0)
+    assert_equal([['HighTemperatureTurnOff', 'HW Loop High Outdoor Temperature Lockout'],
+                  ['LowTemperatureTurnOff', 'HW Loop Low Outdoor Temperature Lockout'],
+                  ['Scheduled', 'HW Loop Availability Manager']], managers(loop))
+    assert_equal('Boiler Hours', loop.availabilityManagers.last.to_AvailabilityManagerScheduled.get.schedule.name.get)
+  end
+
+  def test_the_limits_and_the_schedule_reach_energyplus_in_that_order
+    schedule('Boiler Hours')
+    available(schedule_name: 'Boiler Hours', max_oat_f: 65.0)
+    idf = OpenStudio::EnergyPlus::ForwardTranslator.new.translateModel(@model)
+    list = idf.getObjectsByType('AvailabilityManagerAssignmentList'.to_IddObjectType).first
+    assert_equal(['AvailabilityManager:HighTemperatureTurnOff', 'HW Loop High Outdoor Temperature Lockout',
+                  'AvailabilityManager:Scheduled', 'HW Loop Availability Manager'], (1..4).map { |index| list.getString(index).get })
+    lockout = idf.getObjectsByType('AvailabilityManager:HighTemperatureTurnOff'.to_IddObjectType).first
+    outdoor_nodes = idf.getObjectsByType('OutdoorAir:Node'.to_IddObjectType).map { |node| node.getString(0).get }
+    assert_includes(outdoor_nodes, lockout.getString(1).get, 'the lockout senses a node EnergyPlus gives the outdoor air conditions')
+  end
+
+  def test_a_limit_given_in_both_units_must_agree
+    assert_in_delta(18.333, available(max_oat_f: 65.0, max_oat_c: 18.333).availabilityManagers.first.to_AvailabilityManagerHighTemperatureTurnOff.get.temperature, 0.001)
+    error = assert_raises(ArgumentError) { @builder.build(hw_loop_spec.merge(name: 'HW 2', availability: { max_oat_f: 65.0, max_oat_c: 21.0 }), @ctx) }
+    assert_match(/conflicting values for 'max_oat'/, error.message)
+  end
+
+  def test_limits_that_leave_no_temperature_to_run_at_are_refused
+    { 'Above' => { min_oat_f: 65.0, max_oat_f: 55.0 }, 'Equal' => { min_oat_f: 59.0, max_oat_c: 15.0 } }.each do |name, availability|
+      error = assert_raises(ArgumentError) { @builder.build(hw_loop_spec.merge(name: name, availability: availability), @ctx) }
+      assert_match(/plant loop '#{name}': availability.min_oat \(.* C\) is not below max_oat \(.* C\), so the loop would be off at every outdoor air temperature/,
+                   error.message)
+    end
+  end
+
+  def test_a_second_scheduled_manager_is_refused
+    schedule('Boiler Hours')
+    loop = available(schedule_name: 'Boiler Hours')
+    other = OpenStudio::Model::AvailabilityManagerScheduled.new(@model)
+    other.setName('Another Schedule')
+    loop.addAvailabilityManager(other)
+    error = assert_raises(ArgumentError) { @builder.order_availability_managers(loop) }
+    assert_match(/plant loop 'HW Loop' has 2 scheduled availability managers \('HW Loop Availability Manager', 'Another Schedule'\)/, error.message)
+  end
+
+  def test_a_strict_build_takes_the_availability_keys
+    spec = { schedules: [{ name: 'Boiler Hours', type_limits: 'OnOff', hours: { weekday: { start: 6, end: 18 } } }],
+             plant_loop_info: [hw_loop_spec.merge(availability: { schedule_name: 'Boiler Hours', max_oat_f: 65.0, min_oat_f: -10.0 })] }
+    OpenstudioStandards::HVAC.apply_hvac(@model, JSON.parse(JSON.generate(spec)), strict: true)
+    assert_equal(%w[HighTemperatureTurnOff LowTemperatureTurnOff Scheduled], managers(@model.getPlantLoopByName('HW Loop').get).map(&:first))
+  end
+
+  def test_the_schema_takes_the_plant_availability_keys_and_no_night_cycle
+    skip('json_schemer is not installed') if OpenstudioStandards::HVAC::Validation.schema_errors({}).nil?
+    errors = lambda do |availability|
+      OpenstudioStandards::HVAC::Validation.schema_errors(JSON.parse(JSON.generate(plant_loop_info: [hw_loop_spec.merge(availability: availability)])))
+    end
+    assert_empty(errors.call(schedule_name: 'AlwaysOn', max_oat_f: 65.0, max_oat_c: 18.333, min_oat_f: 20.0, min_oat_c: -6.667))
+    refute_empty(errors.call(max_oat_f: '65'))
+    refute_empty(errors.call(off_above_f: 65.0))
+    refute_empty(errors.call(night_cycle: { control_type: 'CycleOnAny' }))
+  end
+
   def ground_hx_loop_spec
     {
       name: 'Ground HX Loop',
