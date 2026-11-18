@@ -167,7 +167,17 @@ condenser loop listed after its own loop. `apply_hvac` validates this and raises
 offending path, rather than failing later inside a builder.
 
 The deferred passes are the exception: they run after every loop and zone exists, so a hot water
-loop may name the chilled water loop it pairs with even when that loop is listed after it.
+loop may name the chilled water loop it pairs with even when that loop is listed after it. An
+error raised in one names the declaration's path, such as
+`plant_loop_info[0].supply_water_temperature_control`.
+
+A `supply_water_temperature_control` needs what its `strategy` is made of, and both the schema and
+the build refuse one without it:
+
+- `outdoor_air` (the default) needs `oat_reset` with all four temperatures;
+- `zone_demand` needs `zone_names`. Its `oat_reset` is optional: `setpoint_at_oat_low` is the
+  highest setpoint and `setpoint_at_oat_high` the lowest (120 F and 80 F on a heating loop by
+  default, 70 F and 55 F on any other).
 
 ## Units
 

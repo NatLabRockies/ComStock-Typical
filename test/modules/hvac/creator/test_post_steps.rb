@@ -103,6 +103,81 @@ class TestHVACCreatorPostSteps < Minitest::Test
     assert_in_delta(26.67, spm.outdoorHighTemperature, 0.05)
   end
 
+  def swt_error(control)
+    spec = plant_spec { |loops| hw_loop(loops)[:supply_water_temperature_control] = control }
+    error = assert_raises(OpenstudioStandards::HVAC::SpecError) { @hvac.apply_hvac(@model, spec) }
+    assert_equal('plant_loop_info[0].supply_water_temperature_control', error.path)
+    assert_empty(@model.getSetpointManagerOutdoorAirResets)
+    error.message
+  end
+
+  # An outdoor air reset is its four temperatures. Without them the shared method converted nil
+  # between units, and the build failed in OpenStudio with nothing about the spec.
+  def test_outdoor_air_reset_without_its_temperatures_is_refused
+    expected = /\Aplant_loop_info\[0\]\.supply_water_temperature_control: plant loop 'HW Loop': supply_water_temperature_control with the outdoor_air strategy .* gives no /
+    all_four = 'setpoint_at_oat_low, oat_low, setpoint_at_oat_high, oat_high (each with _f or _c)'
+    [{ strategy: 'outdoor_air' }, {}, { oat_reset: {} }].each do |control|
+      @model = OpenStudio::Model::Model.new
+      message = swt_error(control)
+      assert_match(expected, message)
+      assert(message.end_with?("gives no #{all_four}"), message)
+    end
+
+    @model = OpenStudio::Model::Model.new
+    message = swt_error({ strategy: 'outdoor_air', oat_reset: { setpoint_at_oat_low_f: 180.0, oat_low_c: -5.0 } })
+    assert(message.end_with?('gives no setpoint_at_oat_high, oat_high (each with _f or _c)'), message)
+  end
+
+  # A reset on zone demand counts the zones that call. With none the shared method wrote a program
+  # that divides by zero zones.
+  def test_zone_demand_reset_without_zones_is_refused
+    [{ strategy: 'zone_demand' }, { strategy: 'zone_demand', zone_names: [] }].each do |control|
+      @model = OpenStudio::Model::Model.new
+      assert_match(/plant loop 'HW Loop': supply_water_temperature_control with the zone_demand strategy .* names none\z/, swt_error(control))
+      assert_empty(@model.getEnergyManagementSystemPrograms)
+    end
+  end
+
+  def test_unknown_reset_strategy_is_refused
+    assert_match(/strategy 'outdoor' is not one of outdoor_air, zone_demand/, swt_error({ strategy: 'outdoor' }))
+  end
+
+  # A reset on zone demand takes no outdoor air reset: its limits have defaults.
+  def test_zone_demand_reset_builds_without_an_outdoor_air_reset
+    zone = OpenStudio::Model::ThermalZone.new(@model)
+    zone.setName('Zone')
+    thermostat = OpenStudio::Model::ThermostatSetpointDualSetpoint.new(@model)
+    thermostat.setHeatingSetpointTemperatureSchedule(OpenstudioStandards::Schedules.create_constant_schedule_ruleset(@model, 20.0, name: 'Heating'))
+    thermostat.setCoolingSetpointTemperatureSchedule(OpenstudioStandards::Schedules.create_constant_schedule_ruleset(@model, 24.0, name: 'Cooling'))
+    zone.setThermostatSetpointDualSetpoint(thermostat)
+    spec = plant_spec { |loops| hw_loop(loops)[:supply_water_temperature_control] = { strategy: 'zone_demand', zone_names: ['Zone'] } }
+    @hvac.apply_hvac(@model, spec, strict: true)
+    manager = @model.getPlantLoopByName('HW Loop').get.loopTemperatureSetpointNode.setpointManagers.first
+    assert(manager.to_SetpointManagerScheduled.is_initialized, 'the reset is a scheduled setpoint an EMS program drives')
+    program = @model.getEnergyManagementSystemProgramByName('Determine_Zone_Heating_Needs').get
+    assert_match(/^SET Total_Zones = 1$/, program.body)
+  end
+
+  # The schema says the same, so a spec check finds it before anything is built.
+  def test_schema_requires_what_the_reset_strategy_is_made_of
+    validation = OpenstudioStandards::HVAC::Validation
+    skip('json_schemer is not installed') if validation.schema_errors({}).nil?
+
+    reset = { setpoint_at_oat_low_f: 180.0, oat_low_c: -5.0, setpoint_at_oat_high_f: 150.0, oat_high_f: 50.0 }
+    errors = lambda do |control|
+      validation.schema_errors(plant_spec { |loops| hw_loop(loops)[:supply_water_temperature_control] = control })
+    end
+    [{ oat_reset: reset }, { strategy: 'outdoor_air', oat_reset: reset }, { strategy: 'zone_demand', zone_names: ['Zone'] },
+     { strategy: 'zone_demand', zone_names: [{ zone_group: 'Office' }], oat_reset: { setpoint_at_oat_low_f: 140.0 } }].each do |control|
+      assert_empty(errors.call(control), "#{control} should be valid")
+    end
+    [{}, { strategy: 'outdoor_air' }, { oat_reset: {} }, { oat_reset: reset.reject { |key, _| key == :oat_low_c } },
+     { strategy: 'outdoor_air', zone_names: ['Zone'] }, { strategy: 'zone_demand' }, { strategy: 'zone_demand', zone_names: [] },
+     { strategy: 'zone_demand', oat_reset: reset }].each do |control|
+      refute_empty(errors.call(control), "#{control} should be a schema error")
+    end
+  end
+
   def test_all_passes_forward_translate_cleanly
     spec = plant_spec do |loops|
       chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop', integrated: true }

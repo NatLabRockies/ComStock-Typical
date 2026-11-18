@@ -20,9 +20,24 @@ module OpenstudioStandards
       # @return [void]
       def self.apply(spec, context)
         loop_specs = flatten_plant_loops(spec[:plant_loop_info] || [])
-        loop_specs.each { |loop_spec| apply_waterside_economizer(loop_spec, context, loop_specs) if loop_spec[:waterside_economizer] }
-        loop_specs.each { |loop_spec| apply_two_pipe(loop_spec, context) if loop_spec[:two_pipe] }
-        loop_specs.each { |loop_spec| apply_supply_water_temperature_control(loop_spec, context) if loop_spec[:supply_water_temperature_control] }
+        each_declaring(loop_specs, :waterside_economizer) { |loop_spec| apply_waterside_economizer(loop_spec, context, loop_specs) }
+        each_declaring(loop_specs, :two_pipe) { |loop_spec| apply_two_pipe(loop_spec, context) }
+        each_declaring(loop_specs, :supply_water_temperature_control) { |loop_spec| apply_supply_water_temperature_control(loop_spec, context) }
+        nil
+      end
+
+      # Run a pass on every plant loop that declares it. An error raised in the pass names the spec
+      # path of the declaration.
+      #
+      # @param loop_specs [Array<Hash>] the flattened plant loop specs
+      # @param key [Symbol] the key that declares the pass
+      # @yield [loop_spec] applies the pass to one loop
+      # @return [void]
+      def self.each_declaring(loop_specs, key)
+        loop_specs.each do |loop_spec|
+          declaration = loop_spec[key]
+          SpecError.at(declaration) { yield loop_spec } if declaration
+        end
         nil
       end
 
@@ -117,15 +132,54 @@ module OpenstudioStandards
       def self.apply_supply_water_temperature_control(loop_spec, context)
         control = loop_spec[:supply_water_temperature_control]
         loop = context.plant_loop(loop_spec[:name])
+        strategy = control[:strategy] || 'outdoor_air'
         reset = control[:oat_reset] || {}
+        temperatures = OAT_RESET_STEMS.to_h { |stem| [stem, oat_reset_f(reset, stem)] }
+        zones = zones_for(control, context)
+        check_supply_water_temperature_control(loop_spec[:name], strategy, temperatures, zones)
         OpenstudioStandards::HVAC.model_add_plant_supply_water_temperature_control(context.model, loop,
-                                                                                   control_strategy: control[:strategy] || 'outdoor_air',
-                                                                                   sp_at_oat_low: oat_reset_f(reset, 'setpoint_at_oat_low'),
-                                                                                   oat_low: oat_reset_f(reset, 'oat_low'),
-                                                                                   sp_at_oat_high: oat_reset_f(reset, 'setpoint_at_oat_high'),
-                                                                                   oat_high: oat_reset_f(reset, 'oat_high'),
-                                                                                   thermal_zones: zones_for(control, context))
+                                                                                   control_strategy: strategy,
+                                                                                   sp_at_oat_low: temperatures['setpoint_at_oat_low'],
+                                                                                   oat_low: temperatures['oat_low'],
+                                                                                   sp_at_oat_high: temperatures['setpoint_at_oat_high'],
+                                                                                   oat_high: temperatures['oat_high'],
+                                                                                   thermal_zones: zones)
         nil
+      end
+
+      # The strategies of a supply water temperature control.
+      SUPPLY_WATER_TEMPERATURE_STRATEGIES = %w[outdoor_air zone_demand].freeze
+
+      # The four temperatures of an outdoor air reset, as the stems of the oat_reset keys.
+      OAT_RESET_STEMS = %w[setpoint_at_oat_low oat_low setpoint_at_oat_high oat_high].freeze
+
+      # Refuse a supply water temperature control that lacks what its strategy is made of. The shared
+      # method does not: an outdoor air reset with a temperature missing failed in a unit conversion
+      # of nil, and a zone demand reset with no zones wrote a program that divides by zero zones.
+      #
+      # @param loop_name [String] the plant loop's name, for the message
+      # @param strategy [String] the control strategy
+      # @param temperatures [Hash{String => Float, nil}] the reset temperatures by oat_reset stem
+      # @param zones [Array<OpenStudio::Model::ThermalZone>] the zones of zone_names
+      # @return [void]
+      # @raise [ArgumentError] naming the loop and what the strategy lacks
+      def self.check_supply_water_temperature_control(loop_name, strategy, temperatures, zones)
+        prefix = "plant loop '#{loop_name}': supply_water_temperature_control"
+        unless SUPPLY_WATER_TEMPERATURE_STRATEGIES.include?(strategy)
+          raise ArgumentError, "#{prefix} strategy '#{strategy}' is not one of #{SUPPLY_WATER_TEMPERATURE_STRATEGIES.join(', ')}"
+        end
+
+        if strategy == 'outdoor_air'
+          missing = temperatures.select { |_, value| value.nil? }.keys
+          return nil if missing.empty?
+
+          raise ArgumentError, "#{prefix} with the outdoor_air strategy (the default) resets the temperature between the " \
+                               "four temperatures of oat_reset, which gives no #{missing.join(', ')} (each with _f or _c)"
+        end
+        return nil unless zones.empty?
+
+        raise ArgumentError, "#{prefix} with the zone_demand strategy resets the temperature on the demand of the zones " \
+                             'of zone_names, which names none'
       end
 
       # Resolve the thermal zones a zone-demand strategy references.

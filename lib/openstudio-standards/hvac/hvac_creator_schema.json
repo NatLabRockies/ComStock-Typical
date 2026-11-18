@@ -432,11 +432,26 @@
         "supply_water_temperature_control": {
           "type": "object",
           "unevaluatedProperties": false,
-          "description": "Adds supply water temperature reset control to this loop.",
+          "description": "Adds supply water temperature reset control to this loop, replacing the loop's setpoint manager. The outdoor_air strategy requires oat_reset with its four temperatures; the zone_demand strategy requires zone_names.",
           "properties": {
-            "strategy": { "type": "string", "enum": ["outdoor_air", "zone_demand"] },
-            "oat_reset": { "$ref": "#/$defs/oat_reset" },
+            "strategy": { "type": "string", "enum": ["outdoor_air", "zone_demand"], "default": "outdoor_air", "description": "outdoor_air: the setpoint follows the outdoor air temperature between the four temperatures of oat_reset. zone_demand: the setpoint moves up and down with the share of the zones of zone_names that call for heating (a heating loop) or cooling (any other loop)." },
+            "oat_reset": { "$ref": "#/$defs/oat_reset", "description": "outdoor_air: the reset, all four temperatures. zone_demand: optional; setpoint_at_oat_low is the highest setpoint and setpoint_at_oat_high the lowest (default 120 F and 80 F on a heating loop, 70 F and 55 F on any other)." },
             "zone_names": { "type": "array", "items": { "$ref": "#/$defs/zoneReference" }, "description": "Zones driving a zone_demand strategy; each must have a thermostat. A zone group selector stands for every zone it selects." }
+          },
+          "if": { "required": ["strategy"], "properties": { "strategy": { "const": "zone_demand" } } },
+          "then": { "required": ["zone_names"], "properties": { "zone_names": { "minItems": 1 } } },
+          "else": {
+            "required": ["oat_reset"],
+            "properties": {
+              "oat_reset": {
+                "allOf": [
+                  { "anyOf": [ { "required": ["setpoint_at_oat_low_f"] }, { "required": ["setpoint_at_oat_low_c"] } ] },
+                  { "anyOf": [ { "required": ["oat_low_f"] }, { "required": ["oat_low_c"] } ] },
+                  { "anyOf": [ { "required": ["setpoint_at_oat_high_f"] }, { "required": ["setpoint_at_oat_high_c"] } ] },
+                  { "anyOf": [ { "required": ["oat_high_f"] }, { "required": ["oat_high_c"] } ] }
+                ]
+              }
+            }
           }
         },
         "two_pipe": {
