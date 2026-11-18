@@ -143,8 +143,11 @@ class TestHVACCreatorSpecReadback < Minitest::Test
     { schema_version: '0.1.0', custom_system_type: 'Readback fixture', description: 'A spec that sets every key the readback reads',
       schedules: [{ name: 'Min OA Fraction', value: 0.174, type_limits: 'Fractional' },
                   { name: 'Max OA Fraction', value: 0.826, type_limits: 'Fractional' },
-                  { name: 'Occupied Hours', value: 1.0, type_limits: 'OnOff' },
-                  { name: 'Exhaust Hours', value: 1.0, type_limits: 'OnOff' }],
+                  { name: 'Occupied Hours', type_limits: 'OnOff',
+                    hours: { weekday: { start: 5, end: 19 }, saturday: { start: 9, end: 13 }, sunday: { start: 10, end: 12 } } },
+                  { name: 'Exhaust Hours', value: 1.0, type_limits: 'OnOff', hours: { weekday: { start: 22, end: 6 } } },
+                  { name: 'Heating Season Flow', value: 0.8, off_value: 0.2, type_limits: 'Fractional', hours: { weekday: { start: 6, end: 18 } },
+                    season: { start_month: 10, start_day: 15, end_month: 4, end_day: 14 } }],
       plant_loop_info: plant_loops, air_system_info: air_systems, zone_info: zones, ems_info: ems }
   end
 
@@ -219,6 +222,26 @@ class TestHVACCreatorSpecReadback < Minitest::Test
     assert_equal([%w[BoilerHotWater eff], %w[FanZoneExhaust schedule_name], %w[PumpVariableSpeed vsd_control_type]],
                  dropped.map { |row| [row.context, row.key] }.sort)
     assert_match(/supply_branches\[1\].*eff = 0\.805: dropped \(model: 0\.7, expected: 0\.805\)/, dropped.map(&:to_s).join("\n"))
+  end
+
+  # A schedule with a profile is read back key by key, at the times each key decides: hours or a
+  # season the model moved are reported by the key that gives them, and the others pass.
+  def test_changed_hours_and_a_changed_season_are_reported_by_their_keys
+    model = new_model
+    spec = { schedules: [{ name: 'Hours', hours: { weekday: { start: 5, end: 19 }, saturday: { start: 9, end: 13 } },
+                           season: { start_month: 5, end_month: 10 } }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    dropped = -> { SpecReadback.dropped(SpecReadback.new(model).check(spec)).map { |row| [row.context, row.key] } }
+    assert_empty(dropped.call)
+
+    saturday = model.getScheduleRulesetByName('Hours').get.scheduleRules.find(&:applySaturday)
+    day = saturday.daySchedule
+    day.clearValues
+    [[9, 0.0], [14, 1.0], [24, 0.0]].each { |hour, value| day.addValue(OpenStudio::Time.new(0, hour, 0, 0), value) }
+    assert_equal([['schedules.hours.saturday', 'end']], dropped.call)
+
+    saturday.setEndDate(model.getYearDescription.makeDate(9, 30))
+    assert_equal([['schedules.hours.saturday', 'end'], ['schedules.season', 'end_month']], dropped.call)
   end
 
   # EnergyPlus reads a hot water coil's rated capacity only under the NominalCapacity input method,

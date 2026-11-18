@@ -115,7 +115,9 @@ air handler, zones with the usual zone equipment), finds the model object each p
 describes, and compares every value with the field it should have set. `spec_readback.rb` holds
 the readers, one per key, each written from what the key means and not from the builder that
 applies it: the name of the OpenStudio field, with the unit conversion taken from the key's
-suffix. The test also reads the shipped examples back, and checks the readback itself: every
+suffix. The hours and the season of a [schedule](#schedules) have no field of their own, so each is
+read from the schedule at the times it decides: just before and after a day's start and end, and
+the days either side of a season's. The test also reads the shipped examples back, and checks the readback itself: every
 reader is used, and against a model built from one spec, the same spec with every value changed
 has no value left that reads back.
 
@@ -151,7 +153,7 @@ list those names and fail on any other name that is not applied as given.
 
 Sections are built in a fixed order, and **a name may only reference something built before it**:
 
-1. `schedules` — constant schedules any later section may name
+1. `schedules` — [schedules](#schedules) any later section may name
 2. `plant_loop_info` — primary loops in listed order, then their secondary loops
 3. `vrf_info` — variable refrigerant flow condensing units
 4. `air_system_info` — air loops
@@ -204,7 +206,7 @@ Objects are wired together by name, not by nesting:
 - `zone_name`, `control_zone_name`, `master_zone_name`, `zone_names`, and `air_path`'s
   `return_plenum`, `supply_plenum` and `mixing_source` — thermal zones, by name or by
   [zone group](#zone-groups)
-- `*_sch_name` — schedules
+- `*_sch_name`, `schedule_name` — [schedules](#schedules)
 
 A name the spec gives an object (`name`, and the keys that name a part an object makes, such as
 a baseboard's `coil_name`) is not always the name the object gets. OpenStudio keeps names unique
@@ -221,6 +223,66 @@ names.
 A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
 model, which is how a spec can extend a model that already has systems in it. A name found there
 is accepted without comment; a name found in neither place is an error naming the reference.
+
+## Schedules
+
+A key that names a schedule takes `AlwaysOn` or `AlwaysOff`, the name of a schedule the model
+already holds, or the name of one the spec declares in `schedules`. A name found in none of them
+is an error. `schedules` makes two kinds.
+
+**A constant schedule** holds one value:
+
+```json
+{ "name": "Minimum OA Fraction", "value": 0.174, "type_limits": "Fractional" }
+```
+
+`value_f` and `value_c` give the value as a temperature. `constant_object: true` makes a
+`Schedule:Constant` in place of a schedule ruleset, which an EnergyManagementSystem actuator
+needs.
+
+**A schedule with a profile** has `hours`, a `season` or both. It holds `value` in those hours of
+the days in the season, and `off_value` the rest of the time:
+
+```json
+{ "name": "AHU Hours", "type_limits": "OnOff",
+  "hours": { "weekday": { "start": 5, "end": 19 }, "saturday": { "start": 9, "end": 13 } } }
+
+{ "name": "Chilled Water Hours",
+  "hours": { "weekday": { "start": 6, "end": 18 } },
+  "season": { "start_month": 5, "end_month": 10 } }
+
+{ "name": "Hot Water Setpoint", "value_f": 180, "off_value_f": 140, "type_limits": "Temperature",
+  "season": { "start_month": 10, "start_day": 15, "end_month": 4, "end_day": 15 } }
+```
+
+- **`hours`** gives a `start` and an `end` for `weekday`, `saturday` and `sunday`, in decimal hours
+  (17.25 is 5:15pm).
+  - A day that is left out is off all day.
+  - An `end` at or before the `start` runs past midnight into the next day, whichever day that
+    is: weekday hours of 22 to 6 end on Saturday morning, and Monday starts at 22.
+  - A `start` of 0 with an `end` of 24 is the whole day.
+  - Without `hours`, every hour of every day in the season is on.
+- **`season`** runs from `start_month` through `end_month`. `start_day` and `end_day` narrow it;
+  without them it starts on the first day of the one and ends on the last day of the other.
+  - A start after the end runs over the new year: `start_month` 10 with `end_month` 4 is October
+    through April.
+  - The season applies by calendar day. A day in it keeps its whole profile, the hours past
+    midnight of the day before included, and a day outside it is off.
+- **`value`** and **`off_value`** are 1 and 0 when not given, which is an on/off schedule. When
+  either is given as a temperature the other has no default, and both are needed.
+- **`type_limits`** is optional. Without it OpenStudio gives the schedule the limits of the first
+  field it is used in.
+
+The schedule is a schedule ruleset with one rule for each set of days that share hours.
+
+- **Holidays.** The default day is off, and a holiday follows the default day. So a holiday is
+  off, in or out of the season.
+- **Design days.** The summer and winter design days keep the weekday hours, whatever the
+  season, so that sizing sees the equipment run as on a working day. A schedule with no weekday
+  hours leaves them off.
+
+A schedule of any other shape (several periods in a day, a value that varies through the hours)
+belongs in the model before the spec is applied, and is referenced by name.
 
 ## Zone groups
 

@@ -122,7 +122,8 @@ module OpenstudioStandards
     # how to create, lower case. Any other name must be that of limits already in the model.
     STANDARD_TYPE_LIMITS = ['dimensionless', 'temperature', 'humidity ratio', 'fraction', 'fractional', 'onoff', 'activity'].freeze
 
-    # Create one constant schedule a spec declares.
+    # Create one schedule a spec declares: a constant one, or with hours or a season one with a
+    # profile ({ProfileSchedule}).
     #
     # A Schedule:Constant is a distinct class from a schedule ruleset, and only it can be the target
     # of an EnergyManagementSystem actuator, so +constant_object+ selects which is built.
@@ -131,15 +132,16 @@ module OpenstudioStandards
     # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
     # @return [OpenStudio::Model::Schedule] the schedule
     def self.build_schedule(spec, context)
-      value = Quantities.resolve(spec, 'value', :temperature) || spec[:value]
-      raise ArgumentError, "schedule '#{spec[:name]}' needs a value" if value.nil?
+      return ProfileSchedule.build(spec, context) if ProfileSchedule.profile?(spec)
 
-      limits = spec[:type_limits]
-      unless limits.nil? || STANDARD_TYPE_LIMITS.include?(limits.to_s.downcase) || context.model.getScheduleTypeLimitsByName(limits.to_s).is_initialized
-        raise ArgumentError, "schedule '#{spec[:name]}': type_limits '#{limits}' is neither a standard limit " \
-                             "(#{STANDARD_TYPE_LIMITS.join(', ')}; case does not matter) nor the name of schedule type limits in the model"
+      value = Quantities.resolve(spec, 'value', :temperature) || spec[:value]
+      raise ArgumentError, "schedule '#{spec[:name]}' needs a value, or the hours or the season of a schedule with a profile" if value.nil?
+      if %i[off_value off_value_f off_value_c].any? { |key| spec.key?(key) }
+        raise ArgumentError, "schedule '#{spec[:name]}' gives an off_value with no hours or season: a constant schedule holds its value all the time"
       end
 
+      # checks the limits; the methods below make them
+      schedule_type_limits(spec, context)
       if spec[:constant_object]
         OpenstudioStandards::Schedules.create_schedule_constant(context.model, value,
                                                                 name: spec[:name],
@@ -149,6 +151,24 @@ module OpenstudioStandards
                                                                         name: spec[:name],
                                                                         schedule_type_limit: spec[:type_limits])
       end
+    end
+
+    # The schedule type limits a schedules entry names: a standard kind of limits, made when the
+    # model does not hold it yet, or limits already in the model.
+    #
+    # @param spec [Hash] a schedules entry
+    # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+    # @return [OpenStudio::Model::ScheduleTypeLimits, nil] the limits, or nil when the entry names none
+    # @raise [ArgumentError] on a name that is neither
+    def self.schedule_type_limits(spec, context)
+      limits = spec[:type_limits]
+      return nil if limits.nil?
+
+      unless STANDARD_TYPE_LIMITS.include?(limits.to_s.downcase) || context.model.getScheduleTypeLimitsByName(limits.to_s).is_initialized
+        raise ArgumentError, "schedule '#{spec[:name]}': type_limits '#{limits}' is neither a standard limit " \
+                             "(#{STANDARD_TYPE_LIMITS.join(', ')}; case does not matter) nor the name of schedule type limits in the model"
+      end
+      OpenstudioStandards::Schedules.create_schedule_type_limits(context.model, standard_schedule_type_limit: limits.to_s)
     end
 
     # Record the spec identity on the Building additional properties.

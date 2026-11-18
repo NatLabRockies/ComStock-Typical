@@ -89,6 +89,7 @@ modules/hvac/creator/test_plant_demand.rb
 modules/hvac/creator/test_plant_loop_builder.rb
 modules/hvac/creator/test_post_steps.rb
 modules/hvac/creator/test_presets.rb
+modules/hvac/creator/test_profile_schedule.rb
 modules/hvac/creator/test_quantities.rb
 modules/hvac/creator/test_radiant_strategy.rb
 modules/hvac/creator/test_schema.rb

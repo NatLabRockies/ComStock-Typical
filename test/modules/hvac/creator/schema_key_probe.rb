@@ -667,6 +667,8 @@ class SchemaKeyProbe
 
   def section_fixups
     {
+      # a Schedule:Constant takes no hours or season
+      'schedules' => ->(spec) { spec['constant_object'] = false if spec.key?('constant_object') && (spec.key?('hours') || spec.key?('season')) },
       # a retrofit air loop entry must name a loop the model holds
       'air_system_info' => ->(spec) { spec['name'] = 'Air Loop 1' if spec['existing'] },
       # a ground heat exchanger loop is driven through the temperature source on its supply side

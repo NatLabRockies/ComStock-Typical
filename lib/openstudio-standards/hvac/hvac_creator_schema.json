@@ -26,7 +26,7 @@
     },
     "schedules": {
       "type": "array",
-      "description": "Constant schedules this input needs. Created before anything else, so any later section may name one. Use this when two objects must follow the same schedule - a setpoint manager and the temperature source an EMS program actuates, for example - which naming a value on each object separately could not express.",
+      "description": "Schedules this input needs: constant ones, and ones with a profile of hours by day and a season (the hours an air handler or an exhaust fan runs, the months a plant is on). Created before anything else, so any later section may name one. Use a constant one when two objects must follow the same schedule - a setpoint manager and the temperature source an EMS program actuates, for example - which naming a value on each object separately could not express.",
       "items": { "$ref": "#/$defs/scheduleDef" }
     },
     "plant_loop_info": {
@@ -189,14 +189,61 @@
   "type": "object",
   "unevaluatedProperties": false,
   "required": ["name"],
-  "description": "A constant-value schedule created before the systems that reference it. Constant is the only form here: a schedule with a daily or seasonal profile belongs in the model already, and is referenced by name.",
+  "description": "A schedule created before the systems that reference it. With a value alone it is constant. With hours, a season or both it has a profile: it holds value (1 when not given) in those hours of the days in the season, and off_value (0 when not given) the rest of the time. A schedule of any other shape belongs in the model already, and is referenced by name.",
   "properties": {
     "name": { "type": "string", "description": "Name other sections reference this schedule by" },
-    "value": { "type": "number", "description": "The constant value, in whatever unit the referencing field expects" },
-    "value_f": { "type": "number", "description": "The constant value as a temperature (F)" },
-    "value_c": { "type": "number", "description": "The constant value as a temperature (C)" },
+    "value": { "type": "number", "description": "The constant value, or with hours or a season the value in them (1 when not given), in whatever unit the referencing field expects" },
+    "value_f": { "type": "number", "description": "The value as a temperature (F)" },
+    "value_c": { "type": "number", "description": "The value as a temperature (C)" },
+    "off_value": { "type": "number", "description": "With hours or a season, the value outside them (0 when not given). Not for a constant schedule. When either of value and off_value is given as a temperature, both are needed: a temperature has no default." },
+    "off_value_f": { "type": "number", "description": "The value outside the hours and the season as a temperature (F)" },
+    "off_value_c": { "type": "number", "description": "The value outside the hours and the season as a temperature (C)" },
+    "hours": {
+      "type": "object",
+      "description": "The hours the schedule holds value, by day, each as a start and an end in decimal hours (17.25 is 5:15pm). A day that is left out holds off_value all day. An end at or before the start runs past midnight into the next day, whichever day that is (Friday's into Saturday); a start of 0 with an end of 24 is the whole day. A holiday holds off_value all day. The summer and winter design days keep the weekday hours, whatever the season. Without hours, every hour of every day in the season holds value.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "weekday": { "$ref": "#/$defs/scheduleHours" },
+        "saturday": { "$ref": "#/$defs/scheduleHours" },
+        "sunday": { "$ref": "#/$defs/scheduleHours" }
+      }
+    },
+    "season": {
+      "type": "object",
+      "description": "The part of the year the schedule holds value in its hours, from the start day through the end day. The rest of the year it holds off_value. A start after the end runs over the new year (start_month 10 with end_month 4 is October through April). It applies by calendar day: a day in the season keeps its whole profile, the hours past midnight of the day before included.",
+      "additionalProperties": false,
+      "required": ["start_month", "end_month"],
+      "properties": {
+        "start_month": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Month the season starts in (1 is January)" },
+        "start_day": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Day of start_month the season starts on. The first when not given." },
+        "end_month": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Month the season ends in" },
+        "end_day": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Day of end_month the season ends on, itself in the season. The last day of the month when not given." }
+      }
+    },
     "type_limits": { "type": "string", "description": "Schedule type limits to apply: a standard limit (Dimensionless, Temperature, Humidity Ratio, Fraction, OnOff, Activity; case does not matter) or the name of schedule type limits already in the model. Any other name is refused.", "examples": ["Temperature", "Fraction", "OnOff", "Dimensionless"] },
-    "constant_object": { "type": "boolean", "description": "Create a Schedule:Constant rather than a schedule ruleset. Required when an EnergyManagementSystem actuator drives the schedule, which a ruleset cannot be." }
+    "constant_object": { "type": "boolean", "description": "Create a Schedule:Constant rather than a schedule ruleset. Required when an EnergyManagementSystem actuator drives the schedule, which a ruleset cannot be. A Schedule:Constant holds one value, so not with hours or a season." }
+  },
+  "allOf": [
+    {
+      "if": { "not": { "anyOf": [{ "required": ["hours"] }, { "required": ["season"] }] } },
+      "then": {
+        "anyOf": [{ "required": ["value"] }, { "required": ["value_f"] }, { "required": ["value_c"] }],
+        "not": { "anyOf": [{ "required": ["off_value"] }, { "required": ["off_value_f"] }, { "required": ["off_value_c"] }] }
+      },
+      "else": { "not": { "required": ["constant_object"], "properties": { "constant_object": { "const": true } } } }
+    }
+  ]
+},
+
+"scheduleHours": {
+  "type": "object",
+  "description": "The hours of a day a schedule holds its value, in decimal hours.",
+  "additionalProperties": false,
+  "required": ["start", "end"],
+  "properties": {
+    "start": { "type": "number", "minimum": 0, "exclusiveMaximum": 24, "description": "Time the value starts, e.g. 6.5 for 6:30am" },
+    "end": { "type": "number", "exclusiveMinimum": 0, "maximum": 24, "description": "Time the value ends. At or before the start, it is on the next day." }
   }
 },
 

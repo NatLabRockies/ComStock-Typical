@@ -126,6 +126,164 @@ class SpecReadback
   FAN = { 'fan_total_eff' => :fanTotalEfficiency, 'motor_eff' => :motorEfficiency, 'pressure_rise_inh2o' => :pressureRise,
           'max_airflow_cfm' => :maximumFlowRate }.freeze
 
+  # What a schedules entry with hours or a season says its schedule holds, from what the keys mean:
+  # at a time of a date the schedule holds value when the date is in the season and the time is in
+  # the hours of its day, or in those of the day before that run past midnight, and off_value
+  # otherwise. A time is a minute of the day, 1 to 1440: the minute that ends then, as an
+  # EnergyPlus schedule counts.
+  module Profile
+    WEEK = %w[Monday Tuesday Wednesday Thursday Friday Saturday Sunday].freeze
+    DAYS = { 'weekday' => WEEK.first(5), 'saturday' => ['Saturday'], 'sunday' => ['Sunday'] }.freeze
+    MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].freeze
+    # the times of a day a reader samples that looks at whole days
+    TIMES = (15..1425).step(30).to_a.freeze
+
+    def self.profile?(entry)
+      entry.key?('hours') || entry.key?('season')
+    end
+
+    # @return [Array<Float>] value and off_value, a temperature in C
+    def self.values(entry)
+      [['value', 1.0], ['off_value', 0.0]].map do |stem, default|
+        fahrenheit = entry["#{stem}_f"]
+        fahrenheit.nil? ? (entry["#{stem}_c"] || entry[stem] || default).to_f : OpenStudio.convert(fahrenheit.to_f, 'F', 'C').get
+      end
+    end
+
+    # @return [Array<Integer>, nil] the start and the end of a day's hours in minutes, or nil for a day with none
+    def self.span(entry, day_name)
+      day = (entry['hours'] || {})[DAYS.keys.find { |key| DAYS[key].include?(day_name) }]
+      return nil unless day.is_a?(Hash) && day['start'].is_a?(Numeric) && day['end'].is_a?(Numeric)
+
+      [(day['start'] * 60).round, (day['end'] * 60).round]
+    end
+
+    def self.in_hours?(entry, day_name, time)
+      return true unless entry.key?('hours')
+
+      from, to = span(entry, day_name)
+      return true if from && time > from && (to <= from || time <= to)
+
+      before_from, before_to = span(entry, WEEK[WEEK.index(day_name) - 1])
+      !before_from.nil? && before_to <= before_from && time <= before_to
+    end
+
+    # @return [Integer, nil] the day of the year a season starts or ends on, or nil when the season does not give one
+    def self.season_day(entry, edge, year)
+      season = entry['season']
+      month = season["#{edge}_month"]
+      return nil unless month.is_a?(Integer) && month.between?(1, 12)
+
+      last = MONTH_DAYS[month - 1] + (month == 2 && year.isLeapYear ? 1 : 0)
+      day = season.fetch("#{edge}_day", edge == 'start' ? 1 : last)
+      day.is_a?(Integer) && day.between?(1, last) ? year.makeDate(month, day).dayOfYear : nil
+    end
+
+    def self.in_season?(entry, date, year)
+      return true unless entry.key?('season')
+
+      first = season_day(entry, 'start', year)
+      last = season_day(entry, 'end', year)
+      return false if first.nil? || last.nil?
+
+      first <= last ? date.dayOfYear.between?(first, last) : date.dayOfYear >= first || date.dayOfYear <= last
+    end
+
+    def self.on?(entry, date, time, year)
+      in_season?(entry, date, year) && in_hours?(entry, date.dayOfWeek.valueName, time)
+    end
+
+    # @return [Array<OpenStudio::Date>] the days of the year from one to another, counted round the year
+    def self.dates(year, from, to)
+      length = year.isLeapYear ? 366 : 365
+      (from..to).map { |day| year.makeDate(((day - 1) % length) + 1) }
+    end
+
+    # @return [Array<OpenStudio::Date>] a week to sample: the first of the season, or the second of January
+    def self.week(entry, year)
+      first = entry.key?('season') ? season_day(entry, 'start', year) : nil
+      first ||= 8
+      dates(year, first, first + 6)
+    end
+
+    # Compare the schedule with its entry at each [date, time].
+    #
+    # @return [Array] [value, value] when they agree at every one, so that the row passes; otherwise
+    #   the value and what was found in its place
+    def self.compare(entry, schedule, year, points, value)
+      return [value, 'no time the key applies at was found to sample'] if points.empty?
+
+      on, off = values(entry)
+      differing = points.filter_map do |date, time|
+        expected = on?(entry, date, time, year) ? on : off
+        actual = schedule.getDaySchedules(date, date).first.getValue(OpenStudio::Time.new(0, time / 60, time % 60, 0))
+        (expected - actual).abs > 1e-6 ? [date, time, expected, actual] : nil
+      end
+      return [value, value] if differing.empty?
+
+      date, time, expected, actual = differing.first
+      at = format('%<month>d/%<day>d %<hour>d:%<minute>02d', month: date.monthOfYear.value, day: date.dayOfMonth, hour: time / 60, minute: time % 60)
+      [value, "#{actual} for #{expected} at #{at}, and at #{differing.size - 1} more of #{points.size} sampled times"]
+    end
+
+    # Compare the schedule with its entry on each date, by whether the day holds value at any time:
+    # what a season decides, whatever the hours are.
+    #
+    # @return [Array] as {compare}
+    def self.compare_days(entry, schedule, year, dates, value)
+      return [value, 'no day the key applies on was found to sample'] if dates.empty?
+
+      on, off = values(entry)
+      differing = dates.filter_map do |date|
+        expected = TIMES.any? { |time| on?(entry, date, time, year) }
+        day = schedule.getDaySchedules(date, date).first
+        held = TIMES.map { |time| day.getValue(OpenStudio::Time.new(0, time / 60, time % 60, 0)) }
+        actual = held.any? { |sample| (sample - on).abs < (sample - off).abs }
+        expected == actual ? nil : [date, actual]
+      end
+      return [value, value] if differing.empty?
+
+      date, actual = differing.first
+      [value, "#{actual ? 'on' : 'off all day'} on #{date.monthOfYear.value}/#{date.dayOfMonth}, and not as the season has it on #{differing.size - 1} more of #{dates.size} sampled days"]
+    end
+  end
+
+  # a day's start or end: just before and just after it, on each such day of a sampled week
+  PROFILE_HOUR = custom do |schedule, value, env|
+    year = env[:model].getYearDescription
+    time = value.is_a?(Numeric) ? (value * 60).round : nil
+    times = time.nil? ? [] : [time - 1, time + 1].select { |minute| minute.between?(1, 1440) }
+    days = Profile::DAYS.fetch(env[:context].split('.').last)
+    dates = Profile.week(env[:entry], year).select { |date| days.include?(date.dayOfWeek.valueName) }
+    Profile.compare(env[:entry], schedule, year, dates.product(times), value)
+  end
+  PROFILE_HOURS = { 'start' => PROFILE_HOUR, 'end' => PROFILE_HOUR }.freeze
+
+  # a season's start or end: which days of the week before and the week after it are on
+  PROFILE_SEASON = lambda do |edge|
+    custom do |schedule, value, env|
+      year = env[:model].getYearDescription
+      day = Profile.season_day(env[:entry], edge, year)
+      dates = day.nil? ? [] : Profile.dates(year, day - 7, day + 7)
+      Profile.compare_days(env[:entry], schedule, year, dates, value)
+    end
+  end
+
+  # value or off_value: the times of a sampled week the schedule should hold it. A constant
+  # schedule holds its value all the time.
+  PROFILE_VALUE = lambda do |held|
+    custom do |schedule, value, env|
+      entry = env[:entry]
+      unless Profile.profile?(entry)
+        limits = OpenstudioStandards::Schedules.schedule_get_min_max(schedule)
+        next [value, limits['min'] == limits['max'] ? limits['min'] : [limits['min'], limits['max']]]
+      end
+      year = env[:model].getYearDescription
+      points = Profile.week(entry, year).product(Profile::TIMES).select { |date, time| Profile.on?(entry, date, time, year) == held }
+      Profile.compare(entry, schedule, year, points, value)
+    end
+  end
+
   # context => key => reader. A context is a component's obj_type, 'spm <spm_type>', or the path of a
   # block of the spec without its indices. A reader is the name of the getter on the object the
   # context describes, or one of the forms above.
@@ -136,10 +294,8 @@ class SpecReadback
       'schema_version' => custom { |_s, value, env| [value, SpecReadback.plain(env[:model].getBuilding.additionalProperties.getFeatureAsString('hvac_schema_version'))] }
     },
     'schedules' => {
-      'value' => custom do |schedule, value, _env|
-        limits = OpenstudioStandards::Schedules.schedule_get_min_max(schedule)
-        [value, limits['min'] == limits['max'] ? limits['min'] : [limits['min'], limits['max']]]
-      end,
+      'value' => PROFILE_VALUE.call(true),
+      'off_value' => PROFILE_VALUE.call(false),
       # the name of limits already in the model, or a standard kind of limits, which is made under another name
       'type_limits' => custom do |schedule, value, _env|
         limits = SpecReadback.plain_object(schedule.scheduleTypeLimits)
@@ -150,6 +306,13 @@ class SpecReadback
           [kind, [SpecReadback.plain(limits.lowerLimitValue), SpecReadback.plain(limits.upperLimitValue), SpecReadback.plain(limits.numericType)]]
         end
       end
+    },
+    'schedules.hours.weekday' => PROFILE_HOURS,
+    'schedules.hours.saturday' => PROFILE_HOURS,
+    'schedules.hours.sunday' => PROFILE_HOURS,
+    'schedules.season' => {
+      'start_month' => PROFILE_SEASON.call('start'), 'start_day' => PROFILE_SEASON.call('start'),
+      'end_month' => PROFILE_SEASON.call('end'), 'end_day' => PROFILE_SEASON.call('end')
     },
     'plant_loop_info' => { 'load_distribution_scheme' => :loadDistributionScheme },
     'plant_loop_info.design_info' => {
@@ -317,7 +480,7 @@ class SpecReadback
       Array(spec[section]).each_with_index do |entry, index|
         path = "#{section}[#{index}]"
         subject = SpecReadback.typed(SpecReadback.plain_object(finder.call(@model, entry[name_key].to_s)))
-        env = { section => subject }
+        env = { section => subject, entry: entry }
         env[:zone] = subject if section == 'zone_info'
         env[:loop] = subject if section.end_with?('loop_info', 'system_info')
         locate(path, section, name_key, entry[name_key], subject) if entry.key?(name_key)
@@ -460,7 +623,7 @@ class SpecReadback
     return @rows << Row.new(path, context, key, value, 'missing', value, nil) if subject.nil? && context != 'spec'
 
     @used |= [listed]
-    expected, actual = reader.is_a?(Symbol) ? [:converted, SpecReadback.read(subject, reader)] : reader.call(subject, value, env.merge(model: @model, key: key))
+    expected, actual = reader.is_a?(Symbol) ? [:converted, SpecReadback.read(subject, reader)] : reader.call(subject, value, env.merge(model: @model, key: key, context: context))
     expected = SpecReadback.si(key, value) if expected == :converted
     expected = SCHEDULE_SENTINELS.fetch(expected, expected) if key.end_with?('sch_name', 'schedule_name')
     @rows << Row.new(path, context, key, value, same?(expected, actual) ? 'ok' : 'dropped', expected, actual)
