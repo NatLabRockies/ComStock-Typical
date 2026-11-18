@@ -78,9 +78,9 @@ module OpenstudioStandards
         end
         unless periods[DESIGN_DAY].empty?
           # setting a design day schedule copies the one given, so each is set and then filled
-          ruleset.setSummerDesignDaySchedule(ruleset.summerDesignDaySchedule)
+          CheckedSetters.checked(ruleset).setSummerDesignDaySchedule(ruleset.summerDesignDaySchedule)
           fill(ruleset.summerDesignDaySchedule, "#{name} Summer Design Day", periods[DESIGN_DAY], value, off_value)
-          ruleset.setWinterDesignDaySchedule(ruleset.winterDesignDaySchedule)
+          CheckedSetters.checked(ruleset).setWinterDesignDaySchedule(ruleset.winterDesignDaySchedule)
           fill(ruleset.winterDesignDaySchedule, "#{name} Winter Design Day", periods[DESIGN_DAY], value, off_value)
         end
         ruleset
@@ -224,11 +224,11 @@ module OpenstudioStandards
         day_schedule.clearValues
         at = 0
         periods.each do |from, to|
-          day_schedule.addValue(time(from), off_value) if from > at
-          day_schedule.addValue(time(to), value)
+          CheckedSetters.checked(day_schedule, :off_value).addValue(time(from), off_value) if from > at
+          CheckedSetters.checked(day_schedule, :value).addValue(time(to), value)
           at = to
         end
-        day_schedule.addValue(time(DAY_MINUTES), off_value) if at < DAY_MINUTES
+        CheckedSetters.checked(day_schedule, :off_value).addValue(time(DAY_MINUTES), off_value) if at < DAY_MINUTES
         nil
       end
 
