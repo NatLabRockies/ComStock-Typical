@@ -123,4 +123,56 @@ class TestHVACCreatorPostSteps < Minitest::Test
     flat = OpenstudioStandards::HVAC::PostSteps.flatten_plant_loops(loops)
     assert_equal(%w[Primary Secondary], flat.map { |l| l[:name] })
   end
+
+  def condenser_loop(spec_loops) = spec_loops.find { |l| l[:name] == 'Condenser Loop' }
+
+  def economizer_warnings(spec)
+    context = @hvac.apply_hvac(@model, spec)
+    context.messages.select { |m| m[:level] == OpenStudio::Warn }.map { |m| m[:message] }.grep(/waterside_economizer/)
+  end
+
+  # The shared method sets the condenser loop's setpoint to 42 F so the tower can make water cold
+  # enough to economize with. A spec that gives the condenser loop another setpoint is told so.
+  def test_waterside_economizer_warns_about_a_scheduled_condenser_setpoint_it_replaces
+    spec = plant_spec { |loops| chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop' } }
+    warnings = economizer_warnings(spec)
+    assert_equal(1, warnings.size)
+    assert_match(/plant loop 'CHW Loop': its waterside_economizer sets the setpoint of condenser loop 'Condenser Loop' to 42.0 F, replacing the Scheduled manager's spm_temp/,
+                 warnings.first)
+    manager = @model.getPlantLoopByName('Condenser Loop').get.supplyOutletNode.setpointManagers.first.to_SetpointManagerScheduled.get
+    assert_in_delta(OpenStudio.convert(42.0, 'F', 'C').get, OpenstudioStandards::Schedules.schedule_get_min_max(manager.schedule)['max'], 0.01)
+  end
+
+  def test_waterside_economizer_warns_about_a_follow_outdoor_air_minimum_it_replaces
+    spec = plant_spec do |loops|
+      chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop' }
+      condenser_loop(loops)[:controls] = [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb', min_setpt_f: 70.0, max_setpt_f: 85.0 }]
+    end
+    warnings = economizer_warnings(spec)
+    assert_equal(1, warnings.size)
+    assert_match(/replacing the FollowOutdoorAir manager's min_setpt/, warnings.first)
+    manager = @model.getSetpointManagerFollowOutdoorAirTemperatures.first
+    assert_in_delta(OpenStudio.convert(42.0, 'F', 'C').get, manager.minimumSetpointTemperature, 0.01)
+    # the maximum is not the economizer's to set
+    assert_in_delta(OpenStudio.convert(85.0, 'F', 'C').get, manager.maximumSetpointTemperature, 0.01)
+  end
+
+  def test_waterside_economizer_is_silent_about_a_condenser_setpoint_it_leaves_as_given
+    [[{ spm_type: 'Scheduled', spm_temp_f: 42.0 }],
+     [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb', min_setpt_f: 42.0, max_setpt_f: 85.0 }],
+     [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb' }]].each do |controls|
+      @model = OpenStudio::Model::Model.new
+      spec = plant_spec do |loops|
+        chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop' }
+        condenser_loop(loops)[:controls] = controls
+      end
+      assert_empty(economizer_warnings(spec), "controls #{controls}")
+    end
+  end
+
+  def test_strict_apply_refuses_a_condenser_setpoint_the_waterside_economizer_replaces
+    spec = plant_spec { |loops| chw_loop(loops)[:waterside_economizer] = { condenser_loop_name: 'Condenser Loop' } }
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(@model, spec, strict: true) }
+    assert_match(/strict HVAC creator spec: plant loop 'CHW Loop': its waterside_economizer sets the setpoint/, error.message)
+  end
 end

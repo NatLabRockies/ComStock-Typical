@@ -422,7 +422,7 @@
         "waterside_economizer": {
           "type": "object",
           "unevaluatedProperties": false,
-          "description": "Adds a waterside economizer heat exchanger. Declared on the chilled water loop it serves.",
+          "description": "Adds a waterside economizer heat exchanger. Declared on the chilled water loop it serves. Sets the condenser loop's setpoint to 42 F (the minimum of a FollowOutdoorAir manager, the schedule of a Scheduled one), so the tower makes water cold enough to economize with; a condenser loop spec that gives another value there is warned about.",
           "required": ["condenser_loop_name"],
           "properties": {
             "condenser_loop_name": { "type": "string", "description": "Condenser water loop the economizer draws on" },
