@@ -289,6 +289,9 @@ class SchemaKeyProbe
   def string_for(key, parent)
     case key
     when 'zone_name' then parent == 'zone_info' ? 'Zone 1' : 'Zone 2'
+    when 'zone_group' then 'Group 1'
+    when 'stories' then 'Story 1'
+    when 'stories_exclude' then 'Story 2'
     when /zone_names?\z/, /control_zone/, /plenum/, 'mixing_source' then 'Zone 2'
     when /air_loop/ then 'Air Loop 1'
     when 'cu_name' then 'CU 1'
@@ -441,15 +444,21 @@ class SchemaKeyProbe
   # Building
   # ---------------------------------------------------------------------------------------------
 
-  # A model with what the generated names refer to: two zones, three plant loops, an air loop with
-  # an outdoor air system, a VRF condensing unit and a schedule.
+  # A model with what the generated names refer to: two zones (the first the one zone of a zone
+  # group, on the first of two stories), three plant loops, an air loop with an outdoor air system,
+  # a VRF condensing unit and a schedule.
   def fixture_model
     model = OpenStudio::Model::Model.new
+    stories = ['Story 1', 'Story 2'].map { |name| OpenStudio::Model::BuildingStory.new(model).tap { |story| story.setName(name) } }
     ['Zone 1', 'Zone 2'].each do |name|
       zone = OpenStudio::Model::ThermalZone.new(model)
       zone.setName(name)
       space = OpenStudio::Model::Space.new(model)
       space.setThermalZone(zone)
+      if name == 'Zone 1'
+        zone.additionalProperties.setFeature('zone_group', 'Group 1')
+        space.setBuildingStory(stories.first)
+      end
       # occupancy, for controls that follow it
       people = OpenStudio::Model::People.new(OpenStudio::Model::PeopleDefinition.new(model))
       people.setSpace(space)
@@ -667,6 +676,9 @@ class SchemaKeyProbe
         spec['supply_branches'] << [{ 'obj_type' => 'PlantComponentTemperatureSource', 'name' => 'Probe Ground Source' }]
       end,
       'zone_info' => lambda do |spec|
+        # the story filters and quantities belong to a zone group entry, which names no zone
+        spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
+        spec.delete('zone_name') if spec.key?('zone_group')
         terminal = spec['air_terminal_info'] or next
         type = terminal['air_terminal_type'].to_s
         terminal_fixup(terminal)

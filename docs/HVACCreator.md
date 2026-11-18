@@ -191,8 +191,9 @@ Objects are wired together by name, not by nesting:
   plant loop a coil or chiller connects to
 - `air_loop_name` — the air loop a zone's terminal attaches to
 - `cu_name` — the condensing unit a variable refrigerant flow terminal belongs to
-- `zone_name`, `control_zone_name`, and `air_path`'s `return_plenum`, `supply_plenum` and
-  `mixing_source` — thermal zones
+- `zone_name`, `control_zone_name`, `master_zone_name`, `zone_names`, and `air_path`'s
+  `return_plenum`, `supply_plenum` and `mixing_source` — thermal zones, by name or by
+  [zone group](#zone-groups)
 - `*_sch_name` — schedules
 
 A name the spec gives an object (`name`, and the keys that name a part an object makes, such as
@@ -210,6 +211,111 @@ names.
 A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
 model, which is how a spec can extend a model that already has systems in it. A name found there
 is accepted without comment; a name found in neither place is an error naming the reference.
+
+## Zone groups
+
+The geometry that zones a building names the zones itself (`Zone Story B1 Office`) and tags each
+with the zone group it belongs to, as the `zone_group` additional property of the thermal zone. A
+spec written before the geometry exists cannot know the zone names, and equipment described for
+"the offices" would have to be repeated for every office zone. So a spec may select zones by their
+group in place of naming them.
+
+### One entry for the zones of a group
+
+A `zone_info` entry carries `zone_group` in place of `zone_name`, and is built once for each zone
+that carries the group:
+
+```json
+{ "zone_group": "Office", "air_loop_name": "Office AHU",
+  "air_terminal_info": { "air_terminal_type": "AirTerminalSingleDuctVAVNoReheat" },
+  "zone_equipment": [ { "obj_type": "FanZoneExhaust", "name": "Office Exhaust EF-1/2/3",
+                        "max_airflow_cfm": 2600.0, "pressure_rise_inh2o": 0.5 } ] }
+```
+
+- **Stories.** `stories` keeps only the zones on the named building stories and `stories_exclude`
+  drops them, by `BuildingStory` name (`"Story B1"`). A zone is on a story when one of its spaces
+  is. Equipment that differs by story gets one entry per case: one with `"stories": ["Story B1"]`
+  and one with `"stories_exclude": ["Story B1"]`.
+- **Names.** The name of every object the entry makes gets ` - <zone name>` appended, so each
+  zone's objects have names of their own: `name` at any depth (the terminal, each unit, its fans
+  and coils, a curve), `coil_name`, `heating_coil_name`, `cooling_coil_name` and `controller_name`.
+  An inlet mixer's `unit_name` follows the unit it names. Names that refer to something else
+  (loops, schedules, condensing units, zones) are kept.
+- **Quantities.** The entry describes the group, so its absolute quantities are the group's and
+  each zone gets a share. `quantities` says what they are the total of:
+
+  | `quantities` | A quantity is | A zone gets |
+  |---|---|---|
+  | `group_total` (default) | the total for the whole group, whichever zones the entry selects | its floor area share of the whole group |
+  | `selection_total` | the total for the zones this entry selects | its floor area share of those zones |
+  | `per_zone` | the value of each zone | the value as written |
+
+  With `group_total`, two entries for different stories of one group that both state the group's
+  2,600 cfm of exhaust add up to 2,600 cfm. Use `selection_total` for equipment that belongs to the
+  selected stories alone (the basement's fan coils).
+
+**What is split.** An absolute quantity is an air or water flow, a capacity or a power:
+
+| Split between the zones | Given to each zone as written |
+|---|---|
+| keys ending `_cfm`, `_m3s`, `_gpm`, `_btuh`, `_w`, `_bhp` | rates, which have `_per_` in the key: `w_per_cfm`, `w_per_gpm`, `flow_per_area_m3s`, `vent_per_occupant_m3s` |
+| a coil's `ua_ip` and `ua_si` | temperatures, temperature differences, pressures and pump head |
+| `capacity_gj` | efficiencies, COPs, fractions, ratios, priorities |
+| | counts and lengths: `num_beams`, `beam_len_*`, `circuit_length_m` (give one zone's value, or leave them to be sized) |
+
+Both units of a quantity are split when both are given. A value left out is autosized per zone, as
+in any entry.
+
+**Floor area and multipliers.** A share is the zone's floor area over the total floor area. A zone
+with a multiplier stands for that many zones: its floor area counts that many times in the total,
+and its objects get the share of one of them, because EnergyPlus multiplies a zone's equipment
+with the zone. A 600 cfm fan stated for three office zones of 100, 200 (multiplier 2) and 100 m2
+becomes fans of 100, 200 and 100 cfm, which the simulation runs as 600 cfm. A group with no floor
+area is shared equally.
+
+### A zone group in place of a zone name
+
+Every other key that names a zone takes a selector object in place of the name, with the same
+`zone_group`, `stories` and `stories_exclude`:
+
+```json
+"air_path": { "return_plenum": { "zone_group": "Plenum" } }
+"supply_water_temperature_control": { "strategy": "zone_demand", "zone_names": [ { "zone_group": "Office" }, "Lobby" ] }
+"control_zone_name": { "zone_group": "Lobby", "stories": ["Story ground"] }
+```
+
+- In a list of zones (`zone_names`) a selector stands for every zone it selects.
+- Where one zone is meant (`control_zone_name`, `master_zone_name`, `return_plenum`,
+  `supply_plenum`, `mixing_source`) the selector must select one zone, and is refused with the
+  zones it selects when it does not.
+- In a zone's own `air_path`, a selector that selects several zones means the one on that zone's
+  story: `"return_plenum": { "zone_group": "Plenum" }` in an entry for the offices gives each
+  office the plenum of its story.
+
+### What is refused
+
+Each of these raises, naming the `zone_info` entry: a group no zone carries (the message lists the
+groups the model has), a story the model does not have (it lists the stories), story filters that
+leave no zone, an entry with both `zone_name` and `zone_group`, and `stories`, `stories_exclude` or
+`quantities` on an entry that names its zone. A `zone_name` that is not a zone and is the name of
+a zone group says so. Nothing stops two entries from selecting the same zone, as nothing stops two
+entries naming it.
+
+A key of a zone group entry counts as read when the build of any of its zones read it, and an
+unread key is reported once, at the entry's path.
+
+### The spec with zone names
+
+`OpenstudioStandards::HVAC.resolve_zone_groups(model, spec)` returns the spec `apply_hvac` builds
+from one with selectors: every zone group entry replaced by its per-zone entries, with the names
+and the shares they are built with, and every other selector by a zone name. It is a plain spec
+that holds zone names only, and applying it builds the same model. Use it to see what an entry
+stands for in a given building, or to hand a tool a spec that needs no zone groups.
+
+```ruby
+resolved = OpenstudioStandards::HVAC.resolve_zone_groups(model, spec)
+File.write('resolved_hvac_spec.json', JSON.pretty_generate(resolved))
+```
 
 ## Topology
 

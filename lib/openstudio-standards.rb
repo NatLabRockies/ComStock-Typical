@@ -129,6 +129,7 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/creator/checked_setters'
   require_relative 'openstudio-standards/hvac/creator/spec_hash'
   require_relative 'openstudio-standards/hvac/creator/quantities'
+  require_relative 'openstudio-standards/hvac/creator/zone_groups'
   require_relative 'openstudio-standards/hvac/creator/coefficients'
   require_relative 'openstudio-standards/hvac/creator/context'
   require_relative 'openstudio-standards/hvac/creator/component_factory'

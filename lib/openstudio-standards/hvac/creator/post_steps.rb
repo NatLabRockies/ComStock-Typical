@@ -130,11 +130,11 @@ module OpenstudioStandards
 
       # Resolve the thermal zones a zone-demand strategy references.
       #
-      # @param spec [Hash] a spec carrying +zone_names+
+      # @param spec [Hash] a spec carrying +zone_names+: zone names and zone group selectors
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [Array<OpenStudio::Model::ThermalZone>] the resolved zones
       def self.zones_for(spec, context)
-        (spec[:zone_names] || []).map { |name| context.zone(name) }
+        context.zones(spec[:zone_names])
       end
 
       # Resolve an outdoor-air-reset temperature to degrees Fahrenheit, as the wrapped library

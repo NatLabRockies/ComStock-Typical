@@ -34,13 +34,23 @@ module OpenstudioStandards
         'AirLoopHVACUnitarySystem'
       ].freeze
 
-      # Apply the zone HVAC for one zone spec.
+      # Apply the zone HVAC for one zone spec: to the zone it names, or to each zone of the zone
+      # group it selects (see {build_group}).
       #
       # @param spec [Hash] a zoneHvac spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [OpenStudio::Model::ThermalZone] the zone
+      # @return [OpenStudio::Model::ThermalZone, Array<OpenStudio::Model::ThermalZone>] the zone, or
+      #   the zones of a zone group entry
+      # @raise [ArgumentError] when a key that belongs to a zone group selector is given without one
       def self.build(spec, context)
         spec = ComponentFactory.deep_symbolize(spec)
+        return build_group(spec, context) if spec.key?(:zone_group)
+
+        (ZoneGroups::ENTRY_KEYS - [:zone_group]).each do |key|
+          next unless spec.key?(key)
+
+          raise ArgumentError, "#{key} belongs to a zone group entry, and this entry names the zone '#{spec[:zone_name]}'; select its zones with zone_group"
+        end
         zone = context.zone(spec[:zone_name])
 
         terminal = attach_terminal(zone, spec, context) if spec[:air_loop_name] && spec[:air_terminal_info]
@@ -52,6 +62,19 @@ module OpenstudioStandards
         apply_air_path(zone, spec, context)
 
         zone
+      end
+
+      # Apply a zone group entry: build its copy for each zone the group selects (see
+      # {ZoneGroups.expand} for what a copy takes from the entry). A copy is read at the entry's own
+      # spec path, so a key counts as read when the build of any zone read it.
+      #
+      # @param spec [Hash] a zoneHvac spec with zone_group
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [Array<OpenStudio::Model::ThermalZone>] the zones, in zone name order
+      def self.build_group(spec, context)
+        ZoneGroups.expand(spec, context.model).map do |zone_spec|
+          build(spec.respond_to?(:rewrap) ? spec.rewrap(zone_spec) : zone_spec, context)
+        end
       end
 
       # Attach a zone control humidistat (with humidifying and/or dehumidifying relative-humidity
@@ -98,7 +121,8 @@ module OpenstudioStandards
       #
       # Plenums attach only once the zone is on an air loop, so a rejected plenum raises rather than
       # leaving the zone without one. A top-level +return_plenum_name+ is the key the legacy system
-      # composers used and is still read.
+      # composers used and is still read. A plenum or mixing source given as a zone group selector
+      # that selects several zones is the one on this zone's story.
       #
       # @param zone [OpenStudio::Model::ThermalZone] the zone
       # @param spec [Hash] the zoneHvac spec
@@ -109,8 +133,8 @@ module OpenstudioStandards
         path = spec[:air_path] || {}
         return_plenum = path[:return_plenum] || spec[:return_plenum_name]
         on_loop = 'a zone takes a plenum only once it is on an air loop'
-        checked(zone, 'air_path.return_plenum', hint: on_loop).setReturnPlenum(context.zone(return_plenum)) if return_plenum
-        checked(zone, 'air_path.supply_plenum', hint: on_loop).setSupplyPlenum(context.zone(path[:supply_plenum])) if path[:supply_plenum]
+        checked(zone, 'air_path.return_plenum', hint: on_loop).setReturnPlenum(context.zone(return_plenum, near: zone)) if return_plenum
+        checked(zone, 'air_path.supply_plenum', hint: on_loop).setSupplyPlenum(context.zone(path[:supply_plenum], near: zone)) if path[:supply_plenum]
         apply_zone_mixing(zone, path, context) if path[:mixing_source]
         nil
       end
@@ -125,7 +149,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ZoneMixing] the zone mixing object
       # @raise [ArgumentError] when exhaust_from_source is asked for without a flow
       def self.apply_zone_mixing(zone, path, context)
-        source = context.zone(path[:mixing_source])
+        source = context.zone(path[:mixing_source], near: zone)
         mixing = OpenStudio::Model::ZoneMixing.new(zone)
         mixing.setName("#{zone.name} Mixing from #{source.name}")
         checked(mixing).setSourceZone(source)

@@ -302,12 +302,16 @@ class SpecReadback
     @used = []
   end
 
+  # A spec that selects zones by zone group is read back as the spec with zone names it stands for
+  # (HVAC.resolve_zone_groups): one zone_info entry per zone, with that zone's share of each
+  # absolute quantity. The rows' paths are those of the resolved spec.
+  #
   # @param spec [Hash] the spec the model was built from, with string or symbol keys
   # @return [Array<Row>] one row per value of the spec
   def check(spec)
     @rows = []
     @found = {}
-    spec = stringify(spec)
+    spec = stringify(OpenstudioStandards::HVAC.resolve_zone_groups(@model, spec))
     block(spec.reject { |key, _| SECTIONS.key?(key) || key.end_with?('_info') }, 'spec', nil, {}, 'spec')
     SECTIONS.each do |section, (name_key, finder)|
       Array(spec[section]).each_with_index do |entry, index|

@@ -148,6 +148,15 @@ module OpenstudioStandards
         @path.empty? ? key.to_s : "#{@path}.#{key}"
       end
 
+      # Wrap an object a builder derived from this one (a zone group entry's copy for one zone) at
+      # this object's path, so that a key the builders read in the copy counts as read here.
+      #
+      # @param derived [Hash] the derived spec object
+      # @return [SpecHash] the derived object, wrapped
+      def rewrap(derived)
+        SpecHash.wrap(derived, @audit, @path)
+      end
+
       # Read a key without counting it as a read.
       alias peek []
 

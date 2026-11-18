@@ -131,16 +131,33 @@ module OpenstudioStandards
         end
       end
 
-      # Resolve a thermal zone by name. Zones pre-exist in the model geometry.
+      # Resolve a thermal zone from a zone name, or from a zone group selector that selects one zone
+      # (see {ZoneGroups.one}). Zones pre-exist in the model geometry.
       #
-      # @param name [String] the zone name
+      # @param reference [String, Hash] the zone name, or a selector (zone_group, stories, stories_exclude)
+      # @param near [OpenStudio::Model::ThermalZone, nil] the zone being built: of several zones a
+      #   selector selects, the one on its story is meant
       # @return [OpenStudio::Model::ThermalZone] the zone
-      # @raise [ArgumentError] when the zone is not present in the model
-      def zone(name)
-        result = @model.getThermalZoneByName(name.to_s)
-        raise ArgumentError, "thermal zone '#{name}' is not present in the model" unless result.is_initialized
+      # @raise [ArgumentError] when the zone is not present in the model, or a selector does not
+      #   come down to one zone
+      def zone(reference, near: nil)
+        return ZoneGroups.one(@model, reference, near: near) if reference.is_a?(Hash)
 
-        result.get
+        result = @model.getThermalZoneByName(reference.to_s)
+        return result.get if result.is_initialized
+
+        hint = ZoneGroups.groups(@model).key?(reference.to_s) ? '; it is the name of a zone group, which zone_group selects' : ''
+        raise ArgumentError, "thermal zone '#{reference}' is not present in the model#{hint}"
+      end
+
+      # Resolve a list of thermal zones, each given as a zone name or as a zone group selector, which
+      # stands for every zone it selects.
+      #
+      # @param references [Array<String, Hash>, nil] zone names and selectors
+      # @return [Array<OpenStudio::Model::ThermalZone>] the zones, in the order given
+      # @raise [ArgumentError] when a zone is not present in the model or a selector selects none
+      def zones(references)
+        (references || []).flat_map { |reference| reference.is_a?(Hash) ? ZoneGroups.select(@model, reference).first : [zone(reference)] }
       end
 
       # Resolve a schedule by name, creating a constant schedule only when a fallback is given.

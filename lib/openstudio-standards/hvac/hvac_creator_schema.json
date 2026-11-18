@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openstudio-standards.nrel.gov/schemas/hvac_creator_schema.json",
   "title": "OpenStudio HVAC Creator Inputs",
-  "description": "Declarative input for building custom HVAC systems in an OpenStudio model. Components are collected into air loops, plant loops, dedicated outdoor air systems, variable refrigerant flow systems, and zone equipment; system architecture is expressed by the ordering and placement of components. Conventions: (1) Physical quantities are given in either IP or SI units using a suffixed key (for example supply_temp_f or supply_temp_c). Each quantity accepts exactly one IP key and one SI key; if both are supplied they must agree within 0.5 percent after conversion. (2) Objects reference one another by name (loops, zones, schedules, condensing units). A reference may only point to an object defined earlier in the build order. (3) Build order: plant loops (primary then secondary), variable refrigerant flow condensing units, air loops, dedicated outdoor air systems, zone equipment (terminals, then zone equipment, sizing, humidistat, air paths), then cross-loop plant features declared on the loops (waterside economizer, two-pipe changeover, supply water temperature control), then energy management system objects.",
+  "description": "Declarative input for building custom HVAC systems in an OpenStudio model. Components are collected into air loops, plant loops, dedicated outdoor air systems, variable refrigerant flow systems, and zone equipment; system architecture is expressed by the ordering and placement of components. Conventions: (1) Physical quantities are given in either IP or SI units using a suffixed key (for example supply_temp_f or supply_temp_c). Each quantity accepts exactly one IP key and one SI key; if both are supplied they must agree within 0.5 percent after conversion. (2) Objects reference one another by name (loops, zones, schedules, condensing units). A reference may only point to an object defined earlier in the build order. A zone may also be selected by its zone group in place of its name (see zoneSelector), and a zone_info entry may be written once for all the zones of a group. (3) Build order: plant loops (primary then secondary), variable refrigerant flow condensing units, air loops, dedicated outdoor air systems, zone equipment (terminals, then zone equipment, sizing, humidistat, air paths), then cross-loop plant features declared on the loops (waterside economizer, two-pipe changeover, supply water temperature control), then energy management system objects.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -51,7 +51,7 @@
     },
     "zone_info": {
       "type": "array",
-      "description": "Zone-level HVAC and terminal definitions.",
+      "description": "Zone-level HVAC and terminal definitions, each for one zone or for the zones of a zone group.",
       "items": { "$ref": "#/$defs/zoneHvac" }
     },
     "ems_info": {
@@ -436,7 +436,7 @@
           "properties": {
             "strategy": { "type": "string", "enum": ["outdoor_air", "zone_demand"] },
             "oat_reset": { "$ref": "#/$defs/oat_reset" },
-            "zone_names": { "type": "array", "items": { "type": "string" }, "description": "Zones driving a zone_demand strategy; each must have a thermostat." }
+            "zone_names": { "type": "array", "items": { "$ref": "#/$defs/zoneReference" }, "description": "Zones driving a zone_demand strategy; each must have a thermostat. A zone group selector stands for every zone it selects." }
           }
         },
         "two_pipe": {
@@ -449,7 +449,7 @@
             "control_strategy": { "type": "string", "enum": ["outdoor_air_lockout", "zone_demand"] },
             "lockout_temperature_f": { "type": "number", "description": "Changeover temperature (F)", "default": 65 },
             "lockout_temperature_c": { "type": "number" },
-            "zone_names": { "type": "array", "items": { "type": "string" }, "description": "Zones driving a zone_demand strategy; each must have a thermostat." }
+            "zone_names": { "type": "array", "items": { "$ref": "#/$defs/zoneReference" }, "description": "Zones driving a zone_demand strategy; each must have a thermostat. A zone group selector stands for every zone it selects." }
           }
         }
       }
@@ -499,7 +499,7 @@
       "properties": {
         "name": { "type": "string" },
         "schedule_name": { "type": "string", "description": "Availability schedule name" },
-        "master_zone_name": { "type": "string", "description": "Zone for the master thermostat location" },
+        "master_zone_name": { "$ref": "#/$defs/zoneReference", "description": "Zone for the master thermostat location" },
         "priority_control_type": { "type": "string", "enum": ["LoadPriority", "ZonePriority", "ThermostatOffsetPriority", "MasterThermostatPriority", "Scheduled"], "description": "Master thermostat priority control type" },
         "cooling_rated_total_capacity_btuh": { "type": "number", "description": "Rated total cooling capacity (Btu/h)" },
         "cooling_rated_total_capacity_w": { "type": "number" },
@@ -519,12 +519,41 @@
       }
     },
 
+    "zoneSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone_group"],
+      "description": "Selects thermal zones by the zone group the building's geometry tagged them with (the zone_group additional property of a ThermalZone), so a spec need not know the zone names.",
+      "properties": {
+        "zone_group": { "type": "string", "description": "The zone group. Selects every ThermalZone that carries it" },
+        "stories": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Keep only the zones on these building stories, by BuildingStory name. A zone is on a story when one of its spaces is" },
+        "stories_exclude": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Drop the zones on these building stories, by BuildingStory name" }
+      }
+    },
+
+    "zoneReference": {
+      "description": "A thermal zone: its name, or a zone group selector. Where one zone is meant the selector must select one zone; in a list of zones it stands for every zone it selects.",
+      "oneOf": [
+        { "type": "string", "description": "Name of the ThermalZone" },
+        { "$ref": "#/$defs/zoneSelector" }
+      ]
+    },
+
     "zoneHvac": {
       "type": "object",
-      "required": ["zone_name"],
       "unevaluatedProperties": false,
+      "description": "The HVAC of one zone (zone_name), or of each zone of a zone group (zone_group). A zone group entry is built once per zone it selects: the name of every object it makes (name, coil_name, heating_coil_name, cooling_coil_name, controller_name) gets ' - <zone name>' appended, and its absolute quantities are split between the zones as quantities says.",
       "properties": {
-        "zone_name": { "type": "string", "description": "Name of the ThermalZone" },
+        "zone_name": { "type": "string", "description": "Name of the ThermalZone. Give this or zone_group" },
+        "zone_group": { "type": "string", "description": "The zone group whose zones this entry is built for: every ThermalZone that carries it as its zone_group additional property. Give this or zone_name" },
+        "stories": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "With zone_group: keep only the zones on these building stories, by BuildingStory name. A zone is on a story when one of its spaces is" },
+        "stories_exclude": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "With zone_group: drop the zones on these building stories, by BuildingStory name" },
+        "quantities": {
+          "type": "string",
+          "enum": ["group_total", "selection_total", "per_zone"],
+          "default": "group_total",
+          "description": "With zone_group: what the entry's absolute quantities are the total of. An absolute quantity is an air or water flow, a capacity or a power (a key ending _cfm, _m3s, _gpm, _btuh, _w or _bhp that is not a rate per something, such as w_per_cfm), a coil's ua_ip or ua_si, or capacity_gj. group_total: the total for the whole zone group, of which each zone gets its floor area share of the whole group, so that entries for different stories of one group that state the same total add up to it. selection_total: the total for the zones this entry selects. per_zone: the value of each zone, not split. A zone multiplier counts: the zone's floor area is counted that many times, and its objects get the share of one of the zones it stands for. Every other number (temperatures, pressures, efficiencies, fractions, rates per flow or area, counts, lengths) is given to each zone as written."
+        },
         "air_loop_name": { "type": "string", "description": "Name of the AirLoopHVAC to attach the air terminal to. When set, air_terminal_info is required and its air_terminal_type selects the terminal." },
         "air_terminal_info": { "$ref": "#/$defs/airTerminalInfo" },
         "zone_equipment": { "type": "array", "items": { "$ref": "#/$defs/zoneEquipmentComponent" }, "description": "Zone-level HVAC equipment (fan coils, water-to-air heat pumps, variable refrigerant flow terminals, and so on)" },
@@ -536,15 +565,24 @@
           "unevaluatedProperties": false,
           "description": "Plenums and zone mixing.",
           "properties": {
-            "return_plenum": { "type": "string", "description": "Name of the return plenum ThermalZone" },
-            "supply_plenum": { "type": "string", "description": "Name of the supply plenum ThermalZone" },
-            "mixing_source": { "type": "string", "description": "Name of the source ThermalZone for zone mixing" },
+            "return_plenum": { "$ref": "#/$defs/zoneReference", "description": "The return plenum ThermalZone. A zone group selector that selects several zones means the one on this zone's story" },
+            "supply_plenum": { "$ref": "#/$defs/zoneReference", "description": "The supply plenum ThermalZone. A zone group selector that selects several zones means the one on this zone's story" },
+            "mixing_source": { "$ref": "#/$defs/zoneReference", "description": "The source ThermalZone for zone mixing. A zone group selector that selects several zones means the one on this zone's story" },
             "sch_name": { "type": "string", "description": "Schedule name for zone mixing" },
             "flow_cfm": { "type": "number", "description": "Zone mixing design flow rate (CFM)" },
             "flow_m3s": { "type": "number" },
             "exhaust_from_source": { "type": "boolean", "description": "Add a dummy exhaust fan in the source zone" }
           }
         }
+      },
+      "oneOf": [
+        { "required": ["zone_name"] },
+        { "required": ["zone_group"] }
+      ],
+      "dependentRequired": {
+        "stories": ["zone_group"],
+        "stories_exclude": ["zone_group"],
+        "quantities": ["zone_group"]
       },
       "allOf": [
         {
@@ -1281,7 +1319,7 @@
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Sub-components: fan, cooling coil, heating coil, supplemental coil" },
         "dehum_ctrl_type": { "type": "string", "enum": ["None", "Multimode", "CoolReheat"] },
         "control_type": { "type": "string", "enum": ["Load", "Setpoint", "SingleZoneVAV"] },
-        "control_zone_name": { "type": "string" },
+        "control_zone_name": { "$ref": "#/$defs/zoneReference" },
         "fan_operation": { "$ref": "#/$defs/fan_operation" },
         "latent_ctrl": { "type": "string", "enum": ["SensibleOnlyLoadControl", "LatentOnlyLoadControl", "LatentWithSensibleLoadControl", "LatentOrSensibleLoadControl"] },
         "operating_airflows": { "$ref": "#/$defs/operating_airflows" },
@@ -1909,7 +1947,7 @@
       "required": ["control_zone_name"],
       "allOf": [ { "$ref": "#/$defs/setpoint_range" } ],
       "properties": {
-        "control_zone_name": { "type": "string" }
+        "control_zone_name": { "$ref": "#/$defs/zoneReference" }
       }
     },
 
@@ -1918,7 +1956,7 @@
       "required": ["control_zone_name"],
       "allOf": [ { "$ref": "#/$defs/setpoint_range" } ],
       "properties": {
-        "control_zone_name": { "type": "string" }
+        "control_zone_name": { "$ref": "#/$defs/zoneReference" }
       }
     },
 
@@ -1927,7 +1965,7 @@
       "required": ["control_zone_name"],
       "allOf": [ { "$ref": "#/$defs/setpoint_range" } ],
       "properties": {
-        "control_zone_name": { "type": "string" }
+        "control_zone_name": { "$ref": "#/$defs/zoneReference" }
       }
     },
 
@@ -1941,7 +1979,7 @@
       "description": "SetpointManagerSingleZoneHumidityMaximum.",
       "required": ["control_zone_name"],
       "properties": {
-        "control_zone_name": { "type": "string" }
+        "control_zone_name": { "$ref": "#/$defs/zoneReference" }
       }
     },
 
@@ -1949,7 +1987,7 @@
       "description": "SetpointManagerSingleZoneHumidityMinimum, typically placed at a humidifier outlet via the spm_node override.",
       "required": ["control_zone_name"],
       "properties": {
-        "control_zone_name": { "type": "string" },
+        "control_zone_name": { "$ref": "#/$defs/zoneReference" },
         "name": { "type": "string" }
       }
     },

@@ -16,13 +16,14 @@ module OpenstudioStandards
       SECTION_ORDER = %i[plant_loop_info vrf_info air_system_info doas_info zone_info ems_info].freeze
 
       # Keys every entry of a section must carry. An air system is the exception: an +existing+
-      # retrofit entry resolves a loop already in the model and supplies no components.
+      # retrofit entry resolves a loop already in the model and supplies no components. A zone entry
+      # carries zone_name or zone_group (see check_zone_selection).
       REQUIRED_KEYS = {
         plant_loop_info: %i[name design_info],
         vrf_info: %i[name],
         air_system_info: %i[name],
         doas_info: %i[name air_loops components],
-        zone_info: %i[zone_name],
+        zone_info: [],
         ems_info: []
       }.freeze
 
@@ -160,6 +161,18 @@ module OpenstudioStandards
 
           errors << "#{path} is missing required key '#{key}'" if entry[key].nil?
         end
+        check_zone_selection(entry, path, errors) if section == :zone_info
+        nil
+      end
+
+      # A zone entry names its zone or selects a zone group, one or the other.
+      #
+      # @return [void]
+      def self.check_zone_selection(entry, path, errors)
+        named = !entry[:zone_name].nil?
+        grouped = !entry[:zone_group].nil?
+        errors << "#{path} is missing required key 'zone_name' (or 'zone_group', to select the zones of a zone group)" unless named || grouped
+        errors << "#{path} gives both zone_name and zone_group; an entry names one zone or selects a zone group" if named && grouped
         nil
       end
 

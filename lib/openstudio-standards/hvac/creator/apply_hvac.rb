@@ -7,6 +7,10 @@ module OpenstudioStandards
     # Apply an HVAC creator spec to a model, building plant loops, air systems, and zone HVAC in
     # the order that lets name references resolve (plant loops, then air systems, then zones).
     #
+    # A zone is named, or selected by the zone group the geometry tagged it with: a zone_info entry
+    # with zone_group is built for each zone of the group ({resolve_zone_groups} returns the spec
+    # with zone names only that this amounts to).
+    #
     # A strict build is for authored specs (hand-written or generated): it refuses a spec whose
     # every value would not take effect. It validates the whole spec against the JSON Schema when
     # the json_schemer gem is available, and raises on any warning instead of logging it - an
@@ -51,6 +55,21 @@ module OpenstudioStandards
       end
       report_unread(spec, context)
       context
+    end
+
+    # The spec apply_hvac builds from a spec that selects zones by zone group: every selector
+    # replaced by the zones it selects in this model. Each zone_info entry with zone_group becomes
+    # one entry per zone, with the names of its objects made the zone's own and its absolute
+    # quantities split between the zones (see {ZoneGroups}); every other selector becomes a zone
+    # name, or zone names in a list. Applying the result builds the same model. Use it to see what
+    # a spec with zone groups stands for, or to hand a tool a spec that holds zone names only.
+    #
+    # @param model [OpenStudio::Model::Model] the model, with its zones (before or after the build)
+    # @param spec [Hash] a spec conforming to the HVAC creator schema (string or symbol keys)
+    # @return [Hash] the resolved spec, as plain hashes with symbol keys
+    # @raise [ArgumentError] naming the zone_info entry, on a selector that cannot be resolved
+    def self.resolve_zone_groups(model, spec)
+      ZoneGroups.resolve(model, spec)
     end
 
     # Build every entry of one spec section, in listed order. An error raised while building an
