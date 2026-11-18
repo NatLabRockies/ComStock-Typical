@@ -108,19 +108,38 @@ module OpenstudioStandards
 
       # Convert a hot water loop and its chilled water partner to two-pipe changeover operation.
       #
+      # The changeover is an availability manager on each loop, added here after any the loop's own
+      # +availability+ made. Each loop's managers are then put in the order in which all of them
+      # take effect: an outdoor air lockout goes before the loop's schedule. The zone_demand
+      # strategy drives a scheduled manager of its own, and a plant loop can follow only one, so a
+      # loop with an availability schedule is refused there.
+      #
       # @param loop_spec [Hash] the hot water loop spec carrying +two_pipe+
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
+      # @raise [ArgumentError] when a loop has an availability schedule and the strategy is zone_demand
       def self.apply_two_pipe(loop_spec, context)
         two_pipe = loop_spec[:two_pipe]
         hot_water_loop = context.plant_loop(loop_spec[:name])
         chilled_water_loop = context.plant_loop(two_pipe[:partner_loop_name])
         lockout_c = Quantities.resolve(two_pipe, 'lockout_temperature', :temperature)
         lockout_f = lockout_c.nil? ? 65.0 : OpenStudio.convert(lockout_c, 'C', 'F').get
+        strategy = two_pipe[:control_strategy] || 'outdoor_air_lockout'
+        if strategy != 'outdoor_air_lockout'
+          scheduled = [hot_water_loop, chilled_water_loop].find do |loop|
+            loop.availabilityManagers.any? { |manager| manager.to_AvailabilityManagerScheduled.is_initialized }
+          end
+          unless scheduled.nil?
+            raise ArgumentError, "plant loop '#{loop_spec[:name]}': its two_pipe changeover by #{strategy} runs each loop from a schedule of " \
+                                 "its own, and plant loop '#{scheduled.name}' has an availability schedule: a plant loop follows only one. " \
+                                 'Use the outdoor_air_lockout strategy, or leave the availability schedule out'
+          end
+        end
         OpenstudioStandards::HVAC.model_two_pipe_loop(context.model, hot_water_loop, chilled_water_loop,
-                                                      control_strategy: two_pipe[:control_strategy] || 'outdoor_air_lockout',
+                                                      control_strategy: strategy,
                                                       lockout_temperature: lockout_f,
                                                       thermal_zones: zones_for(two_pipe, context))
+        [hot_water_loop, chilled_water_loop].each { |loop| PlantLoopBuilder.order_availability_managers(loop) }
         nil
       end
 

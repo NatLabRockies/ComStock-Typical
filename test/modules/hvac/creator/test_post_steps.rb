@@ -85,6 +85,32 @@ class TestHVACCreatorPostSteps < Minitest::Test
     assert_in_delta(15.56, high.get.temperature, 0.05, 'lockout temperature converts 60 F to C')
   end
 
+  # A plant loop follows the first of its availability managers that has a status, and a scheduled
+  # manager always has one: the changeover lockout, added after it, has to be listed before it.
+  def test_two_pipe_lockout_goes_before_a_loops_availability_schedule
+    spec = plant_spec do |loops|
+      hw_loop(loops)[:availability] = { schedule_name: 'AlwaysOn' }
+      chw_loop(loops)[:availability] = { schedule_name: 'AlwaysOn', min_oat_f: 50.0 }
+      hw_loop(loops)[:two_pipe] = { partner_loop_name: 'CHW Loop', lockout_temperature_f: 60.0 }
+    end
+    @hvac.apply_hvac(@model, spec)
+    names = ->(loop) { @model.getPlantLoopByName(loop).get.availabilityManagers.map { |manager| manager.name.get } }
+    assert_equal(['HW Loop Lockout Manager', 'HW Loop Availability Manager'], names.call('HW Loop'))
+    assert_equal(['CHW Loop Low Outdoor Temperature Lockout', 'CHW Loop Lockout Manager', 'CHW Loop Availability Manager'], names.call('CHW Loop'))
+  end
+
+  def test_two_pipe_by_zone_demand_refuses_a_loop_with_an_availability_schedule
+    zone = OpenStudio::Model::ThermalZone.new(@model)
+    zone.setName('Zone 1')
+    spec = plant_spec do |loops|
+      chw_loop(loops)[:availability] = { schedule_name: 'AlwaysOn' }
+      hw_loop(loops)[:two_pipe] = { partner_loop_name: 'CHW Loop', control_strategy: 'zone_demand', zone_names: ['Zone 1'] }
+    end
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(@model, spec) }
+    assert_match(/plant loop 'HW Loop': its two_pipe changeover by zone_demand runs each loop from a schedule of its own, and plant loop 'CHW Loop' has an availability schedule/,
+                 error.message)
+  end
+
   def test_supply_water_temperature_control_installs_reset
     spec = plant_spec do |loops|
       chw_loop(loops)[:supply_water_temperature_control] = {

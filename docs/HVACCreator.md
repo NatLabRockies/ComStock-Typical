@@ -313,6 +313,11 @@ step, on or off, so a manager listed after it is never asked. The limits are the
 before the schedule, and the readback reads a limit only where it takes effect: listed before the
 schedule, and sensing the outdoor air.
 
+The same holds for the lockouts of a `two_pipe` changeover, which are added to both loops after
+the loops are built: they are listed before a loop's availability schedule. The `zone_demand`
+changeover runs each loop from a scheduled manager of its own, and a plant loop can follow only
+one, so it is refused on a loop with an availability schedule.
+
 A night cycle is an air loop control. The schema does not take it on a plant loop, and the
 builder warns about it.
 
