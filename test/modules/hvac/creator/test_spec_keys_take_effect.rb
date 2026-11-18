@@ -458,4 +458,34 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     spec[:zone_info][0][:load_distribution] = 'SequentialLoads'
     assert_equal(1, @hvac::Validation.schema_errors(spec).size)
   end
+
+  # --- values that were in the model and not in effect (found by the readback, test_spec_readback.rb) ---
+
+  # EnergyPlus reads a hot water coil's rated capacity only under the NominalCapacity input method.
+  # Under the object's default method it sizes the coil itself, so the capacity used to do nothing.
+  def test_hot_water_coil_capacity_sets_the_nominal_capacity_input_method
+    coil = @hvac::ComponentFactory.build({ obj_type: 'CoilHeatingWater', name: 'HC', capacity_btuh: 100_000.0, ewt_f: 160.0, lwt_f: 130.0 }, @ctx)
+    coil = coil.to_CoilHeatingWater.get
+    assert_equal('NominalCapacity', coil.performanceInputMethod)
+    assert_in_delta(OpenStudio.convert(100_000.0, 'Btu/h', 'W').get, coil.ratedCapacity.get, 0.01)
+    assert_in_delta(OpenStudio.convert(160.0, 'F', 'C').get, coil.ratedInletWaterTemperature, 1e-6)
+  end
+
+  def test_hot_water_coil_without_a_capacity_keeps_the_ua_and_flow_input_method
+    coil = @hvac::ComponentFactory.build({ obj_type: 'CoilHeatingWater', name: 'HC', ua_si: 500.0, water_flow_gpm: 10.0 }, @ctx)
+    coil = coil.to_CoilHeatingWater.get
+    assert_equal('UFactorTimesAreaAndDesignWaterFlowRate', coil.performanceInputMethod)
+    assert_in_delta(500.0, coil.uFactorTimesAreaValue.get, 1e-6)
+    assert(coil.isRatedCapacityAutosized)
+  end
+
+  # With a capacity EnergyPlus derives the UA and the water flow, and ignores the ones given.
+  def test_hot_water_coil_capacity_is_refused_beside_a_ua_or_a_water_flow
+    [{ ua_si: 500.0 }, { ua_ip: 900.0 }, { water_flow_gpm: 10.0 }].each do |extra|
+      error = assert_raises(ArgumentError) do
+        @hvac::ComponentFactory.build({ obj_type: 'CoilHeatingWater', name: "HC #{extra.keys.first}", capacity_w: 30_000.0 }.merge(extra), @ctx)
+      end
+      assert_match(/takes capacity or (ua|water_flow), not both/, error.message)
+    end
+  end
 end

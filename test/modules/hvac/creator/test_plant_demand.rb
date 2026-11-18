@@ -108,11 +108,16 @@ class TestHVACCreatorPlantDemand < Minitest::Test
     assert_in_delta(OpenStudio.convert(140.0, 'F', 'C').get, coil.ratedOutletWaterTemperature, 0.01)
   end
 
-  def test_heating_water_coil_capacity_and_ua
+  # A coil takes a capacity or a UA: EnergyPlus reads each under its own performance input method
+  # (test_spec_keys_take_effect.rb has the refusal of both together).
+  def test_heating_water_coil_capacity_or_ua
     @plant.build(hw_loop_spec, @ctx)
-    coil = @factory.build({ obj_type: 'CoilHeatingWater', plant_loop_name: 'HW Loop', capacity_btuh: 100_000.0, ua_ip: 1000.0 }, @ctx).to_CoilHeatingWater.get
+    coil = @factory.build({ obj_type: 'CoilHeatingWater', name: 'By Capacity', plant_loop_name: 'HW Loop', capacity_btuh: 100_000.0 }, @ctx).to_CoilHeatingWater.get
     assert_in_delta(29_307.1, coil.ratedCapacity.get, 1.0)
+    assert_equal('NominalCapacity', coil.performanceInputMethod)
+    coil = @factory.build({ obj_type: 'CoilHeatingWater', name: 'By UA', plant_loop_name: 'HW Loop', ua_ip: 1000.0 }, @ctx).to_CoilHeatingWater.get
     assert_in_delta(527.5, coil.uFactorTimesAreaValue.get, 0.5)
+    assert_equal('UFactorTimesAreaAndDesignWaterFlowRate', coil.performanceInputMethod)
   end
 
   def test_heating_water_coil_autosizes_capacity_when_not_given

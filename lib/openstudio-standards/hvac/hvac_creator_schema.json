@@ -1250,10 +1250,10 @@
       "description": "CoilHeatingWater.",
       "allOf": [ { "$ref": "#/$defs/water_coil_design" } ],
       "properties": {
-        "capacity_btuh": { "type": "number", "description": "Nominal capacity (Btu/h)" },
+        "capacity_btuh": { "type": "number", "description": "Capacity at the rated water and air temperatures (Btu/h). Sets the NominalCapacity performance input method, under which EnergyPlus derives the UA and the water flow from the capacity; refused beside ua_ip, ua_si or a water flow" },
         "capacity_w": { "type": "number" },
-        "ua_ip": { "type": "number", "description": "U-factor times area (Btu/h-F)" },
-        "ua_si": { "type": "number", "description": "U-factor times area (W/K)" },
+        "ua_ip": { "type": "number", "description": "U-factor times area (Btu/h-F). Not with a capacity" },
+        "ua_si": { "type": "number", "description": "U-factor times area (W/K). Not with a capacity" },
         "controller_convergence_tolerance": { "type": "number", "description": "Water coil controller convergence tolerance" }
       }
     },

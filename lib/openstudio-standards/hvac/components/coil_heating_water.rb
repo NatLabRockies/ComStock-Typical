@@ -22,10 +22,34 @@ module OpenstudioStandards
         water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
         checked(coil).setMaximumWaterFlowRate(water_flow) unless water_flow.nil?
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
-        checked(coil).setRatedCapacity(capacity) unless capacity.nil?
         ua = spec[:ua_si] || (spec[:ua_ip] && OpenStudio.convert(spec[:ua_ip], 'Btu/hr*R', 'W/K').get)
         checked(coil).setUFactorTimesAreaValue(ua) if ua
+        apply_heating_coil_water_capacity(coil, capacity, water_flow, ua) unless capacity.nil?
         coil
+      end
+
+      # Give a hot-water coil its capacity. EnergyPlus reads the rated capacity only under the
+      # NominalCapacity performance input method, where it derives the coil's UA and water flow from
+      # the capacity at the rated temperatures. Under the other method, the object's default, it sizes
+      # the coil itself and ignores the capacity; under this one it ignores a UA and a water flow, so
+      # a spec that gives either beside a capacity is refused.
+      #
+      # @param coil [OpenStudio::Model::CoilHeatingWater] the coil
+      # @param capacity [Float] rated capacity (W)
+      # @param water_flow [Float, nil] the maximum water flow the spec gives (m3/s)
+      # @param ua [Float, nil] the UA the spec gives (W/K)
+      # @return [void]
+      # @raise [ArgumentError] when the spec also gives a water flow or a UA
+      def self.apply_heating_coil_water_capacity(coil, capacity, water_flow, ua)
+        beside = { 'water_flow' => water_flow, 'ua' => ua }.reject { |_, value| value.nil? }.keys
+        unless beside.empty?
+          raise ArgumentError, "a CoilHeatingWater takes capacity or #{beside.join(' and ')}, not both: with a capacity, " \
+                               'EnergyPlus derives the UA and the water flow from it and ignores the ones given'
+        end
+
+        checked(coil, 'capacity').setPerformanceInputMethod('NominalCapacity')
+        checked(coil, 'capacity').setRatedCapacity(capacity)
+        nil
       end
 
       # The rated entering and leaving water temperatures of a hot-water coil: as given, else the
