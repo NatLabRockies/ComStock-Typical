@@ -33,7 +33,12 @@ that would not take effect:
 - **Warnings raise.** Every creator warning raises instead of being logged, for example:
   - an unrecognized key on a component;
   - a `schedule_name` on equipment with no availability schedule;
-  - a night cycle on a plant loop.
+  - a night cycle on a plant loop;
+  - a condenser loop setpoint that a waterside economizer replaces
+    (see [Values that reach the model](#values-that-reach-the-model)).
+- **Names that are not applied raise.** A name the model has already, which OpenStudio would
+  number, or an EnergyManagementSystem name with spaces in it. See
+  [Referring to things by name](#referring-to-things-by-name).
 - **Unread keys raise.** A key no builder read has no effect on the model, so the build is
   refused, listing every such key by its spec path. See [Keys no builder read](#keys-no-builder-read).
 
@@ -100,9 +105,47 @@ reads it. Where the read depends on something a generated spec does not have (a 
 loop, another key left out), the probe is taught the condition in `schema_key_probe.rb`; the
 test's allow list is for the key that cannot be reached that way, and is empty.
 
+## Values that reach the model
+
+A key that is read is not yet a value in the model. A builder can read a key and set a field
+EnergyPlus does not use, and a later step can replace what an earlier one set.
+`test_spec_readback.rb` checks the outcome: it builds a spec with the shape of a whole
+building (plants with a boiler, district heat, chillers and a tower, a VAV and a constant volume
+air handler, zones with the usual zone equipment), finds the model object each part of the spec
+describes, and compares every value with the field it should have set. `spec_readback.rb` holds
+the readers, one per key, each written from what the key means and not from the builder that
+applies it: the name of the OpenStudio field, with the unit conversion taken from the key's
+suffix. The test also reads the shipped examples back, and checks the readback itself: every
+reader is used, and against a model built from one spec, the same spec with every value changed
+has no value left that reads back.
+
+```ruby
+rows = SpecReadback.new(model).check(spec)
+SpecReadback.dropped(rows)   # values the model does not hold
+SpecReadback.unchecked(rows) # keys the readback has no reader for
+```
+
+The readback covers about a hundred keys, the ones most buildings set, and reports
+any other key as unchecked. It can be run on any spec and the model built from it. Three rules
+came out of what it found:
+
+- **A hot water coil's capacity.** EnergyPlus reads the rated capacity of a `CoilHeatingWater`
+  only under the `NominalCapacity` performance input method, where it derives the coil's UA and
+  water flow from the capacity at the rated temperatures. Under the object's default method it
+  sizes the coil itself and ignores the capacity. `capacity_btuh` or `capacity_w` therefore sets
+  that method, and is refused beside `ua_ip`, `ua_si` or a water flow, which EnergyPlus would
+  then ignore.
+- **A waterside economizer and the condenser setpoint.** `waterside_economizer` sets the
+  condenser loop's setpoint to 42 F (the minimum of a `FollowOutdoorAir` manager, the schedule
+  of a `Scheduled` one) so that the tower makes water cold enough to economize with. A spec
+  that gives the condenser loop another value there is warned that it is replaced.
+- **A name that is taken.** See [Referring to things by name](#referring-to-things-by-name).
+
 The system composers build non-strict, so that a warning in a stock run stays a warning. Their
 specs are nonetheless ones a strict build accepts: the composer tests check every build for unread
-keys, warnings and schema errors.
+keys, warnings and schema errors. The one exception is the names some composers give to more than
+one object (see [Referring to things by name](#referring-to-things-by-name)): the composer tests
+list those names and fail on any other name that is not applied as given.
 
 ## Build order
 
@@ -151,6 +194,18 @@ Objects are wired together by name, not by nesting:
 - `zone_name`, `control_zone_name`, and `air_path`'s `return_plenum`, `supply_plenum` and
   `mixing_source` — thermal zones
 - `*_sch_name` — schedules
+
+A name the spec gives an object (`name`, and the keys that name a part an object makes, such as
+a baseboard's `coil_name`) is not always the name the object gets. OpenStudio keeps names unique
+by numbering one that is taken, among HVAC components by a component of any type, so the object
+would carry a name its spec does not give (`Radiator Coil 1`), and a reference to the name would
+find the object that took it first. It also replaces the spaces in the name of an
+EnergyManagementSystem object. A strict build refuses such a spec, naming the key and both
+names. A normal build carries on, logs it at Info and lists it in `context.renames`: the system
+composers reuse some names (a packaged unit's two `No Heat` coils, a setpoint manager name
+shared by every loop of a kind), as the methods they replace did, and their models are pinned
+to those methods' output. So a composer's spec is one a strict build accepts except for those
+names.
 
 A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
 model, which is how a spec can extend a model that already has systems in it. A name found there

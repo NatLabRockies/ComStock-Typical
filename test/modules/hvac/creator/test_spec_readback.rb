@@ -1,0 +1,297 @@
+require 'json'
+require_relative '../../../helpers/minitest_helper'
+require_relative 'spec_readback'
+
+# The values of a spec reach the model: a spec that sets every key the readback has a reader for is
+# built, and each value is read back from the model object it describes (spec_readback.rb). Read
+# tracking (test_spec_audit.rb) shows a key was read; this shows what was done with it.
+#
+# The spec has the shape of a whole building: plants with a boiler, district heat, chillers and a
+# tower, a VAV and a constant volume air handler, and zones with the usual zone equipment.
+class TestHVACCreatorSpecReadback < Minitest::Test
+  ZONES = ['Office', 'Corridor', 'Classroom', 'Gym', 'Server Room', 'Restroom'].freeze
+  EXAMPLES_DIR = File.expand_path('../../../../lib/openstudio-standards/hvac/creator/examples', __dir__).freeze
+
+  def new_model(zone_names = ZONES)
+    model = OpenStudio::Model::Model.new
+    zone_names.each do |name|
+      zone = OpenStudio::Model::ThermalZone.new(model)
+      zone.setName(name)
+      OpenStudio::Model::Space.new(model).setThermalZone(zone)
+    end
+    model
+  end
+
+  def exhaust_fan(name, extra = {})
+    { obj_type: 'FanZoneExhaust', name: name, max_airflow_cfm: 400.0, pressure_rise_inh2o: 0.5, fan_total_eff: 0.5,
+      system_availability_coupling_mode: 'Decoupled' }.merge(extra)
+  end
+
+  def pump(name, extra = {})
+    { obj_type: 'PumpVariableSpeed', name: name, pump_head_fth2o: 70.0, pump_flow_gpm: 420.0, motor_efficiency: 0.9,
+      vsd_control_type: 'VSD DP Reset', pump_ctrl_type: 'Intermittent' }.merge(extra)
+  end
+
+  def plant_loops
+    [
+      { name: 'Condenser Water Loop', design_info: { loop_type: 'Condenser', supply_temp_f: 85.0, temp_delta_r: 10.0 },
+        supply_inlet_components: [pump('Condenser Water Pump', vsd_control_type: 'VSD No Reset')],
+        supply_branches: [[{ obj_type: 'CoolingTowerVariableSpeed', name: 'Tower', fan_power_w: 7457.0, sizing_factor: 0.5 }]],
+        controls: [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb', offset_temp_r: 7.0, min_setpt_f: 70.0, max_setpt_f: 85.0 }] },
+      { name: 'Hot Water Loop', design_info: { loop_type: 'Heating', supply_temp_f: 160.0, temp_delta_r: 30.0 },
+        load_distribution_scheme: 'SequentialLoad',
+        supply_inlet_components: [pump('Hot Water Pump', vsd_control_type: 'Riding Curve')],
+        supply_branches: [[{ obj_type: 'DistrictHeatingWater', name: 'Steam Heat Exchanger', capacity_btuh: 3_050_000.0 }],
+                          [{ obj_type: 'BoilerHotWater', name: 'Boiler', fuel_type: 'NaturalGas', eff: 0.805, capacity_btuh: 4_432_000.0 }]],
+        controls: [{ spm_type: 'OutdoorAirReset', setpoint_at_oat_low_f: 160.0, oat_low_f: 35.0, setpoint_at_oat_high_f: 100.0, oat_high_f: 50.0 }] },
+      { name: 'Chilled Water Loop', design_info: { loop_type: 'Cooling', supply_temp_f: 44.0, temp_delta_r: 10.0 },
+        supply_inlet_components: [{ obj_type: 'PumpConstantSpeed', name: 'Chilled Water Pump', pump_head_fth2o: 60.0, pump_ctrl_type: 'Intermittent' }],
+        supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller', capacity_btuh: 1_200_000.0, cop: 4.9, condenser_type: 'WaterCooled',
+                             condenser_loop_name: 'Condenser Water Loop', leaving_chw_temp_f: 44.0, entering_cw_temp_f: 85.0 }],
+                          [{ obj_type: 'DistrictCooling', name: 'District Chilled Water' }]],
+        controls: [{ spm_type: 'Scheduled', spm_temp_f: 44.0 }] }
+    ]
+  end
+
+  def air_systems
+    [
+      { name: 'VAV AHU',
+        availability: { schedule_name: 'Occupied Hours', night_cycle: { control_type: 'CycleOnAny', run_time_s: 1800 } },
+        design_info: { des_supply_airflow_cfm: 23_000.0, des_cool_sat_f: 55.0, des_heat_sat_f: 75.0, min_sys_airflow_ratio: 0.42,
+                       sizing_option: 'NonCoincident' },
+        oa_control: { ventilation: { min_oa_sch_name: 'AlwaysOn', min_oa_flow_cfm: 4700.0, dcv: true, sys_oa_method: 'ZoneSum',
+                                     min_oa_frac_sch_name: 'Min OA Fraction' },
+                      economizer: { type: 'DifferentialEnthalpy', max_oa_frac_sch_name: 'Max OA Fraction' } },
+        supply_components: [
+          { obj_type: 'CoilHeatingWater', name: 'VAV AHU Heating Coil', plant_loop_name: 'Hot Water Loop', capacity_btuh: 497_000.0,
+            ewt_f: 160.0, lwt_f: 130.0 },
+          { obj_type: 'CoilCoolingWater', name: 'VAV AHU Cooling Coil', plant_loop_name: 'Chilled Water Loop' },
+          { obj_type: 'FanVariableVolume', name: 'VAV AHU Supply Fan', fan_total_eff: 0.6, motor_eff: 0.9, pressure_rise_inh2o: 4.0 }
+        ],
+        return_components: [{ obj_type: 'FanVariableVolume', name: 'VAV AHU Return Fan', fan_total_eff: 0.55, motor_eff: 0.85,
+                              pressure_rise_inh2o: 1.0, max_airflow_cfm: 20_000.0 }],
+        controls: [{ spm_type: 'OutdoorAirReset', setpoint_at_oat_low_f: 75.0, oat_low_f: 30.0, setpoint_at_oat_high_f: 55.0, oat_high_f: 70.0 }] },
+      { name: 'CAV AHU', design_info: { des_cool_sat_f: 55.0, des_heat_sat_f: 75.0, des_supply_airflow_cfm: 14_400.0 },
+        oa_control: { economizer: { type: 'NoEconomizer' } },
+        supply_components: [
+          { obj_type: 'CoilHeatingWater', name: 'CAV AHU Heating Coil', plant_loop_name: 'Hot Water Loop' },
+          { obj_type: 'CoilCoolingDXSingleSpeed', name: 'CAV AHU DX Coil', rated_capacity_btuh: 360_000.0, rated_cop: 3.37 },
+          { obj_type: 'FanConstantVolume', name: 'CAV AHU Supply Fan', fan_total_eff: 0.579, motor_eff: 0.9, pressure_rise_inh2o: 4.0 }
+        ],
+        controls: [{ spm_type: 'Scheduled', spm_temp_f: 55.0 }] }
+    ]
+  end
+
+  def vav_terminal
+    { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', vav: { min_flow_input_method: 'Constant', min_flow_frac: 0.3 } }
+  end
+
+  def zones
+    [
+      { zone_name: 'Office', air_loop_name: 'VAV AHU', air_terminal_info: vav_terminal,
+        zone_equipment: [
+          { obj_type: 'ZoneHVACFourPipeFanCoil', name: 'Office Fan Coil', chilled_water_loop_name: 'Chilled Water Loop',
+            hot_water_loop_name: 'Hot Water Loop', capacity_ctrl_method: 'CyclingFan', no_ventilation: true, schedule_name: 'AlwaysOn' },
+          exhaust_fan('Office Exhaust', system_availability_coupling_mode: 'Coupled')
+        ] },
+      { zone_name: 'Corridor', air_loop_name: 'VAV AHU', air_terminal_info: vav_terminal,
+        zone_equipment: [
+          { obj_type: 'ZoneHVACUnitHeater', name: 'Corridor Unit Heater', max_airflow_cfm: 250.0, control_type: 'OnOff',
+            components: [{ obj_type: 'FanConstantVolume', name: 'Corridor Unit Heater Fan', pressure_rise_inh2o: 0.2, max_airflow_cfm: 250.0 },
+                         { obj_type: 'CoilHeatingWater', name: 'Corridor Unit Heater Coil', plant_loop_name: 'Hot Water Loop', capacity_btuh: 7100.0 }] }
+        ] },
+      { zone_name: 'Classroom', air_loop_name: 'CAV AHU',
+        air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeReheat',
+                             reheat: { coil_info: { obj_type: 'CoilHeatingElectric', name: 'Classroom Reheat' } },
+                             equipment_list_position: { heat_priority: 2, cool_priority: 1 } },
+        zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'Classroom Radiator', hot_water_loop_name: 'Hot Water Loop',
+                           coil_name: 'Classroom Radiator Coil', equipment_list_position: { heat_priority: 1, cool_priority: 2 } }] },
+      { zone_name: 'Gym', air_loop_name: 'CAV AHU', air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat' },
+        zone_equipment: [{ obj_type: 'ZoneHVACUnitHeater', name: 'Gym Electric Unit Heater', heating_type: 'Electric', control_type: 'OnOff' }] },
+      { zone_name: 'Server Room',
+        zone_equipment: [
+          { obj_type: 'ZoneHVACUnitHeater', name: 'Server Room Unit Heater', max_airflow_cfm: 1750.0, control_type: 'OnOff',
+            equipment_list_position: { heat_priority: 1, cool_priority: 2 },
+            components: [{ obj_type: 'FanConstantVolume', name: 'Server Room Unit Heater Fan', pressure_rise_inh2o: 0.2, max_airflow_cfm: 1750.0 },
+                         { obj_type: 'CoilHeatingWater', name: 'Server Room Unit Heater Coil', plant_loop_name: 'Hot Water Loop' }] },
+          { obj_type: 'ZoneHVACPackagedTerminalAirConditioner', name: 'Server Room Split', no_ventilation: true,
+            equipment_list_position: { heat_priority: 2, cool_priority: 1 },
+            components: [{ obj_type: 'FanOnOff', name: 'Server Room Split Fan' },
+                         { obj_type: 'CoilCoolingDXSingleSpeed', name: 'Server Room Split Coil', rated_capacity_btuh: 48_600.0 },
+                         { obj_type: 'CoilHeatingElectric', name: 'Server Room Split Heat' }] }
+        ] },
+      { zone_name: 'Restroom',
+        zone_equipment: [
+          { obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'Restroom Radiator', hot_water_loop_name: 'Hot Water Loop',
+            equipment_list_position: { heat_priority: 1, cool_priority: 2 } },
+          { obj_type: 'ZoneHVACWindowAirConditioner', name: 'Restroom Window AC', equipment_list_position: { heat_priority: 2, cool_priority: 1 } },
+          exhaust_fan('Restroom Exhaust', schedule_name: 'Exhaust Hours')
+        ] }
+    ]
+  end
+
+  def ems
+    [{ sensors: [{ name: 'Readback_OAT', keyname: 'Environment', variable: 'Site Outdoor Air Drybulb Temperature' }],
+       actuators: [{ name: 'Readback_HW_Avail', component_name: 'Hot Water Loop', component_type: 'Plant Loop Overall',
+                     control_type: 'On/Off Supervisory' }],
+       programs: [{ name: 'Readback_HW_Lockout', body: "IF Readback_OAT > 18.33\nSET Readback_HW_Avail = 0\nELSE\nSET Readback_HW_Avail = 1\nENDIF" }],
+       calling_managers: [{ name: 'Readback_HW_Lockout_Manager', calling_point: 'BeginTimestepBeforePredictor',
+                            program_names: ['Readback_HW_Lockout'] }] }]
+  end
+
+  def fixture_spec
+    { schema_version: '0.1.0', custom_system_type: 'Readback fixture', description: 'A spec that sets every key the readback reads',
+      schedules: [{ name: 'Min OA Fraction', value: 0.174, type_limits: 'Fractional' },
+                  { name: 'Max OA Fraction', value: 0.826, type_limits: 'Fractional' },
+                  { name: 'Occupied Hours', value: 1.0, type_limits: 'OnOff' },
+                  { name: 'Exhaust Hours', value: 1.0, type_limits: 'OnOff' }],
+      plant_loop_info: plant_loops, air_system_info: air_systems, zone_info: zones, ems_info: ems }
+  end
+
+  # the fixture, built strictly, and the rows of its readback (built once)
+  def self.built
+    @built ||= begin
+      test = new('built')
+      model = test.new_model
+      spec = test.fixture_spec
+      OpenstudioStandards::HVAC.apply_hvac(model, JSON.parse(JSON.generate(spec)), strict: true)
+      readback = SpecReadback.new(model)
+      { model: model, spec: spec, readback: readback, rows: readback.check(spec) }
+    end
+  end
+
+  def built
+    self.class.built
+  end
+
+  def listed(rows)
+    rows.map(&:to_s).join("\n")
+  end
+
+  def test_every_value_of_the_spec_is_in_the_model
+    dropped = SpecReadback.dropped(built[:rows])
+    assert_empty(dropped, "the model does not hold these values of its spec:\n#{listed(dropped)}")
+    unchecked = SpecReadback.unchecked(built[:rows])
+    assert_empty(unchecked, "the fixture sets keys the readback has no reader for:\n#{listed(unchecked)}")
+    assert_operator(built[:rows].count { |row| row.status == 'ok' }, :>, 150)
+  end
+
+  # a reader the fixture never uses is a reader nothing shows to be right
+  def test_every_reader_is_used_by_the_fixture
+    unused = SpecReadback.reader_keys - built[:readback].used
+    assert_empty(unused, "the fixture sets no key for these readers: #{unused.map { |context, key| "#{context}.#{key}" }.join(', ')}")
+  end
+
+  # Every reader tells a value from another: against the same model, a spec with every value changed
+  # (and every name it is found by kept) has no value left that reads back.
+  def test_no_reader_passes_a_value_the_model_does_not_hold
+    changed = change_values(JSON.parse(JSON.generate(fixture_spec)))
+    rows = SpecReadback.new(built[:model]).check(changed)
+    passed = rows.select { |row| row.status == 'ok' }
+    assert_empty(passed, "these changed values still read back as held:\n#{listed(passed)}")
+    assert_equal(built[:rows].count { |row| row.status == 'ok' }, rows.count { |row| row.status == 'dropped' })
+  end
+
+  def change_values(node, key = nil)
+    case node
+    when Hash then node.each_with_object({}) { |(name, value), hash| hash[name] = change_values(value, name) }
+    when Array then node.map { |value| change_values(value, key) }
+    else SpecReadback::LOCATORS.include?(key) ? node : change_value(node)
+    end
+  end
+
+  def change_value(value)
+    case value
+    when true, false then !value
+    when Numeric then (value * 1.5) + 1
+    else "#{value} changed"
+    end
+  end
+
+  def test_a_changed_model_field_is_reported_by_its_key
+    model = new_model
+    spec = fixture_spec
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    model.getBoilerHotWaterByName('Boiler').get.setNominalThermalEfficiency(0.7)
+    model.getFanZoneExhaustByName('Restroom Exhaust').get.setAvailabilitySchedule(model.alwaysOnDiscreteSchedule)
+    model.getPumpVariableSpeedByName('Hot Water Pump').get.setCoefficient2ofthePartLoadPerformanceCurve(0.5)
+    dropped = SpecReadback.dropped(SpecReadback.new(model).check(spec))
+    assert_equal([%w[BoilerHotWater eff], %w[FanZoneExhaust schedule_name], %w[PumpVariableSpeed vsd_control_type]],
+                 dropped.map { |row| [row.context, row.key] }.sort)
+    assert_match(/supply_branches\[1\].*eff = 0\.805: dropped \(model: 0\.7, expected: 0\.805\)/, dropped.map(&:to_s).join("\n"))
+  end
+
+  # EnergyPlus reads a hot water coil's rated capacity only under the NominalCapacity input method,
+  # so a capacity in the field under the other method is a capacity the simulation does not use
+  def test_a_capacity_the_simulation_would_ignore_is_reported
+    model = new_model
+    spec = fixture_spec
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    coil = model.getCoilHeatingWaterByName('VAV AHU Heating Coil').get
+    assert_equal('NominalCapacity', coil.performanceInputMethod)
+    coil.setPerformanceInputMethod('UFactorTimesAreaAndDesignWaterFlowRate')
+    dropped = SpecReadback.dropped(SpecReadback.new(model).check(spec))
+    assert_equal([%w[CoilHeatingWater capacity_btuh]], dropped.map { |row| [row.context, row.key] })
+  end
+
+  def test_a_key_with_no_reader_is_unchecked_and_not_passed
+    model = new_model
+    spec = { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating' }, common_pipe_simulation: 'None',
+                                 supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Boiler', flow_mode: 'LeavingSetpointModulated' }]] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    rows = SpecReadback.new(model).check(spec)
+    assert_equal([%w[BoilerHotWater flow_mode], %w[plant_loop_info common_pipe_simulation]],
+                 SpecReadback.unchecked(rows).map { |row| [row.context, row.key] }.sort)
+    assert_empty(SpecReadback.dropped(rows))
+  end
+
+  def test_an_object_the_model_does_not_have_is_missing
+    model = new_model
+    spec = { zone_info: [{ zone_name: 'Office', zone_equipment: [exhaust_fan('Office Exhaust')] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    model.getFanZoneExhausts.each(&:remove)
+    rows = SpecReadback.new(model).check(spec)
+    assert_equal(%w[missing], rows.select { |row| row.context == 'FanZoneExhaust' }.map(&:status).uniq)
+    assert_equal(6, SpecReadback.dropped(rows).size)
+  end
+
+  # OpenStudio numbers a name that is taken, so the second object is not found by the name its spec gives
+  def test_a_name_given_twice_is_reported
+    model = new_model
+    spec = { zone_info: [{ zone_name: 'Office', zone_equipment: [exhaust_fan('Exhaust')] },
+                         { zone_name: 'Gym', zone_equipment: [exhaust_fan('Exhaust', max_airflow_cfm: 900.0)] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    dropped = SpecReadback.dropped(SpecReadback.new(model).check(spec))
+    assert_equal(['zone_info[1].zone_equipment[0].name'], dropped.select { |row| row.key == 'name' }.map { |row| "#{row.path}.#{row.key}" })
+    assert_match(/the object of zone_info\[0\]/, dropped.first.to_s)
+  end
+
+  def test_an_si_key_takes_the_reader_of_its_ip_spelling
+    model = new_model
+    spec = { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating', supply_temp_c: 70.0, temp_delta_k: 15.0 },
+                                 supply_inlet_components: [{ obj_type: 'PumpConstantSpeed', name: 'Pump', pump_head_pa: 120_000.0 }],
+                                 supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Boiler', capacity_w: 50_000.0 }]] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    rows = SpecReadback.new(model).check(spec)
+    assert_equal(%w[capacity_w loop_type pump_head_pa supply_temp_c temp_delta_k], rows.select { |row| row.status == 'ok' }.map(&:key).sort)
+    assert_empty(SpecReadback.dropped(rows) + SpecReadback.unchecked(rows))
+  end
+
+  # The shipped examples set many keys the readback has no reader for. The values it can read are
+  # all in the models the examples build.
+  def test_the_shipped_examples_hold_every_value_the_readback_reads
+    paths = Dir.glob("#{EXAMPLES_DIR}/*.json").sort
+    refute_empty(paths, 'no example specs found')
+    read = 0
+    paths.each do |path|
+      spec = JSON.parse(File.read(path))
+      model = new_model(['Zone 1', 'Zone 2'])
+      OpenstudioStandards::HVAC.apply_hvac(model, spec)
+      rows = SpecReadback.new(model).check(spec)
+      dropped = SpecReadback.dropped(rows)
+      assert_empty(dropped, "#{File.basename(path)}: the model does not hold these values:\n#{listed(dropped)}")
+      read += rows.count { |row| row.status == 'ok' }
+    end
+    assert_operator(read, :>, 50, 'the readback should read a fair number of the values the examples set')
+  end
+end
