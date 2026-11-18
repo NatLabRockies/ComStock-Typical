@@ -25,6 +25,9 @@ module OpenstudioStandards
       # @return [Boolean] whether a warning raises instead of being logged (see {#warn})
       attr_reader :strict
 
+      # @return [Array<String>] the names OpenStudio did not apply as the spec gives them (see {#name_object})
+      attr_reader :renames
+
       # @return [OpenstudioStandards::HVAC::SpecAudit] records which spec keys the builders read
       attr_reader :audit
 
@@ -48,6 +51,7 @@ module OpenstudioStandards
         @air_loops = {}
         @vrf_units = {}
         @messages = []
+        @renames = []
       end
 
       # Plant loops created during this run, keyed by name.
@@ -210,6 +214,39 @@ module OpenstudioStandards
       def warn(message)
         log(OpenStudio::Warn, message)
         raise ArgumentError, "strict HVAC creator spec: #{message}" if @strict
+      end
+
+      # Give an object the name its spec gives it. OpenStudio does not always apply a name as given:
+      # it numbers one that is taken (among HVAC components, by a component of any type), and it
+      # replaces the spaces in the name of an EnergyManagementSystem object. The object then carries
+      # a name its spec does not give, and a later reference to the name finds the object that took
+      # it first, or nothing. A strict build refuses that. A normal build records it in {#renames}
+      # and logs it at Info: the system composers reuse some names, as the methods they replace did.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the object to name
+      # @param name [String] the name the spec gives
+      # @param key [String, Symbol] the spec key the name came from
+      # @return [OpenStudio::Model::ModelObject] the object
+      # @raise [ArgumentError] in a strict context, when OpenStudio gave the object another name
+      def name_object(object, name, key = 'name')
+        object.setName(name.to_s)
+        applied = object.name.get
+        return object if applied == name.to_s
+
+        type = object.iddObjectType.valueName.sub(/\AOS_/, '').delete('_')
+        reason = if applied.match?(/\A#{Regexp.escape(name.to_s)} \d+\z/)
+                   ', as it does when the name is taken in the model already'
+                 elsif type.start_with?('EnergyManagementSystem')
+                   ', as an EnergyManagementSystem name holds no spaces'
+                 else
+                   ''
+                 end
+        message = "#{key} '#{name}' was not applied to the #{type}: OpenStudio named it '#{applied}'#{reason}"
+        raise ArgumentError, "strict HVAC creator spec: #{message}" if @strict
+
+        @renames << message
+        log(OpenStudio::Info, message)
+        object
       end
 
       # Record an error, emitting it to the OpenStudio log.

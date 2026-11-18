@@ -174,6 +174,7 @@ class TestHVACCreatorBeamAndMixerTerminals < Minitest::Test
   def test_mixer_has_no_schedule_or_maximum_airflow
     error = assert_raises(ArgumentError) { build(mixer_entry('Zone 1', [ptac('Zone 1 PTAC')], nil, { schedule_name: 'AlwaysOn' })) }
     assert_match(/an inlet-side mixer has no availability schedule, so schedule_name 'AlwaysOn' cannot apply/, error.message)
+    setup # a model without the loops the first build made: a strict build refuses a loop name that is taken
     error = assert_raises(ArgumentError) { build(mixer_entry('Zone 2', [ptac('Zone 2 PTAC')], nil, { max_airflow_cfm: 100.0 })) }
     assert_match(/'AirTerminalSingleDuctInletSideMixer' has no maximum air flow, so max_airflow cannot apply; size the zone unit it feeds instead/, error.message)
   end

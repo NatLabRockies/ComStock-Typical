@@ -27,6 +27,17 @@ OpenstudioStandards::HVAC.singleton_class.prepend(ApplyHvacRecorder)
 class TestHVACCreatorComposers < Minitest::Test
   include ModelParity
 
+  # Names the composers give to more than one object, as the methods they replace did. OpenStudio
+  # numbers the later ones, the parity tests pin those numbered names, and a strict build would refuse
+  # them. Any other name that is not applied as given fails the test.
+  REUSED_NAMES = [
+    / PSZ-AC No Heat' was not applied to the CoilHeatingElectric/, # a packaged unit without heat has two such coils
+    /'CRAC supply air setpoint manager'/, /'3\.0 F above OATwb'/, /'Dummy Always Off DX Coil'/, # one per air loop, same name
+    /'ems_Ground_HX [\w ]+' was not applied to the EnergyManagementSystem/, # names with spaces, which OpenStudio underscores
+    # not the composers: the VAV family tests put several systems on the same zones
+    / Electric Reheat Coil' was not applied to the CoilHeatingElectric/, / PFP Term Fan' was not applied to the FanConstantVolume/
+  ].freeze
+
   def setup
     @hvac = OpenstudioStandards::HVAC
     @composers = OpenstudioStandards::HVAC::Composers
@@ -43,6 +54,11 @@ class TestHVACCreatorComposers < Minitest::Test
 
     warnings = contexts.flat_map(&:messages).select { |message| message[:level] == OpenStudio::Warn }.map { |message| message[:message] }.uniq
     assert_empty(warnings, "the composers in this test built specs that warn:\n  #{warnings.join("\n  ")}")
+
+    renames = contexts.flat_map(&:renames).uniq.reject { |rename| REUSED_NAMES.any? { |name| rename.match?(name) } }
+    assert_empty(renames, "the composers in this test gave names OpenStudio did not apply, and that are not known to be reused:
+  #{renames.join("
+  ")}")
 
     # nil without json_schemer (the OpenStudio CLI), where the schema is not checked
     schema_errors = builds.flat_map { |spec, _context| OpenstudioStandards::HVAC::Validation.schema_errors(spec) || [] }

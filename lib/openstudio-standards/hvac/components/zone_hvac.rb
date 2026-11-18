@@ -18,7 +18,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ZoneHVACBaseboardConvectiveWater] the baseboard
       def self.build_baseboard_convective_water(spec, context)
         coil = OpenStudio::Model::CoilHeatingWaterBaseboard.new(context.model)
-        coil.setName(spec[:coil_name]) if spec[:coil_name]
+        context.name_object(coil, spec[:coil_name], 'coil_name') if spec[:coil_name]
         checked(context.plant_loop(spec[:hot_water_loop_name])).addDemandBranchForComponent(coil)
         OpenStudio::Model::ZoneHVACBaseboardConvectiveWater.new(context.model, context.model.alwaysOnDiscreteSchedule, coil)
       end
@@ -470,7 +470,7 @@ module OpenstudioStandards
         erv = OpenStudio::Model::ZoneHVACEnergyRecoveryVentilator.new(context.model, hx, supply_fan, exhaust_fan)
 
         controller = OpenStudio::Model::ZoneHVACEnergyRecoveryVentilatorController.new(context.model)
-        controller.setName(spec[:controller_name]) if spec[:controller_name]
+        context.name_object(controller, spec[:controller_name], 'controller_name') if spec[:controller_name]
         checked(controller).setControlHighIndoorHumidityBasedonOutdoorHumidityRatio(spec[:high_humidity_control]) unless spec[:high_humidity_control].nil?
         checked(erv).setController(controller)
 

@@ -488,4 +488,49 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
       assert_match(/takes capacity or (ua|water_flow), not both/, error.message)
     end
   end
+
+  # OpenStudio numbers a name that is taken (by any HVAC component, not only one of the same type),
+  # so the object would carry a name its spec does not give, and a reference to the name would find
+  # the object that took it first.
+  # A normal build records it and carries on, since the system composers reuse some names.
+  def test_a_name_that_is_taken_is_recorded
+    2.times { @hvac::ComponentFactory.build({ obj_type: 'FanZoneExhaust', name: 'Exhaust' }, @ctx) }
+    assert_equal(['Exhaust', 'Exhaust 1'], @model.getFanZoneExhausts.map { |fan| fan.name.get }.sort)
+    assert_equal(["name 'Exhaust' was not applied to the FanZoneExhaust: OpenStudio named it 'Exhaust 1', as it does when the name is taken in the model already"],
+                 @ctx.renames)
+    assert_empty(@ctx.messages.select { |m| m[:level] == OpenStudio::Warn })
+  end
+
+  # a fan and a boiler cannot share a name either
+  def test_a_name_is_taken_by_a_component_of_any_type
+    @hvac::ComponentFactory.build({ obj_type: 'FanZoneExhaust', name: 'Unit' }, @ctx)
+    @hvac::ComponentFactory.build({ obj_type: 'BoilerHotWater', name: 'Unit' }, @ctx)
+    assert_match(/name 'Unit' was not applied to the BoilerHotWater: OpenStudio named it 'Unit 1'/, @ctx.renames.first)
+  end
+
+  def test_a_name_that_is_free_is_not_recorded
+    @hvac::ComponentFactory.build({ obj_type: 'FanZoneExhaust', name: 'Exhaust' }, @ctx)
+    @hvac::ComponentFactory.build({ obj_type: 'BoilerHotWater', name: 'Boiler' }, @ctx)
+    assert_empty(@ctx.renames)
+  end
+
+  def test_an_ems_name_with_spaces_is_recorded
+    spec = { ems_info: [{ programs: [{ name: 'Lockout Program', body: 'SET x = 1' }] }] }
+    context = @hvac.apply_hvac(@model, spec)
+    assert_equal(["name 'Lockout Program' was not applied to the EnergyManagementSystemProgram: OpenStudio named it 'Lockout_Program', " \
+                  'as an EnergyManagementSystem name holds no spaces'], context.renames)
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(OpenStudio::Model::Model.new, spec, strict: true) }
+    assert_match(/strict HVAC creator spec: name 'Lockout Program' was not applied/, error.message)
+  end
+
+  def test_strict_apply_refuses_a_name_given_twice
+    zone('Zone 2')
+    OpenStudio::Model::PlantLoop.new(@model).setName('HW')
+    equipment = ->(name) { [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: name, hot_water_loop_name: 'HW', coil_name: 'Radiator Coil' }] }
+    spec = { zone_info: [{ zone_name: 'Zone 1', zone_equipment: equipment.call('Radiator 1') },
+                         { zone_name: 'Zone 2', zone_equipment: equipment.call('Radiator 2') }] }
+    error = assert_raises(ArgumentError) { @hvac.apply_hvac(@model, spec, strict: true) }
+    assert_match(/zone_info\[1\].*coil_name 'Radiator Coil' was not applied to the CoilHeatingWaterBaseboard: OpenStudio named it 'Radiator Coil 1'/,
+                 error.message)
+  end
 end

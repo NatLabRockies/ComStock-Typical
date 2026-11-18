@@ -22,7 +22,7 @@ module OpenstudioStandards
         controller = OpenStudio::Model::ControllerOutdoorAir.new(context.model)
         oa_system = OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(context.model, controller)
         doas = OpenStudio::Model::AirLoopHVACDedicatedOutdoorAirSystem.new(oa_system)
-        doas.setName(spec[:name]) if spec[:name]
+        context.name_object(doas, spec[:name]) if spec[:name]
 
         apply_design_conditions(doas, spec)
         (spec[:air_loops] || []).each { |name| checked(doas).addAirLoop(served_air_loop(name, spec, context)) }

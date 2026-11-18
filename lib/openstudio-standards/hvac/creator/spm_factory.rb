@@ -25,7 +25,7 @@ module OpenstudioStandards
         raise ArgumentError, "no builder registered for spm_type '#{spm_type}'" if builder.nil?
 
         manager = builder.call(spec, context)
-        manager.setName(spec[:name]) if spec[:name] && manager.respond_to?(:setName)
+        context.name_object(manager, spec[:name]) if spec[:name] && manager.respond_to?(:setName)
         manager
       end
 

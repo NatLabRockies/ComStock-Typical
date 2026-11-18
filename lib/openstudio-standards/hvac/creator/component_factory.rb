@@ -96,7 +96,7 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::ModelObject] the object
       def self.apply_common(object, spec, context)
-        object.setName(spec[:name]) if spec[:name] && object.respond_to?(:setName)
+        context.name_object(object, spec[:name]) if spec[:name] && object.respond_to?(:setName)
 
         if spec[:schedule_name]
           if object.respond_to?(:setAvailabilitySchedule)

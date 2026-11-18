@@ -54,12 +54,12 @@ module OpenstudioStandards
         throttling = Quantities.resolve(spec, 'throttling_range', :temperature_difference)
 
         heating_coil = OpenStudio::Model::CoilHeatingLowTempRadiantVarFlow.new(context.model, heating_schedule)
-        heating_coil.setName(spec[:heating_coil_name]) if spec[:heating_coil_name]
+        context.name_object(heating_coil, spec[:heating_coil_name], 'heating_coil_name') if spec[:heating_coil_name]
         checked(heating_coil).setHeatingControlThrottlingRange(throttling) unless throttling.nil?
         checked(context.plant_loop(spec[:hot_water_loop_name])).addDemandBranchForComponent(heating_coil) if spec[:hot_water_loop_name]
 
         cooling_coil = OpenStudio::Model::CoilCoolingLowTempRadiantVarFlow.new(context.model, cooling_schedule)
-        cooling_coil.setName(spec[:cooling_coil_name]) if spec[:cooling_coil_name]
+        context.name_object(cooling_coil, spec[:cooling_coil_name], 'cooling_coil_name') if spec[:cooling_coil_name]
         checked(cooling_coil).setCoolingControlThrottlingRange(throttling) unless throttling.nil?
         checked(context.plant_loop(spec[:chilled_water_loop_name])).addDemandBranchForComponent(cooling_coil) if spec[:chilled_water_loop_name]
 

@@ -39,7 +39,7 @@ module OpenstudioStandards
         return existing.get if existing.is_initialized
 
         sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(context.model, spec[:variable])
-        sensor.setName(spec[:name])
+        context.name_object(sensor, spec[:name])
         checked(sensor).setKeyName(spec[:keyname])
         sensor
       end
@@ -51,7 +51,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::EnergyManagementSystemInternalVariable] the internal variable
       def self.build_internal_variable(spec, context)
         internal_var = OpenStudio::Model::EnergyManagementSystemInternalVariable.new(context.model, spec[:data_type])
-        internal_var.setName(spec[:name])
+        context.name_object(internal_var, spec[:name])
         checked(internal_var).setInternalDataIndexKeyName(spec[:key_name]) if spec[:key_name]
         internal_var
       end
@@ -68,7 +68,7 @@ module OpenstudioStandards
 
         component = actuated_component(spec, context)
         actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(component, spec[:component_type], spec[:control_type])
-        actuator.setName(spec[:name])
+        context.name_object(actuator, spec[:name])
         actuator
       end
 
@@ -107,7 +107,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::EnergyManagementSystemProgram] the program
       def self.build_program(spec, context)
         program = OpenStudio::Model::EnergyManagementSystemProgram.new(context.model)
-        program.setName(spec[:name])
+        context.name_object(program, spec[:name])
         # setBody returns false for a body ending in a newline, though it sets every line.
         checked(program, 'body').setBody(spec[:body].to_s.rstrip)
         program
@@ -121,7 +121,7 @@ module OpenstudioStandards
       # @raise [ArgumentError] when a referenced program is not defined
       def self.build_calling_manager(spec, context)
         manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(context.model)
-        manager.setName(spec[:name])
+        context.name_object(manager, spec[:name])
         checked(manager).setCallingPoint(spec[:calling_point])
         (spec[:program_names] || []).each do |program_name|
           program = context.model.getEnergyManagementSystemProgramByName(program_name)
@@ -139,7 +139,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::EnergyManagementSystemOutputVariable] the output variable
       def self.build_output_variable(spec, context)
         output_variable = OpenStudio::Model::EnergyManagementSystemOutputVariable.new(context.model, spec[:ems_var_name])
-        output_variable.setName(spec[:name])
+        context.name_object(output_variable, spec[:name])
         checked(output_variable).setTypeOfDataInVariable(spec[:data_type]) if spec[:data_type]
         checked(output_variable).setUpdateFrequency(spec[:update_freq]) if spec[:update_freq]
         checked(output_variable).setUnits(spec[:units]) if spec[:units]

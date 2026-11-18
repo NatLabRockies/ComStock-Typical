@@ -19,7 +19,7 @@ module OpenstudioStandards
       def self.build(spec, context)
         spec = ComponentFactory.deep_symbolize(spec)
         loop = OpenStudio::Model::PlantLoop.new(context.model)
-        loop.setName(spec[:name]) if spec[:name]
+        context.name_object(loop, spec[:name]) if spec[:name]
 
         apply_sizing(loop, spec[:design_info] || {})
         apply_loop_settings(loop, spec)

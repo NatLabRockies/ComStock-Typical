@@ -23,7 +23,7 @@ module OpenstudioStandards
 
         dual_duct = spec[:ahu_type].to_s == 'DualDuct'
         air_loop = OpenStudio::Model::AirLoopHVAC.new(context.model, dual_duct)
-        air_loop.setName(spec[:name]) if spec[:name]
+        context.name_object(air_loop, spec[:name]) if spec[:name]
 
         apply_sizing(air_loop, spec[:design_info]) if spec[:design_info]
         place_supply_components(air_loop, spec[:supply_components] || [], context, dual_duct)
@@ -309,7 +309,12 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::AirLoopHVACOutdoorAirSystem] the outdoor air system
       def self.build_oa_system(air_loop, spec, context)
         controller = OpenStudio::Model::ControllerOutdoorAir.new(context.model)
-        controller.setName((spec[:oa_control] || {})[:controller_name] || "#{air_loop.name.get} OA System Controller")
+        controller_name = (spec[:oa_control] || {})[:controller_name]
+        if controller_name
+          context.name_object(controller, controller_name, 'oa_control.controller_name')
+        else
+          controller.setName("#{air_loop.name.get} OA System Controller")
+        end
         apply_oa_control(controller, spec[:oa_control], context) if spec[:oa_control]
 
         oa_system = OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(context.model, controller)
@@ -342,7 +347,7 @@ module OpenstudioStandards
         end
         if ventilation[:controller_mv_name] || ventilation[:sys_oa_method] || ventilation[:dcv]
           mechanical_ventilation = controller.controllerMechanicalVentilation
-          mechanical_ventilation.setName(ventilation[:controller_mv_name]) if ventilation[:controller_mv_name]
+          context.name_object(mechanical_ventilation, ventilation[:controller_mv_name], 'ventilation.controller_mv_name') if ventilation[:controller_mv_name]
           checked(mechanical_ventilation).setSystemOutdoorAirMethod(ventilation[:sys_oa_method]) if ventilation[:sys_oa_method]
           checked(mechanical_ventilation).setDemandControlledVentilation(true) if ventilation[:dcv]
         end
