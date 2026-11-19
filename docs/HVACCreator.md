@@ -321,9 +321,49 @@ one, so it is refused on a loop with an availability schedule.
 A night cycle is an air loop control. The schema does not take it on a plant loop, and the
 builder warns about it.
 
-What `availability` turns off is the whole loop. Equipment on the loop that keeps hours of its
-own, such as a district source used only in season beside chillers that run all year, has no
-key yet, and takes an `ems_info` program.
+What `availability` turns off is the whole loop. A district source that keeps hours of its own
+beside sources that run all year takes a [schedule of its own](#a-district-source-with-hours-of-its-own).
+
+## A district source with hours of its own
+
+A building may buy chilled water from a neighbor on weekdays in summer and run its own chillers
+the rest of the time. `schedule_name` on a district source (`DistrictCooling`,
+`DistrictHeatingWater`, `DistrictHeatingSteam`) says when the source is available:
+
+```json
+{ "name": "Chilled Water Loop", "load_distribution_scheme": "SequentialLoad",
+  "supply_branches": [
+    [{ "obj_type": "DistrictCooling", "name": "Purchased Chilled Water", "schedule_name": "Purchased Chilled Water Hours" }],
+    [{ "obj_type": "ChillerElectricEIR", "name": "Chiller" }]
+  ] }
+```
+
+While the schedule is 0 the source is off and out of the loop's dispatch, so the load goes to
+the sources listed after it. While it is above 0 the loop dispatches the source as it would
+without a schedule. A [schedule with hours and a season](#schedules) states both in one entry.
+
+A district source has no availability schedule in EnergyPlus, so the creator builds what does
+this: an EnergyManagementSystem program on the supervisory actuator of the plant component,
+named after the source (`ems_Purchased_Chilled_Water_hours`). Three things about it were
+settled by running it, and the readback reads the key only from a program that has them:
+
+- **The program is called inside the HVAC iteration loop.** EnergyPlus clears a plant
+  component's override at the start of every HVAC time step. A program called before the loop
+  (`BeginTimestepBeforePredictor`, `AfterPredictorBeforeHVACManagers`) sets an override that is
+  gone when the plant is simulated, and the source runs at all hours.
+- **The program releases the source with `Null`, not 1.** A value above 0 loads the source to
+  that fraction of its capacity and keeps it out of the dispatch. A district cooling source
+  set to 1 delivered nothing at any hour.
+- **The source's capacity fraction schedule is not used.** With a fraction of 0 EnergyPlus still
+  hands the source its nominal capacity of the load first. The source delivers none of it, and
+  the next source sees only the load beyond that capacity: a 40 kW load on a 100 kW district
+  source listed before a chiller left the loop at 17 C against a setpoint of 6.7 C.
+
+An `ems_info` program written by hand for the same purpose needs the first two as well.
+
+A boiler, a chiller or another source takes no `schedule_name` yet: the build warns, and a
+strict build stops. If every source of a loop keeps the same hours, they are the loop's
+[availability](#plant-loop-availability).
 
 ## Zone groups
 

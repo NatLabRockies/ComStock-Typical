@@ -41,7 +41,8 @@ class TestHVACCreatorSpecReadback < Minitest::Test
       { name: 'Hot Water Loop', design_info: { loop_type: 'Heating', supply_temp_f: 160.0, temp_delta_r: 30.0 },
         load_distribution_scheme: 'SequentialLoad', availability: { schedule_name: 'Occupied Hours', max_oat_f: 65.0 },
         supply_inlet_components: [pump('Hot Water Pump', vsd_control_type: 'Riding Curve')],
-        supply_branches: [[{ obj_type: 'DistrictHeatingWater', name: 'Steam Heat Exchanger', capacity_btuh: 3_050_000.0 }],
+        supply_branches: [[{ obj_type: 'DistrictHeatingWater', name: 'Steam Heat Exchanger', capacity_btuh: 3_050_000.0,
+                             schedule_name: 'Occupied Hours' }],
                           [{ obj_type: 'BoilerHotWater', name: 'Boiler', fuel_type: 'NaturalGas', eff: 0.805, capacity_btuh: 4_432_000.0 }]],
         controls: [{ spm_type: 'OutdoorAirReset', setpoint_at_oat_low_f: 160.0, oat_low_f: 35.0, setpoint_at_oat_high_f: 100.0, oat_high_f: 50.0 }] },
       { name: 'Chilled Water Loop', design_info: { loop_type: 'Cooling', supply_temp_f: 44.0, temp_delta_r: 10.0 },
@@ -49,7 +50,7 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         supply_inlet_components: [{ obj_type: 'PumpConstantSpeed', name: 'Chilled Water Pump', pump_head_fth2o: 60.0, pump_ctrl_type: 'Intermittent' }],
         supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller', capacity_btuh: 1_200_000.0, cop: 4.9, condenser_type: 'WaterCooled',
                              condenser_loop_name: 'Condenser Water Loop', leaving_chw_temp_f: 44.0, entering_cw_temp_f: 85.0 }],
-                          [{ obj_type: 'DistrictCooling', name: 'District Chilled Water' }]],
+                          [{ obj_type: 'DistrictCooling', name: 'District Chilled Water', schedule_name: 'Occupied Hours' }]],
         controls: [{ spm_type: 'Scheduled', spm_temp_f: 44.0 }] }
     ]
   end
@@ -264,6 +265,30 @@ class TestHVACCreatorSpecReadback < Minitest::Test
     assert(loop.setAvailabilityManagers([high, low, scheduled]))
     assert(low.to_AvailabilityManagerLowTemperatureTurnOff.get.setSensorNode(loop.supplyOutletNode))
     assert_equal(%w[min_oat_c], dropped.call)
+  end
+
+  # EnergyPlus clears a plant source's override at the start of every HVAC time step, and a value
+  # above 0 loads the source outside the dispatch where Null releases it. A program called before
+  # the HVAC iteration loop, or one that sets 1 for on, is in the model and leaves the source on
+  # (or off) at all hours: each was seen in a run.
+  def test_a_source_schedule_that_would_not_take_effect_is_reported
+    model = new_model
+    spec = { plant_loop_info: [{ name: 'CHW', design_info: { loop_type: 'Cooling' },
+                                 supply_branches: [[{ obj_type: 'DistrictCooling', name: 'District', schedule_name: 'AlwaysOn' }]] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    dropped = -> { SpecReadback.dropped(SpecReadback.new(model).check(spec)).map(&:key) }
+    assert_empty(dropped.call)
+
+    manager = model.getEnergyManagementSystemProgramCallingManagers.first
+    assert(manager.setCallingPoint('BeginTimestepBeforePredictor'))
+    assert_equal(%w[schedule_name], dropped.call)
+
+    assert(manager.setCallingPoint('InsideHVACSystemIterationLoop'))
+    assert_empty(dropped.call)
+    program = model.getEnergyManagementSystemPrograms.first
+    # setBody returns false for a body ending in a newline
+    assert(program.setBody(program.body.sub('= Null', '= 1').rstrip))
+    assert_equal(%w[schedule_name], dropped.call)
   end
 
   # EnergyPlus reads a hot water coil's rated capacity only under the NominalCapacity input method,

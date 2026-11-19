@@ -104,6 +104,9 @@ module OpenstudioStandards
           elsif object.respond_to?(:setSchedule)
             # zone ventilation is scheduled by a plain schedule rather than an availability schedule
             checked(object).setSchedule(context.schedule(spec[:schedule_name]))
+          elsif SourceSchedule.applies?(object)
+            # a district source has no availability schedule: a program takes it out of the dispatch
+            SourceSchedule.apply(object, context.schedule(spec[:schedule_name]), context)
           else
             # A boiler or chiller has no availability schedule; saying so beats building it always on.
             context.warn("schedule_name '#{spec[:schedule_name]}' ignored: #{spec[:obj_type]} '#{spec[:name]}' has no availability schedule")

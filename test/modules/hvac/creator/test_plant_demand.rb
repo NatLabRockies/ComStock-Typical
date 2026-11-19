@@ -136,4 +136,102 @@ class TestHVACCreatorPlantDemand < Minitest::Test
     district = @factory.build({ obj_type: 'DistrictCooling', capacity_btuh: 100_000.0 }, @ctx)
     assert_in_delta(29_307.1, district.nominalCapacity.get, 1.0)
   end
+
+  # --- a district source with hours of its own ---
+
+  # the lines of the one program in the model
+  def program_lines
+    @model.getEnergyManagementSystemPrograms.first.body.split("\n").map(&:strip).reject(&:empty?)
+  end
+
+  # A district source has no availability schedule. Its schedule_name builds the program that takes
+  # it out of its loop's dispatch while the schedule is 0: the plant component's supervisory
+  # actuator, released with Null, called inside the HVAC iteration loop.
+  def test_district_schedule_builds_the_program_that_turns_the_source_off
+    district = @factory.build({ obj_type: 'DistrictCooling', name: 'District Clg', schedule_name: 'AlwaysOff' }, @ctx)
+
+    actuator = @model.getEnergyManagementSystemActuators.first
+    assert_equal(district.handle, actuator.actuatedComponent.get.handle)
+    assert_equal('Plant Component DistrictCooling', actuator.actuatedComponentType)
+    assert_equal('On/Off Supervisory', actuator.actuatedComponentControlType)
+    sensor = @model.getEnergyManagementSystemSensors.first
+    assert_equal('Schedule Value', sensor.outputVariableOrMeterName)
+    assert_equal(@model.alwaysOffDiscreteSchedule.name.get, sensor.keyName)
+    assert_equal(['IF ems_District_Clg_schedule > 0', 'SET ems_District_Clg_on = Null', 'ELSE', 'SET ems_District_Clg_on = 0', 'ENDIF'],
+                 program_lines)
+    manager = @model.getEnergyManagementSystemProgramCallingManagers.first
+    assert_equal('InsideHVACSystemIterationLoop', manager.callingPoint)
+    assert_equal(%w[ems_District_Clg_hours], manager.programs.map { |program| program.name.get })
+    assert_empty(@ctx.messages.select { |message| message[:level] == OpenStudio::Warn })
+  end
+
+  def test_district_without_a_schedule_has_no_program
+    @factory.build({ obj_type: 'DistrictCooling', name: 'District Clg' }, @ctx)
+    assert_empty(@model.getEnergyManagementSystemActuators)
+    assert_empty(@model.getEnergyManagementSystemPrograms)
+  end
+
+  # EnergyPlus names the actuated component type after its own object, which for district heating
+  # is not the OpenStudio class name
+  def test_each_district_source_takes_the_actuator_of_its_energyplus_type
+    { 'DistrictCooling' => 'Plant Component DistrictCooling', 'DistrictHeatingWater' => 'Plant Component DistrictHeating:Water',
+      'DistrictHeatingSteam' => 'Plant Component DistrictHeating:Steam' }.each do |obj_type, component_type|
+      source = @factory.build({ obj_type: obj_type, name: "#{obj_type} Source", schedule_name: 'AlwaysOn' }, @ctx)
+      actuator = @model.getEnergyManagementSystemActuators.find { |candidate| candidate.actuatedComponent.get.handle == source.handle }
+      assert_equal(component_type, actuator.actuatedComponentType, obj_type)
+    end
+    assert_equal(3, @model.getEnergyManagementSystemPrograms.size)
+    assert_equal(3, @model.getEnergyManagementSystemProgramCallingManagers.size)
+  end
+
+  # the program refers to its sensor and actuator by name, and an EnergyPlus runtime language name
+  # holds letters, digits and underscores only
+  def test_district_schedule_program_names_hold_no_other_characters
+    @factory.build({ obj_type: 'DistrictCooling', name: 'Bldg-2 Chilled Water (district)', schedule_name: 'AlwaysOn' }, @ctx)
+    names = @model.getEnergyManagementSystemSensors.map { |sensor| sensor.name.get } +
+            @model.getEnergyManagementSystemActuators.map { |actuator| actuator.name.get } +
+            @model.getEnergyManagementSystemPrograms.map { |program| program.name.get }
+    assert_equal(3, names.size)
+    names.each { |name| assert_match(/\A[A-Za-z]\w*\z/, name) }
+    assert_equal("IF #{names[0]} > 0", program_lines.first)
+    assert_equal("SET #{names[1]} = Null", program_lines[1])
+  end
+
+  def test_district_schedule_builds_under_a_strict_spec_and_in_the_energyplus_input
+    spec = chw_loop_spec
+    spec[:supply_branches] = [[{ obj_type: 'DistrictCooling', name: 'District Clg', schedule_name: 'AlwaysOff' }],
+                              [{ obj_type: 'ChillerElectricEIR', name: 'Chiller' }]]
+    OpenstudioStandards::HVAC.apply_hvac(@model, { plant_loop_info: [spec] }, strict: true)
+
+    idf = OpenStudio::EnergyPlus::ForwardTranslator.new.translateModel(@model)
+    actuator = idf.getObjectsByType('EnergyManagementSystem:Actuator'.to_IddObjectType).first
+    assert_equal(['ems_District_Clg_on', 'District Clg', 'Plant Component DistrictCooling', 'On/Off Supervisory'],
+                 (0..3).map { |index| actuator.getString(index).get })
+    manager = idf.getObjectsByType('EnergyManagementSystem:ProgramCallingManager'.to_IddObjectType).first
+    assert_equal('InsideHVACSystemIterationLoop', manager.getString(1).get)
+    program = idf.getObjectsByType('EnergyManagementSystem:Program'.to_IddObjectType).first
+    assert_equal('SET ems_District_Clg_on = Null', program.getString(2).get)
+  end
+
+  # The program is built through the EMS builder, which reuses an actuator by its name and finds
+  # the actuated object by name. An actuator that is not on the source would turn nothing off.
+  def test_district_schedule_refuses_an_actuator_that_is_not_on_the_source
+    other = OpenStudio::Model::DistrictCooling.new(@model)
+    other.setName('Other Source')
+    taken = OpenStudio::Model::EnergyManagementSystemActuator.new(other, 'Plant Component DistrictCooling', 'On/Off Supervisory')
+    taken.setName('ems_District_Clg_on')
+
+    error = assert_raises(ArgumentError) do
+      @factory.build({ obj_type: 'DistrictCooling', name: 'District Clg', schedule_name: 'AlwaysOff' }, @ctx)
+    end
+    assert_includes(error.message, "actuator 'ems_District_Clg_on' is on 'Other Source'")
+    assert_empty(@model.getEnergyManagementSystemPrograms)
+  end
+
+  # a boiler or a chiller takes no schedule yet, and says so
+  def test_a_schedule_on_a_source_that_takes_none_still_warns
+    @factory.build({ obj_type: 'ChillerElectricEIR', name: 'Chiller', schedule_name: 'AlwaysOn' }, @ctx)
+    assert(@ctx.messages.any? { |message| message[:message].include?('has no availability schedule') })
+    assert_empty(@model.getEnergyManagementSystemPrograms)
+  end
 end

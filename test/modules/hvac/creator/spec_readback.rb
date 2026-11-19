@@ -117,6 +117,35 @@ class SpecReadback
       [:converted, SpecReadback.read(manager, getter)]
     end
   end
+  # The schedule of a district source, from how EnergyPlus takes a plant source out of its loop's
+  # dispatch: the supervisory actuator of the plant component, set to 0 while the schedule is 0 and
+  # released with Null, by a program called inside the HVAC iteration loop. EnergyPlus clears the
+  # override at the start of every HVAC time step, so a program called before the loop does
+  # nothing, and a program that sets 1 where it should release keeps the source out of the
+  # dispatch at all hours. Either one is in the model and does not do what the key says.
+  SOURCE_ACTUATORS = {
+    'OS_DistrictCooling' => 'Plant Component DistrictCooling', 'OS_DistrictHeating_Water' => 'Plant Component DistrictHeating:Water',
+    'OS_DistrictHeating_Steam' => 'Plant Component DistrictHeating:Steam'
+  }.freeze
+  SOURCE_SCHEDULE = custom do |source, _value, env|
+    model = env[:model]
+    actuator = model.getEnergyManagementSystemActuators.find do |candidate|
+      component = SpecReadback.plain_object(candidate.actuatedComponent)
+      component && component.handle == source.handle && candidate.actuatedComponentControlType == 'On/Off Supervisory' &&
+        candidate.actuatedComponentType == SOURCE_ACTUATORS[source.iddObjectType.valueName]
+    end
+    inside = model.getEnergyManagementSystemProgramCallingManagers.select { |manager| manager.callingPoint == 'InsideHVACSystemIterationLoop' }
+    sensor = nil
+    inside.flat_map(&:programs).each do |program|
+      lines = program.body.split("\n").map(&:strip).reject(&:empty?)
+      match = lines.first.to_s.match(/\AIF (\w+) > 0\z/)
+      next unless actuator && match && lines.drop(1) == ["SET #{actuator.name.get} = Null", 'ELSE', "SET #{actuator.name.get} = 0", 'ENDIF']
+
+      found = SpecReadback.plain_object(model.getEnergyManagementSystemSensorByName(match[1]))
+      sensor = found if found && found.outputVariableOrMeterName == 'Schedule Value'
+    end
+    [:converted, sensor&.keyName]
+  end
   TERMINAL = lambda do |zone, _env|
     terminal = zone.airLoopHVACTerminals.first
     terminal.nil? ? nil : SpecReadback.typed(terminal)
@@ -406,7 +435,8 @@ class SpecReadback
       'lwt_f' => :ratedOutletWaterTemperature
     },
     'CoolingTowerVariableSpeed' => { 'fan_power_w' => :designFanPower, 'sizing_factor' => :sizingFactor },
-    'DistrictHeatingWater' => { 'capacity_btuh' => :nominalCapacity },
+    'DistrictCooling' => { 'schedule_name' => SOURCE_SCHEDULE },
+    'DistrictHeatingWater' => { 'capacity_btuh' => :nominalCapacity, 'schedule_name' => SOURCE_SCHEDULE },
     'FanConstantVolume' => FAN,
     'FanVariableVolume' => FAN,
     'FanZoneExhaust' => {

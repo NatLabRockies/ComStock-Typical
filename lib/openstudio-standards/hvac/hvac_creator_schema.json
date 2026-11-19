@@ -1748,6 +1748,7 @@
     "districtObj": {
       "description": "DistrictCooling, DistrictHeatingWater, and DistrictHeatingSteam.",
       "properties": {
+        "schedule_name": { "type": "string", "description": "When the source is available: a schedules entry, a schedule in the model, or the sentinels AlwaysOn and AlwaysOff. While the schedule is 0 the source is off and the other sources of its loop take its load. Built as an EnergyManagementSystem program on the source's supervisory actuator, named after the source." },
         "capacity_btuh": { "type": "number", "description": "Nominal capacity (Btu/h); autosized when absent" },
         "capacity_w": { "type": "number" },
         "autosize": { "type": "boolean", "description": "Explicitly autosize the nominal capacity" }
