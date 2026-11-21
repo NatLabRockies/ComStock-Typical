@@ -108,13 +108,14 @@ module OpenstudioStandards
             # zone ventilation is scheduled by a plain schedule rather than an availability schedule
             checked(object).setSchedule(context.schedule(spec[:schedule_name]))
           elsif SourceSchedule.applies?(object)
-            # a district source has no availability schedule: a program takes it out of the dispatch
+            # a plant source has no availability schedule: a program takes it out of the dispatch
             SourceSchedule.apply(object, context.schedule(spec[:schedule_name]), context)
           else
-            # A boiler or chiller has no availability schedule; saying so beats building it always on.
+            # A heat pump or a cooling tower has no availability schedule; saying so beats building it always on.
             context.warn("schedule_name '#{spec[:schedule_name]}' ignored: #{spec[:obj_type]} '#{spec[:name]}' has no availability schedule")
           end
         end
+        apply_present_but_off(object, spec, context) if spec[:present_but_off]
 
         # Connect the component's declared secondary side to the demand side of the named loop.
         # This resolves the component's own named plant reference (analogous to schedule_name); the
@@ -139,6 +140,26 @@ module OpenstudioStandards
         end
 
         object
+      end
+
+      # Build a plant source that is installed and never run (see {SourceSchedule.turn_off}).
+      #
+      # @param object [OpenStudio::Model::ModelObject] the source
+      # @param spec [Hash] the component spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] for a component that cannot be turned off this way, or one with a schedule too
+      def self.apply_present_but_off(object, spec, context)
+        label = "#{spec[:obj_type]} '#{spec[:name]}'"
+        unless SourceSchedule.applies?(object)
+          raise ArgumentError, "#{label}: present_but_off is for a plant source the loop dispatches (a boiler, an electric chiller, a district source)"
+        end
+        if spec[:schedule_name]
+          raise ArgumentError, "#{label} gives present_but_off and schedule_name '#{spec[:schedule_name]}': a source that is never run has no hours"
+        end
+
+        SourceSchedule.turn_off(object, context)
+        nil
       end
 
       # Whether a component is already connected to a plant loop (so it should not be branched again).

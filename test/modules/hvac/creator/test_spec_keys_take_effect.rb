@@ -201,7 +201,7 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
   end
 
   def test_schedule_on_equipment_without_availability_warns
-    @hvac::ComponentFactory.build({ obj_type: 'BoilerHotWater', name: 'B', schedule_name: 'AlwaysOn' }, @ctx)
+    @hvac::ComponentFactory.build({ obj_type: 'CoolingTowerSingleSpeed', name: 'T', schedule_name: 'AlwaysOn' }, @ctx)
     assert(@ctx.messages.any? { |m| m[:message].include?('has no availability schedule') })
   end
 
@@ -417,14 +417,14 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
   def test_strict_context_raises_on_a_warning
     strict = OpenstudioStandards::HVAC::BuildContext.new(@model, strict: true)
     error = assert_raises(ArgumentError) do
-      @hvac::ComponentFactory.build({ obj_type: 'BoilerHotWater', name: 'B', schedule_name: 'AlwaysOn' }, strict)
+      @hvac::ComponentFactory.build({ obj_type: 'CoolingTowerSingleSpeed', name: 'T', schedule_name: 'AlwaysOn' }, strict)
     end
     assert_match(/strict/, error.message)
   end
 
   def test_strict_apply_raises_where_default_apply_warns
-    spec = { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating' },
-                                 supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'B', schedule_name: 'AlwaysOn' }]] }] }
+    spec = { plant_loop_info: [{ name: 'CW', design_info: { loop_type: 'Condenser' },
+                                 supply_branches: [[{ obj_type: 'CoolingTowerSingleSpeed', name: 'T', schedule_name: 'AlwaysOn' }]] }] }
     context = @hvac.apply_hvac(OpenStudio::Model::Model.new, spec)
     assert(context.messages.any? { |m| m[:message].include?('has no availability schedule') })
     assert_raises(ArgumentError) { @hvac.apply_hvac(OpenStudio::Model::Model.new, spec, strict: true) }

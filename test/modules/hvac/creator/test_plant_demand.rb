@@ -228,11 +228,81 @@ class TestHVACCreatorPlantDemand < Minitest::Test
     assert_empty(@model.getEnergyManagementSystemPrograms)
   end
 
-  # a boiler or a chiller takes no schedule yet, and says so
+  # a cooling tower takes no schedule, and says so
   def test_a_schedule_on_a_source_that_takes_none_still_warns
-    @factory.build({ obj_type: 'ChillerElectricEIR', name: 'Chiller', schedule_name: 'AlwaysOn' }, @ctx)
+    @factory.build({ obj_type: 'CoolingTowerSingleSpeed', name: 'Tower', schedule_name: 'AlwaysOn' }, @ctx)
     assert(@ctx.messages.any? { |message| message[:message].include?('has no availability schedule') })
     assert_empty(@model.getEnergyManagementSystemPrograms)
+  end
+
+  # --- a boiler or a chiller with hours of its own, or never run ---
+
+  def test_a_boiler_and_a_chiller_take_a_schedule_as_a_district_source_does
+    { 'BoilerHotWater' => 'Plant Component Boiler:HotWater', 'ChillerElectricEIR' => 'Plant Component Chiller:Electric:EIR' }.each do |obj_type, component_type|
+      source = @factory.build({ obj_type: obj_type, name: "#{obj_type} Source", schedule_name: 'AlwaysOn' }, @ctx)
+      actuator = @model.getEnergyManagementSystemActuators.find { |candidate| candidate.actuatedComponent.get.handle == source.handle }
+      assert_equal(component_type, actuator.actuatedComponentType, obj_type)
+      assert_equal('On/Off Supervisory', actuator.actuatedComponentControlType)
+    end
+    assert_equal(2, @model.getEnergyManagementSystemPrograms.size)
+    assert_empty(@ctx.messages.select { |message| message[:level] == OpenStudio::Warn })
+  end
+
+  # present_but_off: the source is in the model, and a program that never releases it keeps it out of
+  # its loop's dispatch
+  def test_present_but_off_builds_the_program_that_never_releases_the_source
+    boiler = @factory.build({ obj_type: 'BoilerHotWater', name: 'Boiler 2', present_but_off: true, capacity_btuh: 500_000.0 }, @ctx)
+
+    assert_in_delta(146_535.5, boiler.nominalCapacity.get, 1.0)
+    actuator = @model.getEnergyManagementSystemActuators.first
+    assert_equal(boiler.handle, actuator.actuatedComponent.get.handle)
+    assert_equal('Plant Component Boiler:HotWater', actuator.actuatedComponentType)
+    assert_equal('On/Off Supervisory', actuator.actuatedComponentControlType)
+    assert_equal(['SET ems_Boiler_2_on = 0'], program_lines)
+    manager = @model.getEnergyManagementSystemProgramCallingManagers.first
+    assert_equal('InsideHVACSystemIterationLoop', manager.callingPoint)
+    assert_equal(%w[ems_Boiler_2_off], manager.programs.map { |program| program.name.get })
+    assert_empty(@model.getEnergyManagementSystemSensors)
+    assert_empty(@ctx.messages.select { |message| message[:level] == OpenStudio::Warn })
+  end
+
+  def test_present_but_off_false_builds_nothing
+    @factory.build({ obj_type: 'ChillerElectricEIR', name: 'Chiller', present_but_off: false }, @ctx)
+    assert_empty(@model.getEnergyManagementSystemActuators)
+    assert_empty(@model.getEnergyManagementSystemPrograms)
+  end
+
+  def test_each_source_that_can_be_off_takes_the_actuator_of_its_energyplus_type
+    { 'DistrictCooling' => 'Plant Component DistrictCooling', 'DistrictHeatingWater' => 'Plant Component DistrictHeating:Water',
+      'BoilerHotWater' => 'Plant Component Boiler:HotWater', 'ChillerElectricEIR' => 'Plant Component Chiller:Electric:EIR' }.each do |obj_type, component_type|
+      source = @factory.build({ obj_type: obj_type, name: "#{obj_type} Source", present_but_off: true }, @ctx)
+      actuator = @model.getEnergyManagementSystemActuators.find { |candidate| candidate.actuatedComponent.get.handle == source.handle }
+      assert_equal(component_type, actuator.actuatedComponentType, obj_type)
+    end
+  end
+
+  def test_present_but_off_refuses_a_schedule_and_what_is_not_a_source
+    error = assert_raises(ArgumentError) do
+      @factory.build({ obj_type: 'BoilerHotWater', name: 'Boiler 2', present_but_off: true, schedule_name: 'AlwaysOn' }, @ctx)
+    end
+    assert_includes(error.message, "BoilerHotWater 'Boiler 2' gives present_but_off and schedule_name 'AlwaysOn'")
+
+    error = assert_raises(ArgumentError) { @factory.build({ obj_type: 'PumpVariableSpeed', name: 'Pump', present_but_off: true }, @ctx) }
+    assert_includes(error.message, 'present_but_off is for a plant source the loop dispatches')
+  end
+
+  # a steam boiler is a hot water boiler in the model: the EnergyPlus input names the steam boiler
+  # in its place, in the actuator too
+  def test_a_steam_boiler_that_is_off_keeps_its_actuator_in_the_energyplus_input
+    spec = { name: 'Steam Loop', fluid_type: 'Steam', design_info: { loop_type: 'Steam', supply_temp_f: 221.0 },
+             supply_branches: [[{ obj_type: 'BoilerSteam', name: 'Boiler 1', max_operating_pressure_psig: 10.0 }],
+                               [{ obj_type: 'BoilerSteam', name: 'Boiler 2', max_operating_pressure_psig: 10.0, present_but_off: true }]] }
+    OpenstudioStandards::HVAC.apply_hvac(@model, { plant_loop_info: [spec] }, strict: true)
+
+    idf = OpenStudio::EnergyPlus::ForwardTranslator.new.translateModel(@model)
+    OpenstudioStandards::HVAC::EnergyPlusObjects.apply(@model, idf)
+    actuator = idf.getObjectsByType('EnergyManagementSystem:Actuator'.to_IddObjectType).first
+    assert_equal(['ems_Boiler_2_on', 'Boiler 2', 'Plant Component Boiler:Steam', 'On/Off Supervisory'], (0..3).map { |index| actuator.getString(index).get })
   end
 
   # --- the capacity of a chilled water coil ---

@@ -367,13 +367,15 @@ A night cycle is an air loop control. The schema does not take it on a plant loo
 builder warns about it.
 
 What `availability` turns off is the whole loop. A district source that keeps hours of its own
-beside sources that run all year takes a [schedule of its own](#a-district-source-with-hours-of-its-own).
+beside sources that run all year takes a [schedule of its own](#a-plant-source-with-hours-of-its-own-or-never-run).
 
-## A district source with hours of its own
+## A plant source with hours of its own, or never run
 
 A building may buy chilled water from a neighbor on weekdays in summer and run its own chillers
-the rest of the time. `schedule_name` on a district source (`DistrictCooling`,
-`DistrictHeatingWater`, `DistrictHeatingSteam`) says when the source is available:
+the rest of the time. `schedule_name` on a plant source says when the source is available. The
+sources that take it are the district sources (`DistrictCooling`, `DistrictHeatingWater`,
+`DistrictHeatingSteam`), a boiler (`BoilerHotWater`, `BoilerSteam`) and an electric chiller
+(`ChillerElectricEIR`):
 
 ```json
 { "name": "Chilled Water Loop", "load_distribution_scheme": "SequentialLoad",
@@ -387,7 +389,19 @@ While the schedule is 0 the source is off and out of the loop's dispatch, so the
 the sources listed after it. While it is above 0 the loop dispatches the source as it would
 without a schedule. A [schedule with hours and a season](#schedules) states both in one entry.
 
-A district source has no availability schedule in EnergyPlus, so the creator builds what does
+A source that is installed and never run (a standby boiler, a chiller abandoned in place) takes
+`present_but_off` in place of a schedule:
+
+```json
+[{ "obj_type": "BoilerHotWater", "name": "Boiler 2", "capacity_btuh": 500000, "present_but_off": true }]
+```
+
+It is built, sized and connected as any source, and the loop never dispatches it: the other
+sources take the load. It differs from leaving the equipment out in that the model holds it,
+with what the spec says of it, for a measure that puts it back in service or replaces it.
+`present_but_off` and `schedule_name` together are refused.
+
+A plant source has no availability schedule in EnergyPlus, so the creator builds what does
 this: an EnergyManagementSystem program on the supervisory actuator of the plant component,
 named after the source (`ems_Purchased_Chilled_Water_hours`). Three things about it were
 settled by running it, and the readback reads the key only from a program that has them:
@@ -404,10 +418,15 @@ settled by running it, and the readback reads the key only from a program that h
   the next source sees only the load beyond that capacity: a 40 kW load on a 100 kW district
   source listed before a chiller left the loop at 17 C against a setpoint of 6.7 C.
 
-An `ems_info` program written by hand for the same purpose needs the first two as well.
+An `ems_info` program written by hand for the same purpose needs the first two as well. The
+program of a source that is never run (`ems_Boiler_2_off`) is called at the same point and
+sets the actuator to 0 and nothing else.
 
-A boiler, a chiller or another source takes no `schedule_name` yet: the build warns, and a
-strict build stops. If every source of a loop keeps the same hours, they are the loop's
+Each kind of source was run in EnergyPlus under a constant load beside a second source: a
+district source, a boiler and a chiller with hours, and a boiler and a chiller that are never
+run (`test_integration_source_schedule.rb`, `test_integration_plant_dispatch.rb`). A heat pump,
+a cooling tower or another source takes neither key: the build warns for a `schedule_name` and
+refuses `present_but_off`. If every source of a loop keeps the same hours, they are the loop's
 [availability](#plant-loop-availability).
 
 ## Steam and faults
