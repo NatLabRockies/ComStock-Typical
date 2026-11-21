@@ -78,6 +78,7 @@ module OpenstudioStandards
         (spec[:supply_branches] || []).each { |branch| PlantLoopBuilder.place_branch(loop, PlantLoopBuilder.build_all(branch, context, steam_loop: true)) }
         PlantLoopBuilder.place_series_on_node(PlantLoopBuilder.build_all(spec[:supply_outlet_components], context, steam_loop: true), loop.supplyOutletNode)
         PlantLoopBuilder.add_loop_pipes(loop, context, spec[:supply_bypass_name], spec[:demand_bypass_name]) unless spec[:loop_pipes] == false
+        OperationSchemes.apply(loop, spec[:operation_schemes], context)
         check_boiler_pressures(loop, steam_temp)
 
         context.register_plant_loop(loop.name.get, loop)

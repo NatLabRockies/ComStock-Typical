@@ -429,6 +429,43 @@ a cooling tower or another source takes neither key: the build warns for a `sche
 refuses `present_but_off`. If every source of a loop keeps the same hours, they are the loop's
 [availability](#plant-loop-availability).
 
+## Plant operation schemes
+
+A plant loop offers every source at every load, and its `load_distribution_scheme` shares the
+load between them. `operation_schemes` says which sources are offered when: the staging an
+operator or a control sequence describes.
+
+```json
+{ "name": "Chilled Water Loop", "load_distribution_scheme": "SequentialLoad",
+  "operation_schemes": [
+    { "type": "cooling_load",
+      "ranges": [ { "upper_limit_btuh": 1200000, "equipment": ["Chiller 1"] },
+                  { "equipment": ["Chiller 1", "Chiller 2"] } ] } ] }
+```
+
+| `type` | Ranges are of | A range's limit |
+|---|---|---|
+| `cooling_load`, `heating_load` | the load on the loop | `upper_limit_btuh` / `upper_limit_w` |
+| `outdoor_dry_bulb`, `outdoor_wet_bulb` | the outdoor air temperature | `upper_limit_f` / `upper_limit_c` |
+
+- **Ranges** are listed from the lowest up. Each runs from the upper limit of the one before it
+  (zero load, or the coldest outdoor air, for the first) to its own. Only the last may leave its
+  limit out, and then has none. Above the last limit given, and in a range whose `equipment` is
+  empty, nothing is offered.
+- **Equipment** is the names of the loop's supply components, in the order the loop loads them.
+  The `load_distribution_scheme` shares the load between the equipment of the range the loop is
+  in.
+- **A loop that states a scheme has only the schemes it states.** A source no range lists never
+  runs. A loop takes one `cooling_load` scheme, one `heating_load` scheme and one outdoor air
+  scheme, each with an optional `schedule_name` for when it applies.
+- A steam loop takes them too: its boilers are staged as the hot water boilers that stand in
+  for them, and the EnergyPlus input lists the steam boilers.
+
+Two chillers staged by load and two boilers picked by outdoor air temperature were run in
+EnergyPlus (`test_integration_plant_dispatch.rb`): in each hour the source the range names
+carried the load and the other carried none. Not run: a wet-bulb scheme, a scheme with a
+schedule, a range with no equipment, and a load scheme beside an outdoor air scheme on one loop.
+
 ## Steam and faults
 
 OpenStudio cannot hold a steam system or an EnergyPlus fault. It has a steam boiler and a steam

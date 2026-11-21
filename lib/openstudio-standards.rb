@@ -136,6 +136,7 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/creator/component_factory'
   require_relative 'openstudio-standards/hvac/creator/registry'
   require_relative 'openstudio-standards/hvac/creator/spm_factory'
+  require_relative 'openstudio-standards/hvac/creator/operation_schemes'
   require_relative 'openstudio-standards/hvac/creator/plant_loop_builder'
   require_relative 'openstudio-standards/hvac/creator/vrf_builder'
   require_relative 'openstudio-standards/hvac/creator/air_loop_builder'

@@ -681,6 +681,25 @@ class SchemaKeyProbe
           availability['min_oat_f'] = 41.0 if availability.key?('min_oat_f')
           availability['min_oat_c'] = 5.0 if availability.key?('min_oat_c')
         end
+        # an operation scheme lists equipment of its loop, in ranges bounded in its own unit: a load
+        # for a load scheme, a temperature for an outdoor air scheme
+        [spec, spec['secondary_loop']].each do |loop|
+          next unless loop.is_a?(Hash) && loop['operation_schemes'].is_a?(Array)
+
+          supply = Array(loop['supply_inlet_components']) + Array(loop['supply_branches']).flatten + Array(loop['supply_outlet_components'])
+          names = supply.filter_map { |component| component['name'] if component.is_a?(Hash) }
+          loop['operation_schemes'].each do |scheme|
+            not_its_unit = scheme['type'].to_s.end_with?('_load') ? %w[upper_limit_f upper_limit_c] : %w[upper_limit_btuh upper_limit_w]
+            Array(scheme['ranges']).each do |range|
+              # the secondary loop's components are generated under the names of the primary's, which
+              # OpenStudio then numbers: its ranges offer nothing
+              range['equipment'] = loop.equal?(spec) ? names.first(1) : [] if range.key?('equipment')
+              not_its_unit.each { |key| range.delete(key) }
+            end
+          end
+          # one scheme of a kind
+          loop['operation_schemes'] = loop['operation_schemes'].first(1)
+        end
         next unless spec['ground_hx_loop'] && spec['supply_branches'].is_a?(Array)
 
         spec['supply_branches'] << [{ 'obj_type' => 'PlantComponentTemperatureSource', 'name' => 'Probe Ground Source' }]

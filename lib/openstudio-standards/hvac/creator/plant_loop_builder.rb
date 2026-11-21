@@ -45,6 +45,7 @@ module OpenstudioStandards
         # Most loops carry the conventional adiabatic bypass and outlet pipes; a loop may opt out.
         add_loop_pipes(loop, context, spec[:supply_bypass_name], spec[:demand_bypass_name]) unless spec[:loop_pipes] == false
         place_controls(loop, node_controls, context)
+        OperationSchemes.apply(loop, spec[:operation_schemes], context)
         apply_ground_hx(loop, spec, context) if spec[:ground_hx_loop]
 
         context.register_plant_loop(loop.name.get, loop)

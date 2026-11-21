@@ -303,4 +303,130 @@ class TestHVACCreatorPlantLoopBuilder < Minitest::Test
     assert_equal('CommonPipe', primary.commonPipeSimulation)
     refute_nil(@ctx.plant_loop('CHW Secondary'))
   end
+
+  # --- operation schemes: which sources are offered, by load or by outdoor air ---
+
+  def two_chiller_spec(schemes)
+    { name: 'CHW Loop', design_info: { loop_type: 'Cooling', supply_temp_f: 44.0, temp_delta_r: 10.0 },
+      supply_inlet_components: [{ obj_type: 'PumpVariableSpeed', name: 'CHW Pump', pump_head_fth2o: 60.0 }],
+      supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller 1' }], [{ obj_type: 'ChillerElectricEIR', name: 'Chiller 2' }]],
+      controls: [{ spm_type: 'Scheduled', spm_temp_f: 44.0 }], operation_schemes: schemes }
+  end
+
+  # each upper limit of a scheme with the names of the equipment offered up to it
+  def ranges_of(scheme)
+    scheme.loadRangeUpperLimits.map { |limit| [limit, scheme.equipment(limit).map(&:nameString)] }
+  end
+
+  def test_a_loop_without_operation_schemes_has_none
+    loop = @builder.build(hw_loop_spec, @ctx)
+    refute(loop.plantEquipmentOperationHeatingLoad.is_initialized)
+    refute(loop.plantEquipmentOperationCoolingLoad.is_initialized)
+    refute(loop.primaryPlantEquipmentOperationScheme.is_initialized)
+  end
+
+  # one chiller up to 100 tons, both above
+  def test_load_ranges_list_the_equipment_offered_up_to_each_limit
+    ranges = [{ upper_limit_btuh: 1_200_000.0, equipment: ['Chiller 1'] }, { equipment: ['Chiller 1', 'Chiller 2'] }]
+    loop = @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: ranges }]), @ctx)
+
+    scheme = loop.plantEquipmentOperationCoolingLoad.get
+    assert_equal('CHW Loop Cooling Load Operation', scheme.nameString)
+    limits = ranges_of(scheme)
+    assert_equal(2, limits.size)
+    assert_in_delta(351_685.3, limits[0][0], 1.0)
+    assert_equal(['Chiller 1'], limits[0][1])
+    assert_equal(scheme.maximumUpperLimit, limits[1][0])
+    assert_equal(['Chiller 1', 'Chiller 2'], limits[1][1])
+    refute(loop.plantEquipmentOperationHeatingLoad.is_initialized)
+  end
+
+  # above the last limit given nothing is offered
+  def test_a_last_range_with_a_limit_offers_nothing_above_it
+    ranges = [{ upper_limit_w: 100_000.0, equipment: ['Chiller 1'] }, { upper_limit_w: 300_000.0, equipment: ['Chiller 2'] }]
+    loop = @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: ranges }]), @ctx)
+    scheme = loop.plantEquipmentOperationCoolingLoad.get
+    assert_equal([[100_000.0, ['Chiller 1']], [300_000.0, ['Chiller 2']], [scheme.maximumUpperLimit, []]], ranges_of(scheme))
+  end
+
+  def test_outdoor_air_ranges_are_the_loop_primary_scheme_in_celsius
+    spec = hw_loop_spec
+    spec[:supply_branches] << [{ obj_type: 'BoilerHotWater', name: 'Boiler 2' }]
+    spec[:operation_schemes] = [{ type: 'outdoor_dry_bulb', schedule_name: 'AlwaysOn',
+                                  ranges: [{ upper_limit_f: 35.0, equipment: ['Boiler 1'] }, { equipment: ['Boiler 2'] }] }]
+    loop = @builder.build(spec, @ctx)
+
+    scheme = loop.primaryPlantEquipmentOperationScheme.get.to_PlantEquipmentOperationOutdoorDryBulb.get
+    limits = ranges_of(scheme)
+    assert_in_delta(1.667, limits[0][0], 0.001)
+    assert_equal(['Boiler 1'], limits[0][1])
+    assert_equal(['Boiler 2'], limits[1][1])
+    assert_equal(@model.alwaysOnDiscreteSchedule.handle, loop.primaryPlantEquipmentOperationSchemeSchedule.get.handle)
+    refute(loop.plantEquipmentOperationHeatingLoad.is_initialized)
+  end
+
+  def test_a_loop_takes_a_load_scheme_and_an_outdoor_air_scheme
+    schemes = [{ type: 'cooling_load', ranges: [{ equipment: ['Chiller 1'] }] },
+               { type: 'outdoor_wet_bulb', ranges: [{ upper_limit_c: 10.0, equipment: [] }, { equipment: ['Chiller 2'] }] }]
+    loop = @builder.build(two_chiller_spec(schemes), @ctx)
+    assert(loop.plantEquipmentOperationCoolingLoad.is_initialized)
+    assert(loop.primaryPlantEquipmentOperationScheme.get.to_PlantEquipmentOperationOutdoorWetBulb.is_initialized)
+  end
+
+  def test_operation_schemes_reach_the_energyplus_input
+    ranges = [{ upper_limit_w: 100_000.0, equipment: ['Chiller 1'] }, { equipment: ['Chiller 1', 'Chiller 2'] }]
+    OpenstudioStandards::HVAC.apply_hvac(@model, { plant_loop_info: [two_chiller_spec([{ type: 'cooling_load', ranges: ranges }])] }, strict: true)
+
+    idf = OpenStudio::EnergyPlus::ForwardTranslator.new.translateModel(@model)
+    schemes = idf.getObjectsByType('PlantEquipmentOperationSchemes'.to_IddObjectType)
+    assert_equal(1, schemes.size)
+    assert_equal(['PlantEquipmentOperation:CoolingLoad', 'CHW Loop Cooling Load Operation'], (1..2).map { |index| schemes.first.getString(index).get })
+    assert_equal(4, schemes.first.numFields, 'the loop has the scheme it states and no other')
+    scheme = idf.getObjectsByType('PlantEquipmentOperation:CoolingLoad'.to_IddObjectType).first
+    assert_equal([0.0, 100_000.0], [scheme.getDouble(1).get, scheme.getDouble(2).get])
+    assert_equal([100_000.0, 1.0e9], [scheme.getDouble(4).get, scheme.getDouble(5).get])
+    lists = idf.getObjectsByType('PlantEquipmentList'.to_IddObjectType).sort_by { |list| list.getString(0).get }
+    assert_equal([['Chiller 1'], ['Chiller 1', 'Chiller 2']], lists.map { |list| (2...list.numFields).step(2).map { |index| list.getString(index).get } })
+  end
+
+  def test_operation_scheme_refuses_equipment_the_loop_does_not_have
+    error = assert_raises(ArgumentError) do
+      @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: [{ equipment: ['Chiller 3'] }] }]), @ctx)
+    end
+    assert_includes(error.message, "'Chiller 3' is not on the loop's supply side, which has")
+    assert_includes(error.message, "'Chiller 1'")
+  end
+
+  def test_operation_scheme_refuses_ranges_that_are_not_in_order
+    descending = [{ upper_limit_w: 200_000.0, equipment: ['Chiller 1'] }, { upper_limit_w: 100_000.0, equipment: ['Chiller 2'] }]
+    error = assert_raises(ArgumentError) { @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: descending }]), @ctx) }
+    assert_includes(error.message, 'the upper limit of range 2')
+
+    open_first = [{ equipment: ['Chiller 1'] }, { upper_limit_w: 100_000.0, equipment: ['Chiller 2'] }]
+    error = assert_raises(ArgumentError) { @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: open_first }]), @ctx) }
+    assert_includes(error.message, 'only the last may leave it out')
+  end
+
+  def test_operation_scheme_refuses_a_limit_in_the_wrong_unit
+    error = assert_raises(ArgumentError) do
+      @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: [{ upper_limit_f: 50.0, equipment: ['Chiller 1'] }] }]), @ctx)
+    end
+    assert_includes(error.message, 'bounded by upper_limit_btuh or upper_limit_w, not by upper_limit_f or upper_limit_c')
+  end
+
+  def test_a_loop_refuses_two_schemes_of_a_kind
+    schemes = [{ type: 'outdoor_dry_bulb', ranges: [{ equipment: ['Chiller 1'] }] }, { type: 'outdoor_wet_bulb', ranges: [{ equipment: ['Chiller 2'] }] }]
+    error = assert_raises(ArgumentError) { @builder.build(two_chiller_spec(schemes), @ctx) }
+    assert_includes(error.message, "two operation schemes that take each other's place (outdoor_dry_bulb and outdoor_wet_bulb)")
+  end
+
+  # a steam loop's boilers are hot water boilers in the model, and are staged as such
+  def test_a_steam_loop_takes_operation_schemes
+    spec = { name: 'Steam Loop', fluid_type: 'Steam', design_info: { loop_type: 'Steam', supply_temp_f: 221.0 },
+             supply_branches: [[{ obj_type: 'BoilerSteam', name: 'B-01', max_operating_pressure_psig: 10.0 }],
+                               [{ obj_type: 'BoilerSteam', name: 'B-02', max_operating_pressure_psig: 10.0 }]],
+             operation_schemes: [{ type: 'heating_load', ranges: [{ upper_limit_btuh: 4_000_000.0, equipment: ['B-01'] }, { equipment: ['B-01', 'B-02'] }] }] }
+    loop = @builder.build(spec, @ctx)
+    assert_equal([['B-01'], ['B-01', 'B-02']], ranges_of(loop.plantEquipmentOperationHeatingLoad.get).map(&:last))
+  end
 end

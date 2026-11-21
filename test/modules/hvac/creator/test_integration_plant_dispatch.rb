@@ -5,12 +5,13 @@ require_relative '../../../helpers/minitest_helper'
 #
 # - A boiler and a chiller with hours of their own (schedule_name), as a district source has.
 # - A boiler and a chiller that are installed and never run (present_but_off).
+# - Sources staged by the load on the loop and by the outdoor air (operation_schemes).
 #
 # Each is built by a program or a scheme that EnergyPlus may or may not obey, and only a run shows
 # which: see test_integration_source_schedule.rb for the ways a program can be in the model and do
 # nothing.
 #
-# Runs EnergyPlus four times, a few seconds each.
+# Runs EnergyPlus six times, a few seconds each.
 class TestHVACCreatorIntegrationPlantDispatch < Minitest::Test
   LOAD_W = 40_000.0
   FLOW_M3S = 0.002
@@ -54,6 +55,39 @@ class TestHVACCreatorIntegrationPlantDispatch < Minitest::Test
   def test_chiller_that_is_present_but_off_never_runs
     hours = simulate('chiller_off', 'cooling', [CHILLER.merge(name: 'First', present_but_off: true), CHILLER.merge(name: 'Second')])
     hours.each_with_index { |hour, index| assert_carries(hour, :second, :first, LOAD_W, index) }
+  end
+
+  # 20 kW at night and 60 kW by day, on a loop that offers the first chiller up to 40 kW and the
+  # second alone above it
+  def test_load_ranges_stage_the_chillers
+    schemes = [{ type: 'cooling_load', ranges: [{ upper_limit_w: 40_000.0, equipment: ['First'] }, { equipment: ['Second'] }] }]
+    hours = simulate('load_ranges', 'cooling', [CHILLER.merge(name: 'First'), CHILLER.merge(name: 'Second')],
+                     schedules: [{ name: 'Load', hours: HOURS, value: -60_000.0, off_value: -20_000.0 }],
+                     load_schedule: 'Load', loop: { operation_schemes: schemes })
+    hours.each_with_index do |hour, index|
+      # the hour the load steps in is shared between the two
+      next if [ON_HOURS.first, ON_HOURS.last + 1].include?(index + 1)
+
+      if ON_HOURS.cover?(index + 1)
+        assert_carries(hour, :second, :first, 60_000.0, index)
+      else
+        assert_carries(hour, :first, :second, 20_000.0, index)
+      end
+    end
+  end
+
+  # the first boiler below an outdoor air temperature the two days cross, the second above it
+  def test_outdoor_air_ranges_pick_the_boiler
+    limit_c = 24.0
+    schemes = [{ type: 'outdoor_dry_bulb', ranges: [{ upper_limit_c: limit_c, equipment: ['First'] }, { equipment: ['Second'] }] }]
+    hours = simulate('outdoor_air_ranges', 'heating', [BOILER.merge(name: 'First'), BOILER.merge(name: 'Second')],
+                     loop: { operation_schemes: schemes })
+    below = hours.select { |hour| hour[:outdoor_c] < limit_c - 0.5 }
+    above = hours.select { |hour| hour[:outdoor_c] > limit_c + 0.5 }
+    assert_operator(below.size, :>=, 3, 'the run has too few hours below the limit to show anything')
+    assert_operator(above.size, :>=, 3, 'the run has too few hours above the limit to show anything')
+    below.each { |hour| assert_carries(hour, :first, :second, LOAD_W, hour[:outdoor_c]) }
+    above.each { |hour| assert_carries(hour, :second, :first, LOAD_W, hour[:outdoor_c]) }
   end
 
   # one source carries the load, the other carries none, and the loop holds its setpoint
