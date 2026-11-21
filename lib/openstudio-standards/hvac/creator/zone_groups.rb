@@ -328,6 +328,65 @@ module OpenstudioStandards
         end
       end
 
+      # The sections whose entries may carry +zone_group+ themselves, standing for the zones of the
+      # group (see {expand}, {expand_air_system} and {fault_entries}).
+      ENTRY_SECTIONS = %i[zone_info air_system_info fault_info].freeze
+
+      # Every zone group selector a spec holds, and where, found without a model: the +zone_group+
+      # of an entry of {ENTRY_SECTIONS}, a selector given for a key that names one zone
+      # ({SINGLE_ZONE_KEYS}), and a selector in a list of zones ({ZONE_LIST_KEYS}). They are the
+      # places {resolve} resolves. A tool that knows the zone groups a building will have (the
+      # building spec that zones it) can check every selector before the geometry is built.
+      #
+      # @param spec [Hash] a spec conforming to the HVAC creator schema (string or symbol keys)
+      # @return [Array<Hash>] in spec order, each { path:, zone_group:, stories:, stories_exclude: }
+      #   with the spec path of the selector (e.g. "zone_info[2]", "air_system_info[0].control_zone_name")
+      def self.selectors(spec)
+        spec = plain(spec)
+        found = []
+        ENTRY_SECTIONS.each do |section|
+          Array(spec[section]).each_with_index do |entry, index|
+            found << selector_record("#{section}[#{index}]", entry) if entry.is_a?(Hash) && entry.key?(:zone_group)
+          end
+        end
+        collect_selectors(spec, '', found)
+        found
+      end
+
+      # @return [Hash] one entry of {selectors}
+      def self.selector_record(path, selector)
+        {
+          path: path,
+          zone_group: selector[:zone_group].to_s,
+          stories: Array(selector[:stories]).map(&:to_s),
+          stories_exclude: Array(selector[:stories_exclude]).map(&:to_s)
+        }
+      end
+      private_class_method :selector_record
+
+      # Add the selectors given for zone-naming keys under +node+ to +found+ (see {selectors}).
+      def self.collect_selectors(node, path, found)
+        case node
+        when Hash
+          node.each do |key, value|
+            next if key == Metadata::KEY
+
+            child = path.empty? ? key.to_s : "#{path}.#{key}"
+            if SINGLE_ZONE_KEYS.include?(key) && value.is_a?(Hash)
+              found << selector_record(child, value)
+            elsif ZONE_LIST_KEYS.include?(key) && value.is_a?(Array)
+              value.each_with_index { |item, index| found << selector_record("#{child}[#{index}]", item) if item.is_a?(Hash) }
+            else
+              collect_selectors(value, child, found)
+            end
+          end
+        when Array
+          node.each_with_index { |element, index| collect_selectors(element, "#{path}[#{index}]", found) }
+        end
+        nil
+      end
+      private_class_method :collect_selectors
+
       # The per-zone entries of a fault_info entry on the thermostats or humidistats of a zone group:
       # one for each zone, named for it as {FaultBuilder} names the fault it records there.
       #

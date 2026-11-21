@@ -67,6 +67,15 @@ module OpenstudioStandards
     # @param enable_dst [Boolean] Enable daylight savings
     # @param unmet_hours_tolerance_r [Double] Thermostat setpoint tolerance for unmet hours in degrees Rankine
     # @param remove_objects [Boolean] Clean model of non-geometry objects. Only removes the same objects types as those added to the model.
+    # @param hvac_spec [Hash, String, nil] an HVAC creator spec (hvac_creator_schema.json), built with
+    #   HVAC.apply_hvac in place of hvac_system_type and user_hvac_mapping (it cannot be given with
+    #   user_hvac_mapping). Its zone group selectors select the zones the geometry tagged. The
+    #   standard sizing and controls (sizing parameters, sizing run, VAV and multizone outdoor air,
+    #   prototype HVAC assumptions, the efficiency standard and the night cycle tolerance) are
+    #   applied only when the spec's apply_standard_sizing_and_controls is true, so by default the
+    #   sizes, efficiencies and controls the spec states are kept. See add_hvac_from_spec.
+    # @param hvac_strict [Boolean] build hvac_spec strictly (HVAC.apply_hvac strict:): any warning, an
+    #   unread key or a schema error fails the build
     # @param user_hvac_mapping [Hash] Hash defining a mapping of system types to zones.
     #   Structure is:
     #     ['systems'][N]['system_type'] = 'MY_CBECS_HVAC_TYPE' as defined in lib/openstudio-standards/hvac/create_cbecs_hvac_system.rb
@@ -160,6 +169,8 @@ module OpenstudioStandards
                                                 unmet_hours_tolerance_r: 1.0,
                                                 remove_objects: true,
                                                 user_hvac_mapping: nil,
+                                                hvac_spec: nil,
+                                                hvac_strict: false,
                                                 primary_building_type: nil,
                                                 building_name: nil,
                                                 sizing_run_directory: nil)
@@ -292,6 +303,13 @@ module OpenstudioStandards
         if (wknd_op_hrs_start_time_hr + wknd_op_hrs_duration_hr + ((wknd_op_hrs_start_time_min + wknd_op_hrs_duration_min) / 60.0)) > 24.0
           OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', "Weekend start time of #{wknd_op_hrs_start} plus duration of #{wknd_op_hrs_duration} is more than 24 hrs, hours of operation overlap midnight.")
         end
+      end
+
+      # an HVAC creator spec and a user HVAC mapping are two ways of saying which systems serve
+      # which zones
+      if !hvac_spec.nil? && !user_hvac_mapping.nil?
+        OpenStudio.logFree(OpenStudio::Error, 'openstudio.standards.CreateTypical', 'hvac_spec and user_hvac_mapping both say which HVAC serves which zones; give one.')
+        return false
       end
 
       # validate unmet hours tolerance
@@ -880,8 +898,11 @@ module OpenstudioStandards
           standard.model_remove_prm_hvac(model)
         end
 
-        # If user does not map HVAC types to zones with a JSON file, run conventional approach to HVAC assignment
-        if user_hvac_mapping.nil?
+        # An HVAC creator spec builds the systems it states; otherwise, if the user does not map
+        # HVAC types to zones with a JSON file, run the conventional approach to HVAC assignment
+        if !hvac_spec.nil?
+          return false unless add_hvac_from_spec(model, hvac_spec, strict: hvac_strict)
+        elsif user_hvac_mapping.nil?
           case hvac_system_type
           when 'Inferred'
 
@@ -1045,34 +1066,10 @@ module OpenstudioStandards
       if add_hvac
         # set additional properties for building
         props = model.getBuilding.additionalProperties
-        props.setFeature('hvac_system_type', hvac_system_type)
+        props.setFeature('hvac_system_type', hvac_spec.nil? ? hvac_system_type : 'Custom')
 
-        case hvac_system_type
-        when 'Ideal Air Loads'
-
-        else
-          # Set the heating and cooling sizing parameters
-          standard.model_apply_prm_sizing_parameters(model)
-
-          # Perform a sizing run
-          if standard.model_run_sizing_run(model, "#{sizing_run_directory}/create_typical_building_from_model_SR1") == false
-            return false
-          end
-
-          # Raise VAV terminal minimums to cover their zones' outdoor air, so the terminals
-          # pass in heating the flow the central heating coil is sized on
-          standard.model_apply_vav_terminal_minimum_outdoor_air(model)
-
-          # If there are any multizone systems, reset damper positions
-          # to achieve a 60% ventilation effectiveness minimum for the system
-          # following the ventilation rate procedure from 62.1
-          standard.model_apply_multizone_vav_outdoor_air_sizing(model)
-
-          # Apply the prototype HVAC assumptions
-          standard.model_apply_prototype_hvac_assumptions(model, primary_bldg_type, climate_zone)
-
-          # Apply the HVAC efficiency standard
-          standard.model_apply_hvac_efficiency_standard(model, climate_zone)
+        if standard_hvac_sizing_and_controls?(hvac_system_type, hvac_spec)
+          return false unless apply_standard_hvac_sizing_and_controls(model, standard, primary_bldg_type, climate_zone, sizing_run_directory)
         end
 
         # adjust infiltration schedules
@@ -1106,11 +1103,15 @@ module OpenstudioStandards
       end
 
       # change night cycling control to "Thermostat" cycling and increase thermostat tolerance to 1.99999
-      manager_night_cycles = model.getAvailabilityManagerNightCycles
-      OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', "Changing thermostat tolerance to 1.99999 for #{manager_night_cycles.size} night cycle manager objects.")
-      manager_night_cycles.each do |night_cycle|
-        night_cycle.setThermostatTolerance(1.9999)
-        night_cycle.setCyclingRunTimeControlType('Thermostat')
+      # (a typical-building control: an HVAC creator spec keeps the night cycle it states unless it
+      # asks for the standard controls)
+      if hvac_spec.nil? || standard_hvac_sizing_and_controls?(hvac_system_type, hvac_spec)
+        manager_night_cycles = model.getAvailabilityManagerNightCycles
+        OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', "Changing thermostat tolerance to 1.99999 for #{manager_night_cycles.size} night cycle manager objects.")
+        manager_night_cycles.each do |night_cycle|
+          night_cycle.setThermostatTolerance(1.9999)
+          night_cycle.setCyclingRunTimeControlType('Thermostat')
+        end
       end
 
       # disable HVAC Sizing Simulation for Sizing Periods, not used for the type of PlantLoop sizing used in ComStock
@@ -1123,6 +1124,92 @@ module OpenstudioStandards
       OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', "The building finished with #{model.getModelObjects.size} objects.")
 
       return true
+    end
+
+    # Build the HVAC systems an HVAC creator spec states, as create_typical_building_from_model does
+    # when it is given hvac_spec. The spec's zone group selectors select the zones the geometry
+    # tagged with a zone group. A conditioned zone (one with a thermostat) that no system serves
+    # afterwards is logged as a warning, so a spec that leaves zones out says so.
+    #
+    # @param model [OpenStudio::Model::Model] the model, with its zones and thermostats
+    # @param hvac_spec [Hash, String] an HVAC creator spec, or its JSON
+    # @param strict [Boolean] build strictly (HVAC.apply_hvac strict:)
+    # @return [Boolean] true if built; false, with the error logged, if the spec could not be built
+    def self.add_hvac_from_spec(model, hvac_spec, strict: false)
+      spec = hvac_spec.is_a?(String) ? JSON.parse(hvac_spec) : hvac_spec
+      OpenstudioStandards::HVAC.apply_hvac(model, spec, strict: strict)
+      unserved = conditioned_zones_without_hvac(model)
+      unless unserved.empty?
+        names = unserved.map { |zone| zone.name.get }.sort
+        OpenStudio.logFree(OpenStudio::Warn, 'openstudio.standards.CreateTypical',
+                           "The HVAC creator spec gives no system to #{names.size} conditioned zone(s): #{names.join(', ')}")
+      end
+      true
+    rescue StandardError => e
+      OpenStudio.logFree(OpenStudio::Error, 'openstudio.standards.CreateTypical', "The HVAC creator spec could not be built: #{e.message}")
+      false
+    end
+
+    # Whether create_typical_building_from_model applies the standard sizing and controls after
+    # adding HVAC: always for a system type (bar Ideal Air Loads), and for an HVAC creator spec
+    # only when the spec's apply_standard_sizing_and_controls is true.
+    #
+    # @param hvac_system_type [String] the system type argument
+    # @param hvac_spec [Hash, String, nil] the HVAC creator spec argument
+    # @return [Boolean]
+    def self.standard_hvac_sizing_and_controls?(hvac_system_type, hvac_spec)
+      return hvac_system_type != 'Ideal Air Loads' if hvac_spec.nil?
+
+      spec = hvac_spec.is_a?(String) ? JSON.parse(hvac_spec) : hvac_spec
+      flag = spec.key?('apply_standard_sizing_and_controls') ? spec['apply_standard_sizing_and_controls'] : spec[:apply_standard_sizing_and_controls]
+      flag == true
+    end
+
+    # The standard sizing and controls create_typical_building_from_model applies after adding
+    # HVAC: sizing parameters, a sizing run, VAV terminal and multizone outdoor air, the prototype
+    # HVAC assumptions and the HVAC efficiency standard. Sizes and efficiencies set before are
+    # replaced.
+    #
+    # @param model [OpenStudio::Model::Model] the model
+    # @param standard [Standard] the template's standard
+    # @param primary_bldg_type [String] standard building type for the prototype assumptions
+    # @param climate_zone [String] ASHRAE climate zone
+    # @param sizing_run_directory [String] directory for the sizing run
+    # @return [Boolean] true, or false if the sizing run failed
+    def self.apply_standard_hvac_sizing_and_controls(model, standard, primary_bldg_type, climate_zone, sizing_run_directory)
+      # Set the heating and cooling sizing parameters
+      standard.model_apply_prm_sizing_parameters(model)
+
+      # Perform a sizing run
+      return false if standard.model_run_sizing_run(model, "#{sizing_run_directory}/create_typical_building_from_model_SR1") == false
+
+      # Raise VAV terminal minimums to cover their zones' outdoor air, so the terminals
+      # pass in heating the flow the central heating coil is sized on
+      standard.model_apply_vav_terminal_minimum_outdoor_air(model)
+
+      # If there are any multizone systems, reset damper positions
+      # to achieve a 60% ventilation effectiveness minimum for the system
+      # following the ventilation rate procedure from 62.1
+      standard.model_apply_multizone_vav_outdoor_air_sizing(model)
+
+      # Apply the prototype HVAC assumptions
+      standard.model_apply_prototype_hvac_assumptions(model, primary_bldg_type, climate_zone)
+
+      # Apply the HVAC efficiency standard
+      standard.model_apply_hvac_efficiency_standard(model, climate_zone)
+      true
+    end
+
+    # The conditioned zones (those with a thermostat) that no HVAC serves: no zone equipment and
+    # no air loop.
+    #
+    # @param model [OpenStudio::Model::Model] the model
+    # @return [Array<OpenStudio::Model::ThermalZone>]
+    def self.conditioned_zones_without_hvac(model)
+      model.getThermalZones.select do |zone|
+        conditioned = zone.thermostatSetpointDualSetpoint.is_initialized || zone.thermostat.is_initialized
+        conditioned && zone.equipment.empty? && zone.airLoopHVACs.empty?
+      end
     end
 
     # creates spaces types and construction objects in the model for the given

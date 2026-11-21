@@ -918,6 +918,29 @@ or zone occupancy control in a zone with no people.
 | `vrf_doas.json` | Condensing units built before the terminals that name them. |
 | `wshp_ground_loop.json` | A ground heat exchanger driven by an EMS program, and a shared schedule two objects must follow. |
 
+## Building a typical model from a spec
+
+`CreateTypical.create_typical_building_from_model(model, template, hvac_spec: spec)` builds the
+spec in place of a system type (`hvac_system_type`) or a user mapping (`user_hvac_mapping`, which
+cannot be given with it), at the point in the build where those would add HVAC: after the
+geometry, loads and thermostats, so zone group selectors select the zones the geometry tagged.
+`hvac_strict: true` builds it strictly.
+
+Two things then follow from the spec rather than from the template:
+
+- **Standard sizing and controls.** The top-level `apply_standard_sizing_and_controls` is read
+  here. Left out or false, the sizes, efficiencies and controls the spec states are kept: no PRM
+  sizing parameters, no sizing run, no VAV terminal or multizone outdoor air adjustment, no
+  prototype HVAC assumptions, no efficiency standard, and no typical night cycle tolerance. True
+  applies all of them, as for a system type, and they replace what the spec states.
+- **What always follows HVAC.** The NIST infiltration schedules and exhaust fans following their
+  air loop's availability are applied either way.
+
+A conditioned zone (one with a thermostat) that no system serves afterwards is logged as a
+warning naming it. A spec that cannot be built logs the error and the build returns false.
+`HVAC::ZoneGroups.selectors(spec)` lists every zone group selector of a spec without a model, so a
+caller that knows the zone groups a building will have can check them first.
+
 ## Relationship to the system creators
 
 The `model_add_*` methods in `create_hvac_system.rb` are thin translations of their keyword

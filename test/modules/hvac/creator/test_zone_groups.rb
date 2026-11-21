@@ -459,6 +459,69 @@ class TestHVACCreatorZoneGroups < Minitest::Test
     assert_equal(JSON.parse(JSON.generate(spec)), JSON.parse(JSON.generate(HVAC.resolve_zone_groups(@model, spec))))
   end
 
+  # selectors: every selector a spec holds, found without a model, at the places resolve resolves.
+  def test_selectors_lists_every_selector_with_its_path
+    spec = {
+      'zone_info' => [
+        { 'zone_group' => 'Office', 'stories' => ['Story B1'], 'return_plenum' => { 'zone_group' => 'Plenum' } },
+        { 'zone_name' => 'Zone Story top Storage' }
+      ],
+      'air_system_info' => [
+        { 'name' => 'AHU', 'zone_group' => 'Office', 'stories_exclude' => ['Story top'],
+          'controls' => [{ 'spm_type' => 'Warmest', 'control_zone_name' => { 'zone_group' => 'Office', 'stories' => ['Story mid'] } }] }
+      ],
+      'plant_loop_info' => [{ 'zone_names' => ['Zone Story top Storage', { 'zone_group' => 'Office' }] }],
+      'fault_info' => [{ 'zone_group' => 'Office', 'metadata' => { 'zone_group' => 'not a selector' } }]
+    }
+    found = GROUPS.selectors(spec).map { |s| [s[:path], s[:zone_group], s[:stories], s[:stories_exclude]] }
+    assert_equal(
+      [
+        ['zone_info[0]', 'Office', ['Story B1'], []],
+        ['air_system_info[0]', 'Office', [], ['Story top']],
+        ['fault_info[0]', 'Office', [], []],
+        ['zone_info[0].return_plenum', 'Plenum', [], []],
+        ['air_system_info[0].controls[0].control_zone_name', 'Office', ['Story mid'], []],
+        ['plant_loop_info[0].zone_names[1]', 'Office', [], []]
+      ],
+      found
+    )
+    assert_equal(found.size, GROUPS.selectors(JSON.parse(JSON.generate(spec), symbolize_names: true)).size, 'symbol keys too')
+    assert_empty(GROUPS.selectors({ 'zone_info' => [{ 'zone_name' => 'Zone 1' }] }))
+  end
+
+  # selectors and resolve find selectors by the same key lists. A schema key that takes a zone
+  # reference, or a section whose entries take zone_group, that those lists lack would be a
+  # selector neither finds.
+  def test_selector_keys_cover_the_schema
+    defs = SCHEMA.fetch('$defs')
+    reference_keys = Set.new
+    walk = lambda do |node, key|
+      case node
+      when Hash
+        ref = node['$ref'].to_s
+        items_ref = node['items'].is_a?(Hash) ? node['items']['$ref'].to_s : ''
+        reference_keys << key if ref.end_with?('/zoneReference') || items_ref.end_with?('/zoneReference')
+        node.each do |child_key, child|
+          if child_key == 'properties'
+            child.each { |property, schema| walk.call(schema, property) }
+          else
+            walk.call(child, key)
+          end
+        end
+      when Array then node.each { |element| walk.call(element, key) }
+      end
+    end
+    walk.call(SCHEMA, nil)
+    known = (GROUPS::SINGLE_ZONE_KEYS + GROUPS::ZONE_LIST_KEYS).map(&:to_s)
+    assert_empty(reference_keys.to_a - known, 'zone reference keys the selector lists do not know')
+
+    sections = SCHEMA.fetch('properties').select do |_, schema|
+      ref = schema.is_a?(Hash) && schema['items'].is_a?(Hash) ? schema['items']['$ref'].to_s : ''
+      ref.start_with?('#/$defs/') && defs.fetch(ref.split('/').last).fetch('properties', {}).key?('zone_group')
+    end
+    assert_equal(GROUPS::ENTRY_SECTIONS.map(&:to_s).sort, sections.keys.sort)
+  end
+
   private
 
   # the zone equipment of a model: each object's type, name, zone and the fields the fixture sets

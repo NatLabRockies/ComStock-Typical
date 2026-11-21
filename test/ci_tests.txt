@@ -17,6 +17,7 @@ modules/constructions/test_materials.rb
 modules/constructions/test_modify.rb
 modules/create_typical/test_create_custom.rb
 modules/create_typical/test_create_typical.rb
+modules/create_typical/test_create_typical_hvac_spec.rb
 modules/create_typical/test_custom_building_spec_schema.rb
 modules/create_typical/test_doe_prototype_specs.rb
 modules/create_typical/test_enumerations.rb
