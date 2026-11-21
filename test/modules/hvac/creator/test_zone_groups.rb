@@ -218,7 +218,8 @@ class TestHVACCreatorZoneGroups < Minitest::Test
     air_loop_name availability_sch_name balanced_exhaust_fraction_sch_name chilled_water_loop_name condenser_loop_name
     control_zone_name cool_avail_sch_name cooling_control_temp_sch_name cu_name dehumidifying_sch_name design_oa_name
     flow_fraction_sch_name heat_avail_sch_name heating_control_temp_sch_name heating_setpoint_sch_name hot_water_loop_name
-    humidifying_sch_name op_mode_sch_name plant_loop_name sch_name schedule_name source_temp_schedule_name zone_name
+    humidifying_sch_name op_mode_sch_name plant_loop_name sch_name schedule_name source_temp_schedule_name steam_loop_name
+    zone_name
   ].freeze
 
   def test_every_quantity_a_zone_entry_can_hold_is_split_or_known_to_be_a_rate

@@ -30,14 +30,15 @@ class SpecReadback
   # unit of the value of a key, by its suffix, and the SI unit OpenStudio holds it in
   UNITS = {
     '_btuh' => ['Btu/h', 'W'], '_cfm' => ['cfm', 'm^3/s'], '_gpm' => ['gal/min', 'm^3/s'], '_f' => ['F', 'C'],
-    '_r' => ['R', 'K'], '_inh2o' => ['inH_{2}O', 'Pa'], '_fth2o' => ['ftH_{2}O', 'Pa']
+    '_r' => ['R', 'K'], '_inh2o' => ['inH_{2}O', 'Pa'], '_fth2o' => ['ftH_{2}O', 'Pa'], '_btu_per_lb' => ['Btu/lb', 'J/kg']
   }.freeze
 
   # the SI spelling of a key takes the reader of its IP spelling
-  SI_SUFFIXES = { '_w' => %w[_btuh], '_m3_per_s' => %w[_cfm _gpm], '_c' => %w[_f], '_k' => %w[_r], '_pa' => %w[_inh2o _fth2o] }.freeze
+  SI_SUFFIXES = { '_w' => %w[_btuh], '_m3_per_s' => %w[_cfm _gpm], '_c' => %w[_f], '_k' => %w[_r], '_pa' => %w[_inh2o _fth2o],
+                  '_j_per_kg' => %w[_btu_per_lb] }.freeze
 
   # keys that find the object and are checked by finding it
-  LOCATORS = %w[name obj_type spm_type zone_name].freeze
+  LOCATORS = %w[name obj_type spm_type zone_name fault_id target_name].freeze
 
   # part-load power coefficients of a variable speed pump, by vsd_control_type
   PUMP_CURVES = {
@@ -48,8 +49,20 @@ class SpecReadback
   # the names a spec gives the model's own always-on and always-off schedules
   SCHEDULE_SENTINELS = { 'AlwaysOn' => 'Always On Discrete', 'AlwaysOff' => 'Always Off Discrete' }.freeze
 
-  # a component type OpenStudio has no class for, by the class it is built as
-  MODEL_CLASSES = { 'ZoneHVACWindowAirConditioner' => 'ZoneHVACPackagedTerminalAirConditioner' }.freeze
+  # a component type OpenStudio has no class for, by the class it is built as (the first of several
+  # that holds the name: district steam is its own class on a water loop, and a stand-in on a steam loop)
+  MODEL_CLASSES = {
+    'ZoneHVACWindowAirConditioner' => 'ZoneHVACPackagedTerminalAirConditioner',
+    'BoilerSteam' => 'BoilerHotWater', 'CoilHeatingSteam' => 'CoilHeatingWater',
+    'ZoneHVACBaseboardRadiantConvectiveSteam' => 'ZoneHVACBaseboardConvectiveWater',
+    'DistrictHeatingSteam' => %w[DistrictHeatingSteam DistrictHeatingWater]
+  }.freeze
+
+  # a steam component type the model holds as a stand-in, by the EnergyPlus object its tag must name
+  STAND_INS = {
+    'BoilerSteam' => 'Boiler:Steam', 'CoilHeatingSteam' => 'Coil:Heating:Steam',
+    'ZoneHVACBaseboardRadiantConvectiveSteam' => 'ZoneHVAC:Baseboard:RadiantConvective:Steam'
+  }.freeze
 
   # the standard kinds of schedule type limits a spec can name: lower limit, upper limit, numeric type
   TYPE_LIMITS = {
@@ -332,6 +345,32 @@ class SpecReadback
   # context => key => reader. A context is a component's obj_type, 'spm <spm_type>', or the path of a
   # block of the spec without its indices. A reader is the name of the getter on the object the
   # context describes, or one of the forms above.
+  # A value only the EnergyPlus object has is read from the tag of the model object that stands in
+  # for it: TAG.call('subcooling_k') reads that entry of the subject's stand-in tag.
+  TAG = lambda do |entry, of: ->(subject, _env) { subject }|
+    custom { |subject, _value, env| [:converted, (OpenstudioStandards::HVAC::EnergyPlusObjects.stand_in(of.call(subject, env)) || {})[entry]] }
+  end
+
+  # A plant loop key that a steam loop holds in its tag and a water loop in the model:
+  # STEAM_OR.call('steam_temp_c', reader of the water loop)
+  STEAM_OR = lambda do |entry, water|
+    custom do |loop, value, env|
+      tag = OpenstudioStandards::HVAC::EnergyPlusObjects.stand_in(loop)
+      next [:converted, tag[entry]] if tag && tag['fluid_type'] == 'Steam'
+
+      water.is_a?(Symbol) ? [:converted, SpecReadback.read(loop, water)] : water.call(loop, value, env)
+    end
+  end
+
+  # A fault is read from the tag of the object it is a fault of: FAULT.call('name') reads an entry
+  # of the fault, FAULT_FIELD.call(...) the first of the EnergyPlus fields its fault type has.
+  FAULT = ->(entry) { custom { |fault, _value, _env| [:converted, fault[entry]] } }
+  FAULT_FIELD = lambda do |*fields, convert: nil|
+    custom do |fault, value, _env|
+      [convert ? convert.call(value) : :converted, fault['fields'].values_at(*fields).compact.first]
+    end
+  end
+
   READERS = {
     'spec' => {
       'custom_system_type' => custom { |_s, value, env| [value, SpecReadback.plain(env[:model].getBuilding.additionalProperties.getFeatureAsString('custom_system_type'))] },
@@ -359,11 +398,32 @@ class SpecReadback
       'start_month' => PROFILE_SEASON.call('start'), 'start_day' => PROFILE_SEASON.call('start'),
       'end_month' => PROFILE_SEASON.call('end'), 'end_day' => PROFILE_SEASON.call('end')
     },
-    'plant_loop_info' => { 'load_distribution_scheme' => :loadDistributionScheme },
+    'plant_loop_info' => {
+      'load_distribution_scheme' => :loadDistributionScheme,
+      # a steam loop is a water loop in the model, tagged as the steam loop it stands for
+      'fluid_type' => STEAM_OR.call('fluid_type', :fluidType)
+    },
     'plant_loop_info.design_info' => {
-      'loop_type' => via(->(loop, _env) { loop.sizingPlant }, :loopType),
-      'supply_temp_f' => via(->(loop, _env) { loop.sizingPlant }, :designLoopExitTemperature),
-      'temp_delta_r' => via(->(loop, _env) { loop.sizingPlant }, :loopDesignTemperatureDifference)
+      'loop_type' => STEAM_OR.call('fluid_type', via(->(loop, _env) { loop.sizingPlant }, :loopType)),
+      'supply_temp_f' => STEAM_OR.call('steam_temp_c', via(->(loop, _env) { loop.sizingPlant }, :designLoopExitTemperature)),
+      'temp_delta_r' => STEAM_OR.call('condensate_subcooling_k', via(->(loop, _env) { loop.sizingPlant }, :loopDesignTemperatureDifference))
+    },
+    'fault_info' => {
+      'fault_type' => FAULT.call('fault_type'),
+      'availability_schedule_name' => FAULT_FIELD.call('Availability Schedule Name'),
+      'severity_schedule_name' => FAULT_FIELD.call('Severity Schedule Name'),
+      'temperature_offset_r' => FAULT_FIELD.call('Temperature Sensor Offset', 'Reference Sensor Offset', 'Reference Thermostat Offset'),
+      'humidity_ratio_offset_kgpkg' => FAULT_FIELD.call('Humidity Sensor Offset'),
+      'enthalpy_offset_btu_per_lb' => FAULT_FIELD.call('Enthalpy Sensor Offset'),
+      'humidity_offset_percent' => FAULT_FIELD.call('Reference Humidistat Offset'),
+      'fouling_factor' => FAULT_FIELD.call('Fouling Factor'),
+      'ua_reduction_factor' => FAULT_FIELD.call('Reference UA Reduction Factor'),
+      'ua_fouled_ip' => FAULT_FIELD.call('UAFouled', convert: ->(value) { OpenStudio.convert(value.to_f, 'Btu/hr*R', 'W/K').get }),
+      'ua_fouled_si' => FAULT_FIELD.call('UAFouled'),
+      'water_side_fouling_factor_si' => FAULT_FIELD.call('Water Side Fouling Factor'),
+      'air_side_fouling_factor_si' => FAULT_FIELD.call('Air Side Fouling Factor'),
+      'outside_coil_surface_area_m2' => FAULT_FIELD.call('Outside Coil Surface Area'),
+      'inside_to_outside_area_ratio' => FAULT_FIELD.call('Inside to Outside Coil Surface Area Ratio')
     },
     'plant_loop_info.availability' => {
       'schedule_name' => PLANT_AVAILABILITY.call('Scheduled', :schedule),
@@ -419,6 +479,15 @@ class SpecReadback
       'program_names' => custom { |manager, value, _env| [value, manager.programs.map { |program| program.name.get }] }
     },
     'BoilerHotWater' => { 'capacity_btuh' => :nominalCapacity, 'eff' => :nominalThermalEfficiency, 'fuel_type' => :fuelType },
+    # a steam boiler: what a hot water boiler has too is in its stand-in, the rest in the stand-in's tag
+    'BoilerSteam' => {
+      'capacity_btuh' => :nominalCapacity, 'eff' => :nominalThermalEfficiency, 'fuel_type' => :fuelType,
+      'max_operating_pressure_pa' => TAG.call('max_operating_pressure_pa'),
+      'max_operating_pressure_psig' => custom do |boiler, value, _env|
+        [OpenStudio.convert(value + 14.696, 'psi', 'Pa').get, (OpenstudioStandards::HVAC::EnergyPlusObjects.stand_in(boiler) || {})['max_operating_pressure_pa']]
+      end,
+      'fuel_use_plr_coefficients' => TAG.call('fuel_use_plr_coefficients')
+    },
     'ChillerElectricEIR' => {
       'capacity_btuh' => :referenceCapacity, 'cop' => :referenceCOP, 'condenser_type' => :condenserType,
       'condenser_loop_name' => :secondaryPlantLoop, 'entering_cw_temp_f' => :referenceEnteringCondenserFluidTemperature,
@@ -434,9 +503,17 @@ class SpecReadback
       end,
       'lwt_f' => :ratedOutletWaterTemperature
     },
+    'CoilHeatingSteam' => {
+      'plant_loop_name' => :plantLoop,
+      'capacity_btuh' => custom do |coil, value, env|
+        [[SpecReadback.si(env[:key], value), 'NominalCapacity'], [SpecReadback.read(coil, :ratedCapacity), coil.performanceInputMethod]]
+      end,
+      'subcooling_r' => TAG.call('subcooling_k'), 'loop_subcooling_r' => TAG.call('loop_subcooling_k')
+    },
     'CoolingTowerVariableSpeed' => { 'fan_power_w' => :designFanPower, 'sizing_factor' => :sizingFactor },
     'DistrictCooling' => { 'schedule_name' => SOURCE_SCHEDULE },
     'DistrictHeatingWater' => { 'capacity_btuh' => :nominalCapacity, 'schedule_name' => SOURCE_SCHEDULE },
+    'DistrictHeatingSteam' => { 'capacity_btuh' => :nominalCapacity, 'schedule_name' => SOURCE_SCHEDULE },
     'FanConstantVolume' => FAN,
     'FanVariableVolume' => FAN,
     'FanZoneExhaust' => {
@@ -454,6 +531,11 @@ class SpecReadback
     },
     'ZoneHVACBaseboardConvectiveWater' => {
       'coil_name' => :heatingCoil, 'hot_water_loop_name' => via(HEATING_COIL, :plantLoop)
+    },
+    'ZoneHVACBaseboardRadiantConvectiveSteam' => {
+      'steam_loop_name' => via(HEATING_COIL, :plantLoop), 'capacity_btuh' => via(HEATING_COIL, :heatingDesignCapacity),
+      'fraction_radiant' => TAG.call('fraction_radiant'), 'fraction_radiant_on_people' => TAG.call('fraction_radiant_on_people'),
+      'subcooling_r' => TAG.call('subcooling_k')
     },
     'ZoneHVACFourPipeFanCoil' => {
       'capacity_ctrl_method' => :capacityControlMethod, 'schedule_name' => :availabilitySchedule,
@@ -550,8 +632,44 @@ class SpecReadback
         end
       end
     end
-    (spec.keys.select { |key| key.end_with?('_info') } - SECTIONS.keys - ['ems_info']).each { |section| unsupported('spec', 'spec', section, spec[section]) }
+    Array(spec['fault_info']).each_with_index do |entry, index|
+      path = "fault_info[#{index}]"
+      fault = recorded_fault(entry)
+      # the fault is found by its fault_id on the object its target names
+      found_by = %w[fault_id target_name zone_name]
+      found_by.each { |key| locate(path, 'fault_info', key, entry[key], fault) if entry.key?(key) }
+      # a name is a name the fault carries, or one it does not
+      if entry.key?('name')
+        status = fault.nil? ? 'missing' : (fault['name'] == entry['name'] ? 'located' : 'dropped')
+        @rows << Row.new(path, 'fault_info', 'name', entry['name'], status, entry['name'], fault && fault['name'])
+      end
+      block(entry.reject { |key, _| found_by.include?(key) || key == 'name' }, 'fault_info', fault, {}, path)
+    end
+    (spec.keys.select { |key| key.end_with?('_info') } - SECTIONS.keys - %w[ems_info fault_info]).each { |section| unsupported('spec', 'spec', section, spec[section]) }
     @rows
+  end
+
+  # The fault a fault_info entry describes, as the object it is a fault of carries it: the fault of
+  # the entry's fault_id on the zone the entry names, or on the object of the name it gives as its
+  # target (for an outdoor or return air sensor, the outdoor air controller of the air loop of that
+  # name).
+  #
+  # @return [Hash, nil] the recorded fault, nil when no such object carries it
+  def recorded_fault(entry)
+    helper = OpenstudioStandards::HVAC::EnergyPlusObjects
+    helper.tagged_objects(@model).each do |object|
+      fault = helper.faults(object).find { |candidate| candidate['fault_id'] == entry['fault_id'].to_s }
+      next if fault.nil?
+
+      names = [object.nameString]
+      controller = object.to_ControllerOutdoorAir
+      if controller.is_initialized
+        system = controller.get.airLoopHVACOutdoorAirSystem
+        names << system.get.airLoopHVAC.get.nameString if system.is_initialized && system.get.airLoopHVAC.is_initialized
+      end
+      return fault if names.include?((entry['zone_name'] || entry['target_name']).to_s)
+    end
+    nil
   end
 
   # the value of a key in the unit OpenStudio holds it in, which the key's suffix gives
@@ -602,8 +720,16 @@ class SpecReadback
 
   def component(hash, env, path)
     type = hash['obj_type']
-    finder = "get#{MODEL_CLASSES.fetch(type, type)}ByName"
-    object = hash['name'] && @model.respond_to?(finder) ? SpecReadback.plain_object(@model.public_send(finder, hash['name'].to_s)) : nil
+    object = nil
+    Array(MODEL_CLASSES.fetch(type, type)).each do |model_class|
+      finder = "get#{model_class}ByName"
+      object ||= hash['name'] && @model.respond_to?(finder) ? SpecReadback.plain_object(@model.public_send(finder, hash['name'].to_s)) : nil
+    end
+    # a steam object is its stand-in only when the stand-in says so: a hot water boiler of the name is not one
+    if object && STAND_INS.key?(type) && (OpenstudioStandards::HVAC::EnergyPlusObjects.stand_in(object) || {})['becomes'] != STAND_INS[type]
+      @rows << Row.new(path, type, 'obj_type', type, 'dropped', STAND_INS[type], "a #{object.iddObjectType.valueName} that stands in for nothing")
+      return block(hash.reject { |key, _| %w[name obj_type].include?(key) }, type, nil, env.merge(parent: nil), path)
+    end
     first = object && @found[object.handle.to_s]
     if first
       # two parts of the spec give one name: OpenStudio numbered the second object, and the name finds the first

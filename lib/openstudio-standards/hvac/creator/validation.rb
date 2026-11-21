@@ -13,7 +13,7 @@ module OpenstudioStandards
       # Top-level array sections, in the order {OpenstudioStandards::HVAC.apply_hvac} builds them.
       # A name may only reference a section at or before its own rank (see the build order in the
       # schema description): a coil on an air loop may name a plant loop, never the reverse.
-      SECTION_ORDER = %i[plant_loop_info vrf_info air_system_info doas_info zone_info ems_info].freeze
+      SECTION_ORDER = %i[plant_loop_info vrf_info air_system_info doas_info zone_info ems_info fault_info].freeze
 
       # Keys every entry of a section must carry. An air system is the exception: an +existing+
       # retrofit entry resolves a loop already in the model and supplies no components. A zone entry
@@ -24,7 +24,8 @@ module OpenstudioStandards
         air_system_info: %i[name],
         doas_info: %i[name air_loops components],
         zone_info: [],
-        ems_info: []
+        ems_info: [],
+        fault_info: %i[fault_id fault_type]
       }.freeze
 
       # Reference keys and the section whose names they may point at.
@@ -33,6 +34,7 @@ module OpenstudioStandards
         hot_water_loop_name: :plant_loop_info,
         chilled_water_loop_name: :plant_loop_info,
         condenser_loop_name: :plant_loop_info,
+        steam_loop_name: :plant_loop_info,
         partner_loop_name: :plant_loop_info,
         air_loop_name: :air_system_info,
         cu_name: :vrf_info

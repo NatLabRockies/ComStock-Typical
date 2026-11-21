@@ -18,6 +18,8 @@ class TestHVACCreatorSpecReadback < Minitest::Test
       zone = OpenStudio::Model::ThermalZone.new(model)
       zone.setName(name)
       OpenStudio::Model::Space.new(model).setThermalZone(zone)
+      # the humidistat a fault of the fixture is on
+      zone.setZoneControlHumidistat(OpenStudio::Model::ZoneControlHumidistat.new(model)) if name == 'Office'
     end
     model
   end
@@ -36,7 +38,8 @@ class TestHVACCreatorSpecReadback < Minitest::Test
     [
       { name: 'Condenser Water Loop', design_info: { loop_type: 'Condenser', supply_temp_f: 85.0, temp_delta_r: 10.0 },
         supply_inlet_components: [pump('Condenser Water Pump', vsd_control_type: 'VSD No Reset')],
-        supply_branches: [[{ obj_type: 'CoolingTowerVariableSpeed', name: 'Tower', fan_power_w: 7457.0, sizing_factor: 0.5 }]],
+        supply_branches: [[{ obj_type: 'CoolingTowerVariableSpeed', name: 'Tower', fan_power_w: 7457.0, sizing_factor: 0.5 }],
+                          [{ obj_type: 'CoolingTowerSingleSpeed', name: 'Old Tower' }]],
         controls: [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb', offset_temp_r: 7.0, min_setpt_f: 70.0, max_setpt_f: 85.0 }] },
       { name: 'Hot Water Loop', design_info: { loop_type: 'Heating', supply_temp_f: 160.0, temp_delta_r: 30.0 },
         load_distribution_scheme: 'SequentialLoad', availability: { schedule_name: 'Occupied Hours', max_oat_f: 65.0 },
@@ -51,7 +54,30 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller', capacity_btuh: 1_200_000.0, cop: 4.9, condenser_type: 'WaterCooled',
                              condenser_loop_name: 'Condenser Water Loop', leaving_chw_temp_f: 44.0, entering_cw_temp_f: 85.0 }],
                           [{ obj_type: 'DistrictCooling', name: 'District Chilled Water', schedule_name: 'Occupied Hours' }]],
-        controls: [{ spm_type: 'Scheduled', spm_temp_f: 44.0 }] }
+        controls: [{ spm_type: 'Scheduled', spm_temp_f: 44.0 }] },
+      # a steam loop: the model holds a hot water stand-in of each of its objects, tagged
+      { name: 'Steam Loop', fluid_type: 'Steam', design_info: { loop_type: 'Steam', supply_temp_f: 222.0, temp_delta_r: 45.0 },
+        supply_branches: [[{ obj_type: 'BoilerSteam', name: 'Steam Boiler', fuel_type: 'FuelOilNo2', eff: 0.78, capacity_btuh: 2_000_000.0,
+                             max_operating_pressure_psig: 10.0, fuel_use_plr_coefficients: [0.8, 0.1, 0.1] }],
+                          [{ obj_type: 'BoilerSteam', name: 'Steam Boiler 2', max_operating_pressure_pa: 170_000.0 }],
+                          [{ obj_type: 'DistrictHeatingSteam', name: 'Utility Steam', capacity_btuh: 1_000_000.0, schedule_name: 'Occupied Hours' }]] }
+    ]
+  end
+
+  # faults, each recorded on the object it is a fault of
+  def faults
+    [
+      { fault_id: 'F-01', name: 'Outdoor air sensor reads high', fault_type: 'FaultModel:TemperatureSensorOffset:OutdoorAir', target_name: 'VAV AHU',
+        temperature_offset_r: 5.4, availability_schedule_name: 'Occupied Hours', severity_schedule_name: 'Max OA Fraction' },
+      { fault_id: 'F-02', fault_type: 'FaultModel:HumiditySensorOffset:OutdoorAir', target_name: 'VAV AHU', humidity_ratio_offset_kgpkg: 0.002 },
+      { fault_id: 'F-03', fault_type: 'FaultModel:EnthalpySensorOffset:ReturnAir', target_name: 'VAV AHU', enthalpy_offset_btu_per_lb: 2.0 },
+      { fault_id: 'F-04', fault_type: 'FaultModel:Fouling:Boiler', target_name: 'Boiler', fouling_factor: 0.9 },
+      { fault_id: 'F-05', fault_type: 'FaultModel:Fouling:CoolingTower', target_name: 'Old Tower', ua_reduction_factor: 0.8 },
+      { fault_id: 'F-06', fault_type: 'FaultModel:Fouling:Coil', target_name: 'VAV AHU Heating Coil', ua_fouled_ip: 5000.0 },
+      { fault_id: 'F-07', fault_type: 'FaultModel:Fouling:Coil', target_name: 'VAV AHU Cooling Coil', ua_fouled_si: 3000.0 },
+      { fault_id: 'F-08', fault_type: 'FaultModel:Fouling:Coil', target_name: 'CAV AHU Heating Coil', water_side_fouling_factor_si: 0.0002,
+        air_side_fouling_factor_si: 0.0005, outside_coil_surface_area_m2: 20.0, inside_to_outside_area_ratio: 0.08 },
+      { fault_id: 'F-09', fault_type: 'FaultModel:HumidistatOffset', zone_name: 'Office', humidity_offset_percent: 5.0 }
     ]
   end
 
@@ -76,6 +102,8 @@ class TestHVACCreatorSpecReadback < Minitest::Test
       { name: 'CAV AHU', design_info: { des_cool_sat_f: 55.0, des_heat_sat_f: 75.0, des_supply_airflow_cfm: 14_400.0 },
         oa_control: { economizer: { type: 'NoEconomizer' } },
         supply_components: [
+          { obj_type: 'CoilHeatingSteam', name: 'CAV AHU Steam Preheat', plant_loop_name: 'Steam Loop', capacity_btuh: 200_000.0,
+            subcooling_r: 9.0, loop_subcooling_r: 36.0 },
           { obj_type: 'CoilHeatingWater', name: 'CAV AHU Heating Coil', plant_loop_name: 'Hot Water Loop' },
           { obj_type: 'CoilCoolingDXSingleSpeed', name: 'CAV AHU DX Coil', rated_capacity_btuh: 360_000.0, rated_cop: 3.37 },
           { obj_type: 'FanConstantVolume', name: 'CAV AHU Supply Fan', fan_total_eff: 0.579, motor_eff: 0.9, pressure_rise_inh2o: 4.0 }
@@ -109,7 +137,9 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'Classroom Radiator', hot_water_loop_name: 'Hot Water Loop',
                            coil_name: 'Classroom Radiator Coil', equipment_list_position: { heat_priority: 1, cool_priority: 2 } }] },
       { zone_name: 'Gym', air_loop_name: 'CAV AHU', air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat' },
-        zone_equipment: [{ obj_type: 'ZoneHVACUnitHeater', name: 'Gym Electric Unit Heater', heating_type: 'Electric', control_type: 'OnOff' }] },
+        zone_equipment: [{ obj_type: 'ZoneHVACUnitHeater', name: 'Gym Electric Unit Heater', heating_type: 'Electric', control_type: 'OnOff' },
+                         { obj_type: 'ZoneHVACBaseboardRadiantConvectiveSteam', name: 'Gym Steam Radiator', steam_loop_name: 'Steam Loop',
+                           capacity_btuh: 20_000.0, fraction_radiant: 0.3, fraction_radiant_on_people: 0.25, subcooling_r: 9.0 }] },
       { zone_name: 'Server Room',
         zone_equipment: [
           { obj_type: 'ZoneHVACUnitHeater', name: 'Server Room Unit Heater', max_airflow_cfm: 1750.0, control_type: 'OnOff',
@@ -150,7 +180,7 @@ class TestHVACCreatorSpecReadback < Minitest::Test
                   { name: 'Exhaust Hours', value: 1.0, type_limits: 'OnOff', hours: { weekday: { start: 22, end: 6 } } },
                   { name: 'Heating Season Flow', value: 0.8, off_value: 0.2, type_limits: 'Fractional', hours: { weekday: { start: 6, end: 18 } },
                     season: { start_month: 10, start_day: 15, end_month: 4, end_day: 14 } }],
-      plant_loop_info: plant_loops, air_system_info: air_systems, zone_info: zones, ems_info: ems }
+      plant_loop_info: plant_loops, air_system_info: air_systems, zone_info: zones, ems_info: ems, fault_info: faults }
   end
 
   # the fixture, built strictly, and the rows of its readback (built once)

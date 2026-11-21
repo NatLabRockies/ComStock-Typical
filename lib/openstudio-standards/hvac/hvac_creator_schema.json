@@ -56,8 +56,13 @@
     },
     "ems_info": {
       "type": "array",
-      "description": "Declarative EnergyManagementSystem definitions. Applied last so programs may reference any HVAC object by name.",
+      "description": "Declarative EnergyManagementSystem definitions. Applied after the systems so programs may reference any HVAC object by name.",
       "items": { "$ref": "#/$defs/emsEntry" }
+    },
+    "fault_info": {
+      "type": "array",
+      "description": "Faults EnergyPlus models with its FaultModel objects: sensor offsets and fouling, each on an object built above. OpenStudio holds none of these objects. Each fault is recorded on the model object it is a fault of, and written into the EnergyPlus input after forward translation, by an EnergyPlus measure. Applied last.",
+      "items": { "$ref": "#/$defs/faultEntry" }
     }
   },
 
@@ -458,7 +463,7 @@
         "additional_properties": { "type": "object", "description": "Name/value pairs recorded on the loop as OpenStudio additional properties, for downstream code that keys off them.", "additionalProperties": { "type": ["string", "number", "boolean"] } },
         "supply_bypass_name": { "type": "string", "description": "Name for the supply-equipment bypass pipe (defaults to \"<loop> Supply Equipment Bypass\")." },
         "demand_bypass_name": { "type": "string", "description": "Name for the demand (coil) bypass pipe (defaults to \"<loop> Coil Bypass\")." },
-        "fluid_type": { "type": "string", "enum": ["Water", "Steam", "PropyleneGlycol", "EthyleneGlycol"] },
+        "fluid_type": { "type": "string", "enum": ["Water", "Steam", "PropyleneGlycol", "EthyleneGlycol"], "description": "Steam makes the loop a steam loop: its sources are BoilerSteam and DistrictHeatingSteam, and what it serves CoilHeatingSteam and ZoneHVACBaseboardRadiantConvectiveSteam. design_info.loop_type is Steam and design_info.supply_temp the steam temperature (100 C when absent); the loop takes no controls, being held at that temperature, and a pump it lists is its condensate pump (one is added when it lists none). OpenStudio cannot hold a steam loop, so the model holds a hot water equivalent of it (180 F supply, 20 F difference), each object tagged with the additional property energyplus_stand_in, and runs as that. An EnergyPlus measure writes the steam objects in their place after forward translation." },
         "glycol_percent": { "type": "number", "description": "Glycol concentration (0-1)" },
         "load_distribution_scheme": { "type": "string", "enum": ["Optimal", "SequentialLoad", "UniformLoad", "UniformPLR", "SequentialUniformPLR"] },
         "common_pipe_sim": { "type": "string", "enum": ["CommonPipe", "TwoWayCommonPipe", "None"] },
@@ -824,14 +829,14 @@
     "waterToAirComponentTypes": {
       "description": "WaterToAirComponent coils that connect both an air stream and a plant loop.",
       "enum": [
-        "CoilCoolingWater", "CoilHeatingWater",
+        "CoilCoolingWater", "CoilHeatingWater", "CoilHeatingSteam",
         "CoilCoolingWaterToAirHeatPump", "CoilCoolingWaterToAirHeatPumpVariableSpeed", "CoilHeatingWaterToAirHeatPump"
       ]
     },
 
     "heatingCoilComponentTypes": {
       "description": "Heating coils used as terminal reheat or induction-unit coils.",
-      "enum": ["CoilHeatingWater", "CoilHeatingElectric", "CoilHeatingGas"]
+      "enum": ["CoilHeatingWater", "CoilHeatingSteam", "CoilHeatingElectric", "CoilHeatingGas"]
     },
 
     "zoneEquipmentTypes": {
@@ -839,7 +844,7 @@
       "enum": [
         "ZoneHVACIdealLoadsAirSystem", "ZoneHVACFourPipeFanCoil", "ZoneHVACUnitHeater", "ZoneHVACUnitVentilator",
         "ZoneHVACWaterToAirHeatPump", "ZoneHVACPackagedTerminalAirConditioner", "ZoneHVACPackagedTerminalHeatPump",
-        "ZoneHVACBaseboardConvectiveElectric", "ZoneHVACBaseboardConvectiveWater",
+        "ZoneHVACBaseboardConvectiveElectric", "ZoneHVACBaseboardConvectiveWater", "ZoneHVACBaseboardRadiantConvectiveSteam",
         "ZoneHVACHighTemperatureRadiant", "ZoneHVACLowTemperatureRadiantElectric", "ZoneHVACLowTempRadiantVarFlow",
         "ZoneHVACEnergyRecoveryVentilator", "ZoneHVACWindowAirConditioner",
         "ZoneVentilationDesignFlowRate", "FanZoneExhaust"
@@ -860,7 +865,7 @@
       "description": "Types placeable on a plant loop.",
       "enum": [
         "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed",
-        "ChillerElectricEIR", "BoilerHotWater", "AirSourceHeatPump",
+        "ChillerElectricEIR", "BoilerHotWater", "BoilerSteam", "AirSourceHeatPump",
         "DistrictCooling", "DistrictHeatingWater", "DistrictHeatingSteam",
         "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
         "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
@@ -956,13 +961,13 @@
             "CoilCoolingWater", "CoilCoolingWaterToAirHeatPump", "CoilCoolingWaterToAirHeatPumpVariableSpeed",
             "CoilSystemCoolingWaterHXAssist",
             "CoilHeatingGas", "CoilHeatingElectric", "CoilHeatingDesuperheater",
-            "CoilHeatingDXSingleSpeed", "CoilHeatingDXMultiSpeed", "CoilHeatingWater", "CoilHeatingWaterToAirHeatPump",
+            "CoilHeatingDXSingleSpeed", "CoilHeatingDXMultiSpeed", "CoilHeatingWater", "CoilHeatingSteam", "CoilHeatingWaterToAirHeatPump",
             "FanOnOff", "FanConstantVolume", "FanVariableVolume", "FanSystemModel", "FanZoneExhaust",
             "ZoneHVACLowTemperatureRadiantElectric",
             "ZoneHVACFourPipeFanCoil",
             "ZoneHVACUnitHeater", "ZoneHVACWaterToAirHeatPump",
             "ZoneHVACPackagedTerminalAirConditioner", "ZoneHVACPackagedTerminalHeatPump",
-            "ZoneHVACBaseboardConvectiveElectric", "ZoneHVACBaseboardConvectiveWater",
+            "ZoneHVACBaseboardConvectiveElectric", "ZoneHVACBaseboardConvectiveWater", "ZoneHVACBaseboardRadiantConvectiveSteam",
             "ZoneHVACHighTemperatureRadiant", "ZoneHVACLowTempRadiantVarFlow",
             "ZoneHVACEnergyRecoveryVentilator", "ZoneHVACUnitVentilator",
             "ZoneHVACWindowAirConditioner", "ZoneVentilationDesignFlowRate",
@@ -971,7 +976,7 @@
             "PumpVariableSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "PumpConstantSpeed",
             "ChillerElectricEIR",
             "DistrictCooling", "DistrictHeatingWater", "DistrictHeatingSteam",
-            "BoilerHotWater", "AirSourceHeatPump",
+            "BoilerHotWater", "BoilerSteam", "AirSourceHeatPump",
             "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
             "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
             "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
@@ -1006,6 +1011,7 @@
         { "if": { "properties": { "obj_type": { "const": "CoilHeatingDXSingleSpeed" } } }, "then": { "$ref": "#/$defs/coilHeatDXSSObj" } },
         { "if": { "properties": { "obj_type": { "const": "CoilHeatingDXMultiSpeed" } } }, "then": { "$ref": "#/$defs/coilHeatDXMultiSpeedObj" } },
         { "if": { "properties": { "obj_type": { "const": "CoilHeatingWater" } } }, "then": { "$ref": "#/$defs/coilHeatWaterObj" } },
+        { "if": { "properties": { "obj_type": { "const": "CoilHeatingSteam" } } }, "then": { "$ref": "#/$defs/coilHeatSteamObj" } },
         { "if": { "properties": { "obj_type": { "const": "CoilHeatingWaterToAirHeatPump" } } }, "then": { "$ref": "#/$defs/coilHeatWAHPObj" } },
         { "if": { "properties": { "obj_type": { "const": "AirLoopHVACUnitarySystem" } } }, "then": { "$ref": "#/$defs/unitarySystemObj" } },
         { "if": { "properties": { "obj_type": { "const": "AirLoopHVACUnitaryHeatCoolVAVChangeoverBypass" } } }, "then": { "$ref": "#/$defs/unitaryCBObj" } },
@@ -1018,6 +1024,7 @@
         { "if": { "properties": { "obj_type": { "const": "ZoneHVACPackagedTerminalHeatPump" } } }, "then": { "$ref": "#/$defs/pthpObj" } },
         { "if": { "properties": { "obj_type": { "const": "ZoneHVACBaseboardConvectiveElectric" } } }, "then": { "$ref": "#/$defs/baseboardElectricObj" } },
         { "if": { "properties": { "obj_type": { "const": "ZoneHVACBaseboardConvectiveWater" } } }, "then": { "$ref": "#/$defs/baseboardWaterObj" } },
+        { "if": { "properties": { "obj_type": { "const": "ZoneHVACBaseboardRadiantConvectiveSteam" } } }, "then": { "$ref": "#/$defs/baseboardSteamObj" } },
         { "if": { "properties": { "obj_type": { "const": "ZoneHVACHighTemperatureRadiant" } } }, "then": { "$ref": "#/$defs/highTempRadiantObj" } },
         { "if": { "properties": { "obj_type": { "const": "ZoneHVACLowTempRadiantVarFlow" } } }, "then": { "$ref": "#/$defs/lowTempRadiantObj" } },
         { "if": { "properties": { "obj_type": { "const": "ZoneHVACEnergyRecoveryVentilator" } } }, "then": { "$ref": "#/$defs/zoneErvObj" } },
@@ -1030,6 +1037,7 @@
         { "if": { "properties": { "obj_type": { "const": "PumpConstantSpeed" } } }, "then": { "$ref": "#/$defs/pumpCSObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed"] } } }, "then": { "$ref": "#/$defs/headeredPumpsObj" } },
         { "if": { "properties": { "obj_type": { "const": "BoilerHotWater" } } }, "then": { "$ref": "#/$defs/boilerHWObj" } },
+        { "if": { "properties": { "obj_type": { "const": "BoilerSteam" } } }, "then": { "$ref": "#/$defs/boilerSteamObj" } },
         { "if": { "properties": { "obj_type": { "const": "AirSourceHeatPump" } } }, "then": { "$ref": "#/$defs/ashpObj" } },
         { "if": { "properties": { "obj_type": { "const": "ChillerElectricEIR" } } }, "then": { "$ref": "#/$defs/chillerEIRObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["DistrictCooling", "DistrictHeatingWater", "DistrictHeatingSteam"] } } }, "then": { "$ref": "#/$defs/districtObj" } },
@@ -1359,6 +1367,20 @@
       }
     },
 
+    "coilHeatSteamObj": {
+      "description": "CoilHeatingSteam, on an air loop, in a terminal or in a zone unit, served by a steam loop (a plant loop with fluid_type Steam). Built as a hot water coil that stands in for it; the EnergyPlus input takes Coil:Heating:Steam in its place. On an air loop the coil holds the temperature its stand-in's controller would; in a terminal or a zone unit it follows the zone load.",
+      "required": ["plant_loop_name"],
+      "properties": {
+        "plant_loop_name": { "type": "string", "description": "Name of the steam loop serving the coil" },
+        "capacity_btuh": { "type": "number", "description": "Capacity (Btu/h); the steam flow is autosized when absent, and derived from the capacity otherwise" },
+        "capacity_w": { "type": "number" },
+        "subcooling_r": { "type": "number", "description": "How far the coil cools its condensate below the steam temperature (R; default 5 K)" },
+        "subcooling_k": { "type": "number" },
+        "loop_subcooling_r": { "type": "number", "description": "How far the condensate cools on its way back to the boiler, heat the loop loses (R; default 20 K)" },
+        "loop_subcooling_k": { "type": "number" }
+      }
+    },
+
     "coilHeatWaterObj": {
       "description": "CoilHeatingWater.",
       "allOf": [ { "$ref": "#/$defs/water_coil_design" } ],
@@ -1527,6 +1549,20 @@
     "baseboardElectricObj": {
       "description": "ZoneHVACBaseboardConvectiveElectric.",
       "properties": {}
+    },
+
+    "baseboardSteamObj": {
+      "description": "ZoneHVACBaseboardRadiantConvectiveSteam: a steam radiator, served by a steam loop (a plant loop with fluid_type Steam). Built as a hot water convective baseboard that stands in for it; the EnergyPlus input takes ZoneHVAC:Baseboard:RadiantConvective:Steam in its place.",
+      "required": ["steam_loop_name"],
+      "properties": {
+        "steam_loop_name": { "type": "string", "description": "Name of the steam loop serving the radiator" },
+        "capacity_btuh": { "type": "number", "description": "Heating capacity (Btu/h); autosized when absent" },
+        "capacity_w": { "type": "number" },
+        "fraction_radiant": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of the heat given off as radiation (default 0: all convective, as the stand-in is). What does not fall on people is spread over the surfaces of the zone by area." },
+        "fraction_radiant_on_people": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of the radiation that falls on people (default 0.3). Needs fraction_radiant." },
+        "subcooling_r": { "type": "number", "description": "How far the radiator cools its condensate below the steam temperature (R; default 5 K)" },
+        "subcooling_k": { "type": "number" }
+      }
     },
 
     "baseboardWaterObj": {
@@ -1713,6 +1749,23 @@
         "pump_flow_m3s": { "type": "number" },
         "motor_efficiency": { "type": "number" },
         "pump_ctrl_type": { "type": "string", "enum": ["Intermittent", "Continuous"] }
+      }
+    },
+
+    "boilerSteamObj": {
+      "description": "BoilerSteam, a source of a steam loop (a plant loop with fluid_type Steam). Built as a hot water boiler that stands in for it; the EnergyPlus input takes Boiler:Steam in its place.",
+      "properties": {
+        "fuel_type": { "type": "string", "description": "Boiler fuel (default NaturalGas). Gas is natural gas, PropaneGas is propane.", "enum": ["NaturalGas", "Electricity", "Propane", "FuelOilNo1", "FuelOilNo2", "Coal", "Diesel", "Gasoline", "OtherFuel1", "OtherFuel2", "Gas", "PropaneGas"] },
+        "eff": { "type": "number", "description": "Theoretical efficiency, fuel to steam (0-1, default 0.8)" },
+        "min_plr": { "type": "number", "description": "Minimum part load ratio (default 0)" },
+        "max_plr": { "type": "number", "description": "Maximum part load ratio (default 1.2)" },
+        "opt_plr": { "type": "number", "description": "Optimum part load ratio (default 1)" },
+        "sizing_factor": { "type": "number", "description": "Sizing factor (default 1)" },
+        "capacity_btuh": { "type": "number", "description": "Nominal capacity (Btu/h); autosized when absent" },
+        "capacity_w": { "type": "number" },
+        "max_operating_pressure_psig": { "type": "number", "description": "Maximum operating pressure, gauge (psi). The saturation pressure at the loop's steam temperature must not exceed it. Default 160,000 Pa absolute (8.5 psig)." },
+        "max_operating_pressure_pa": { "type": "number", "description": "Maximum operating pressure, absolute (Pa)" },
+        "fuel_use_plr_coefficients": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "c1, c2, c3 of the part load curve: fuel use is the load over eff, divided by c1 + c2 PLR + c3 PLR^2. Default 1, 0, 0: the efficiency at every load." }
       }
     },
 
@@ -2142,11 +2195,43 @@
       }
     },
 
+    "faultEntry": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["fault_id", "fault_type"],
+      "description": "One fault, as an EnergyPlus FaultModel object. What it is a fault of is selected by target_name (the air system whose outdoor air controller senses, for an outdoor or return air sensor; otherwise the chiller, tower, boiler, evaporative cooler or coil by name) or, for a thermostat or humidistat, by zone_name or zone_group. Each fault type reads its own magnitude; a key its type does not read is an unread key.",
+      "properties": {
+        "fault_id": { "type": "string", "description": "Identifier of the finding this models (such as F-07). Recorded with the fault, so that a run can leave it out." },
+        "name": { "type": "string", "description": "Name of the EnergyPlus fault object (default: fault_id and the target's name)" },
+        "fault_type": { "type": "string", "description": "The EnergyPlus fault object", "enum": ["FaultModel:TemperatureSensorOffset:OutdoorAir", "FaultModel:HumiditySensorOffset:OutdoorAir", "FaultModel:EnthalpySensorOffset:OutdoorAir", "FaultModel:TemperatureSensorOffset:ReturnAir", "FaultModel:EnthalpySensorOffset:ReturnAir", "FaultModel:TemperatureSensorOffset:ChillerSupplyWater", "FaultModel:TemperatureSensorOffset:CoilSupplyAir", "FaultModel:TemperatureSensorOffset:CondenserSupplyWater", "FaultModel:ThermostatOffset", "FaultModel:HumidistatOffset", "FaultModel:Fouling:Boiler", "FaultModel:Fouling:Chiller", "FaultModel:Fouling:CoolingTower", "FaultModel:Fouling:EvaporativeCooler", "FaultModel:Fouling:Coil"] },
+        "target_name": { "type": "string", "description": "Name of the air system (outdoor and return air sensor faults) or of the component (every other fault but a thermostat's or a humidistat's)" },
+        "zone_name": { "type": "string", "description": "Zone whose thermostat or humidistat the fault is on" },
+        "zone_group": { "type": "string", "description": "Zone group whose thermostats or humidistats the fault is on: one fault per zone, named for the zone" },
+        "availability_schedule_name": { "type": "string", "description": "When the fault is present (default: always). A schedules entry or a schedule in the model." },
+        "severity_schedule_name": { "type": "string", "description": "Multiplier on the magnitude over time (default: 1). A schedules entry or a schedule in the model." },
+        "temperature_offset_r": { "type": "number", "description": "Sensor reading minus the true temperature (R). Outdoor air, return air, chiller supply water, coil supply air and condenser supply water temperature sensors, and a thermostat." },
+        "temperature_offset_k": { "type": "number" },
+        "humidity_ratio_offset_kgpkg": { "type": "number", "description": "Sensor reading minus the true humidity ratio (kg/kg). FaultModel:HumiditySensorOffset:OutdoorAir." },
+        "enthalpy_offset_btu_per_lb": { "type": "number", "description": "Sensor reading minus the true enthalpy (Btu/lb). Outdoor and return air enthalpy sensors." },
+        "enthalpy_offset_j_per_kg": { "type": "number" },
+        "humidity_offset_percent": { "type": "number", "description": "Humidistat reading minus the true relative humidity (percent). FaultModel:HumidistatOffset." },
+        "fouling_factor": { "type": "number", "description": "Capacity with the fouling over capacity without (0-1). Boiler, chiller and evaporative cooler fouling." },
+        "ua_reduction_factor": { "type": "number", "description": "UA with the fouling over UA without (0-1). FaultModel:Fouling:CoolingTower." },
+        "ua_fouled_ip": { "type": "number", "description": "UA of the fouled coil (Btu/h-R). FaultModel:Fouling:Coil, in place of the fouling factors." },
+        "ua_fouled_si": { "type": "number", "description": "UA of the fouled coil (W/K)" },
+        "water_side_fouling_factor_si": { "type": "number", "description": "Water side fouling resistance (m2-K/W). FaultModel:Fouling:Coil, with outside_coil_surface_area_m2." },
+        "air_side_fouling_factor_si": { "type": "number", "description": "Air side fouling resistance (m2-K/W)" },
+        "outside_coil_surface_area_m2": { "type": "number", "description": "Air side surface area of the coil (m2), needed with a fouling factor" },
+        "inside_to_outside_area_ratio": { "type": "number", "description": "Water side over air side surface area (default 0.07)" }
+      }
+    },
+
     "emsEntry": {
       "type": "object",
       "unevaluatedProperties": false,
       "description": "Declarative EnergyManagementSystem objects. Creation order: sensors, internal variables, global variables, actuators, programs, calling managers, output variables, so programs may reference earlier objects by name. Sensors and actuators deduplicate by name.",
       "properties": {
+        "fault_id": { "type": "string", "description": "Identifier of the finding these programs model, when they model a fault (such as F-07). Recorded on each program as the additional property fault_id, so that a run can leave the fault out." },
         "sensors": {
           "type": "array",
           "items": {

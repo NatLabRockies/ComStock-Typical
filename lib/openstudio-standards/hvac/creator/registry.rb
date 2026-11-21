@@ -74,7 +74,18 @@ module OpenstudioStandards
         'AirSourceHeatPump' => ->(spec, context) { ComponentFactory.build_air_source_heat_pump(spec, context) },
         'ZoneHVACUnitVentilator' => ->(spec, context) { ComponentFactory.build_unit_ventilator(spec, context) },
         'ZoneHVACEnergyRecoveryVentilator' => ->(spec, context) { ComponentFactory.build_energy_recovery_ventilator(spec, context) },
-        'ZoneHVACWindowAirConditioner' => ->(spec, context) { ComponentFactory.build_window_ac(spec, context) }
+        'ZoneHVACWindowAirConditioner' => ->(spec, context) { ComponentFactory.build_window_ac(spec, context) },
+        # Steam, which OpenStudio cannot hold: each is built as a hot water stand-in (see EnergyPlusObjects)
+        'BoilerSteam' => ->(spec, context) { ComponentFactory.build_boiler_steam(spec, context) },
+        'CoilHeatingSteam' => ->(spec, context) { ComponentFactory.build_coil_heating_steam(spec, context) },
+        'ZoneHVACBaseboardRadiantConvectiveSteam' => ->(spec, context) { ComponentFactory.build_baseboard_steam(spec, context) }
+      }.freeze
+
+      # Builders that take the place of the registered one for a supply component of a steam loop.
+      # District steam is an object OpenStudio has, and on the hot water loop that stands in for a
+      # steam loop it has to be a hot water stand-in as well.
+      STEAM_LOOP_BUILDERS = {
+        'DistrictHeatingSteam' => ->(spec, context) { ComponentFactory.build_district_steam_stand_in(spec, context) }
       }.freeze
     end
   end

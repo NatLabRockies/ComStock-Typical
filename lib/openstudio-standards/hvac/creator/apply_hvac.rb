@@ -48,8 +48,12 @@ module OpenstudioStandards
 
         # Deferred cross-loop passes declared on plant loops, applied after all loops and zones exist.
         PostSteps.apply(spec, context)
-        # EMS last, so programs may reference any HVAC object built above by name.
+        # EMS after the systems, so programs may reference any HVAC object built above by name.
         build_section(spec, :ems_info) { |ems_spec| EmsBuilder.build(ems_spec, context) }
+        # Faults last: each is recorded on the object it is a fault of (see EnergyPlusObjects).
+        build_section(spec, :fault_info) { |fault_spec| FaultBuilder.build(fault_spec, context) }
+        # What the model now carries for the EnergyPlus input has to be something that input can take.
+        EnergyPlusObjects.check(model).each { |problem| context.warn(problem) }
 
         write_building_properties(model, spec)
       end

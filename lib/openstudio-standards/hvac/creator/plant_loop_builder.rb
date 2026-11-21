@@ -18,6 +18,8 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::PlantLoop] the connected loop
       def self.build(spec, context)
         spec = ComponentFactory.deep_symbolize(spec)
+        return SteamLoopBuilder.build(spec, context) if SteamLoopBuilder.steam?(spec)
+
         loop = OpenStudio::Model::PlantLoop.new(context.model)
         context.name_object(loop, spec[:name]) if spec[:name]
 
@@ -210,9 +212,10 @@ module OpenstudioStandards
       #
       # @param specs [Array<Hash>, nil] component specs
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param steam_loop [Boolean] the components are those of a steam loop (see SteamLoopBuilder)
       # @return [Array<OpenStudio::Model::ModelObject>] the built components
-      def self.build_all(specs, context)
-        (specs || []).map { |component_spec| ComponentFactory.build(component_spec, context) }
+      def self.build_all(specs, context, steam_loop: false)
+        (specs || []).map { |component_spec| ComponentFactory.build(component_spec, context, steam_loop: steam_loop) }
       end
 
       # Place components in series starting at a node.

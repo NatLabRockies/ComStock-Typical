@@ -72,6 +72,25 @@ module OpenstudioStandards
         lwt ||= ewt - sizing.loopDesignTemperatureDifference
         [ewt, lwt]
       end
+
+      # A steam coil, as the hot water coil that stands in for it. OpenStudio has no steam coil, so
+      # the model holds this coil on the hot water equivalent of its steam loop, and the EnergyPlus
+      # input takes Coil:Heating:Steam in its place (see EnergyPlusObjects). A stated capacity is the
+      # stand-in's rated capacity, from which the steam flow is derived.
+      #
+      # @param spec [Hash] a CoilHeatingSteam spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilHeatingWater] the stand-in, tagged (water side connected by
+      #   apply_common)
+      def self.build_coil_heating_steam(spec, context)
+        coil = OpenStudio::Model::CoilHeatingWater.new(context.model)
+        capacity = Quantities.resolve(spec, 'capacity', :capacity)
+        apply_heating_coil_water_capacity(coil, capacity, nil, nil) unless capacity.nil?
+        EnergyPlusObjects.tag_stand_in(coil, 'Coil:Heating:Steam',
+                                       subcooling_k: Quantities.resolve(spec, 'subcooling', :temperature_difference),
+                                       loop_subcooling_k: Quantities.resolve(spec, 'loop_subcooling', :temperature_difference))
+        coil
+      end
     end
   end
 end

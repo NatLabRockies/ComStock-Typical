@@ -23,7 +23,11 @@ module OpenstudioStandards
         (spec[:internal_vars] || []).each { |internal_var| build_internal_variable(internal_var, context) }
         (spec[:global_vars] || []).each { |name| OpenStudio::Model::EnergyManagementSystemGlobalVariable.new(context.model, name) }
         (spec[:actuators] || []).each { |actuator| build_actuator(actuator, context) }
-        (spec[:programs] || []).each { |program| build_program(program, context) }
+        (spec[:programs] || []).each do |program_spec|
+          program = build_program(program_spec, context)
+          # the programs of a fault carry its fault_id, so that a run can leave the fault out
+          checked(program.additionalProperties, 'fault_id').setFeature(EnergyPlusObjects::FAULT_ID_FEATURE, spec[:fault_id].to_s) if spec[:fault_id]
+        end
         (spec[:calling_managers] || []).each { |manager| build_calling_manager(manager, context) }
         (spec[:output_variables] || []).each { |output_variable| build_output_variable(output_variable, context) }
         nil

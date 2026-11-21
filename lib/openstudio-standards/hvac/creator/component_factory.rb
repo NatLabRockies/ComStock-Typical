@@ -59,14 +59,16 @@ module OpenstudioStandards
       #
       # @param spec [Hash] a component spec containing +obj_type+ and type-specific fields
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param steam_loop [Boolean] the component is a supply component of a steam loop, where a
+      #   type in {STEAM_LOOP_BUILDERS} is built as its hot water stand-in (see SteamLoopBuilder)
       # @return [OpenStudio::Model::ModelObject] the created object
       # @raise [ArgumentError] when +obj_type+ is missing or has no registered builder
-      def self.build(spec, context)
+      def self.build(spec, context, steam_loop: false)
         spec = symbolize(spec)
         obj_type = spec[:obj_type]
         raise ArgumentError, 'component spec is missing obj_type' if obj_type.nil?
 
-        builder = COMPONENT_BUILDERS[obj_type.to_s]
+        builder = (steam_loop && STEAM_LOOP_BUILDERS[obj_type.to_s]) || COMPONENT_BUILDERS[obj_type.to_s]
         raise ArgumentError, "no builder registered for obj_type '#{obj_type}'" if builder.nil?
 
         SpecError.at(spec) do

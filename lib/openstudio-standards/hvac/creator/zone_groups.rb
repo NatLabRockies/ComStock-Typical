@@ -210,9 +210,28 @@ module OpenstudioStandards
         plain(spec).to_h do |section, value|
           if section == :zone_info && value.is_a?(Array)
             [section, value.each_with_index.flat_map { |entry, index| resolve_entry(model, entry, "zone_info[#{index}]") }]
+          elsif section == :fault_info && value.is_a?(Array)
+            [section, value.flat_map { |entry| fault_entries(model, entry) }]
           else
             [section, resolve_references(model, value, nil)]
           end
+        end
+      end
+
+      # The per-zone entries of a fault_info entry on the thermostats or humidistats of a zone group:
+      # one for each zone, named for it as {FaultBuilder} names the fault it records there.
+      #
+      # @param model [OpenStudio::Model::Model] the model
+      # @param entry [Hash] a fault_info entry
+      # @return [Array<Hash>] the entry, or its per-zone entries
+      def self.fault_entries(model, entry)
+        return [entry] unless entry.is_a?(Hash) && entry.key?(:zone_group)
+
+        zones = select(model, { zone_group: entry[:zone_group] }).first
+        zones.map do |zone|
+          copy = entry.reject { |key, _| key == :zone_group }.merge(zone_name: zone.name.get)
+          copy[:name] = "#{entry[:name]} #{zone.name.get}" if entry[:name] && zones.size > 1
+          copy
         end
       end
 

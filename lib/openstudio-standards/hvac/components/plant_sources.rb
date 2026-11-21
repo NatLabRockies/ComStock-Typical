@@ -30,7 +30,28 @@ module OpenstudioStandards
                 when 'DistrictHeatingWater' then OpenStudio::Model::DistrictHeatingWater
                 when 'DistrictHeatingSteam' then OpenStudio::Model::DistrictHeatingSteam
                 end
-        object = klass.new(context.model)
+        apply_district_capacity(klass.new(context.model), spec)
+      end
+
+      # District steam on a steam loop, as the district hot water source that stands in for it on the
+      # hot water equivalent of the loop. The EnergyPlus input takes DistrictHeating:Steam in its
+      # place (see EnergyPlusObjects).
+      #
+      # @param spec [Hash] a DistrictHeatingSteam spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::DistrictHeatingWater] the stand-in, tagged
+      def self.build_district_steam_stand_in(spec, context)
+        object = apply_district_capacity(OpenStudio::Model::DistrictHeatingWater.new(context.model), spec)
+        EnergyPlusObjects.tag_stand_in(object, 'DistrictHeating:Steam')
+        object
+      end
+
+      # Give a district source its capacity, or autosize it.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the district source
+      # @param spec [Hash] its spec
+      # @return [OpenStudio::Model::ModelObject] the district source
+      def self.apply_district_capacity(object, spec)
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         if spec[:autosize] || capacity.nil?
           object.autosizeNominalCapacity

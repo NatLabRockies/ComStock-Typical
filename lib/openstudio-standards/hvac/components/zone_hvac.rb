@@ -23,6 +23,35 @@ module OpenstudioStandards
         OpenStudio::Model::ZoneHVACBaseboardConvectiveWater.new(context.model, context.model.alwaysOnDiscreteSchedule, coil)
       end
 
+      # A steam radiator, as the hot water convective baseboard that stands in for it. OpenStudio has
+      # no steam radiator, so the model holds this baseboard on the hot water equivalent of its steam
+      # loop, and the EnergyPlus input takes ZoneHVAC:Baseboard:RadiantConvective:Steam in its place
+      # (see EnergyPlusObjects).
+      #
+      # @param spec [Hash] a ZoneHVACBaseboardRadiantConvectiveSteam spec (requires steam_loop_name)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::ZoneHVACBaseboardConvectiveWater] the stand-in, tagged
+      # @raise [ArgumentError] for a fraction of the radiation on people with no radiant fraction
+      def self.build_baseboard_steam(spec, context)
+        if spec[:fraction_radiant_on_people] && !spec[:fraction_radiant].to_f.positive?
+          raise ArgumentError, "ZoneHVACBaseboardRadiantConvectiveSteam '#{spec[:name]}' gives fraction_radiant_on_people with no fraction_radiant: " \
+                               'with no radiation, none falls on people'
+        end
+
+        coil = OpenStudio::Model::CoilHeatingWaterBaseboard.new(context.model)
+        capacity = Quantities.resolve(spec, 'capacity', :capacity)
+        unless capacity.nil?
+          checked(coil, 'capacity').setHeatingDesignCapacityMethod('HeatingDesignCapacity')
+          checked(coil, 'capacity').setHeatingDesignCapacity(capacity)
+        end
+        checked(context.plant_loop(spec[:steam_loop_name]), 'steam_loop_name').addDemandBranchForComponent(coil)
+        baseboard = OpenStudio::Model::ZoneHVACBaseboardConvectiveWater.new(context.model, context.model.alwaysOnDiscreteSchedule, coil)
+        EnergyPlusObjects.tag_stand_in(baseboard, 'ZoneHVAC:Baseboard:RadiantConvective:Steam',
+                                       fraction_radiant: spec[:fraction_radiant], fraction_radiant_on_people: spec[:fraction_radiant_on_people],
+                                       subcooling_k: Quantities.resolve(spec, 'subcooling', :temperature_difference))
+        baseboard
+      end
+
       # @param spec [Hash] a ZoneHVACFourPipeFanCoil spec. Either an explicit +components+ list (fan,
       #   cooling coil, heating coil) or the synthesized form (from the loop names).
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context

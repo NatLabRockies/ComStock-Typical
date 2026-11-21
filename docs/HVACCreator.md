@@ -162,6 +162,7 @@ Sections are built in a fixed order, and **a name may only reference something b
 7. deferred cross-loop passes declared on plant loops: waterside economizers, two-pipe changeover,
    supply-water-temperature control
 8. `ems_info` — EnergyManagementSystem objects
+9. `fault_info` — [faults](#steam-and-faults), each recorded on the object it is a fault of
 
 So a cooling coil on an air loop may name the chilled water loop that serves it, but a plant loop
 may not name an air loop. Entries within a section are ordered too: a chiller may not name a
@@ -364,6 +365,117 @@ An `ems_info` program written by hand for the same purpose needs the first two a
 A boiler, a chiller or another source takes no `schedule_name` yet: the build warns, and a
 strict build stops. If every source of a loop keeps the same hours, they are the loop's
 [availability](#plant-loop-availability).
+
+## Steam and faults
+
+OpenStudio cannot hold a steam system or an EnergyPlus fault. It has a steam boiler and a steam
+fluid, and no steam coil, steam radiator, steam pipe or condensate pump; a loop given the steam
+fluid is written with water pipes and a water pump, and EnergyPlus refuses it. It has none of
+EnergyPlus's `FaultModel` objects.
+
+A spec states both all the same. The model carries them, and they are written into the
+EnergyPlus input after forward translation:
+
+```ruby
+workspace = OpenStudio::EnergyPlus::ForwardTranslator.new.translateModel(model)
+OpenstudioStandards::HVAC::EnergyPlusObjects.apply(model, workspace)
+```
+
+In a workflow an EnergyPlus measure makes that call with `runner.lastOpenStudioModel`. A model
+that is run without it runs as a hot water equivalent, with no fault objects.
+
+### A steam loop
+
+```json
+{ "name": "Steam Loop", "fluid_type": "Steam",
+  "design_info": { "loop_type": "Steam", "supply_temp_f": 222.0 },
+  "supply_branches": [[{ "obj_type": "BoilerSteam", "name": "B-01", "eff": 0.805,
+                         "capacity_btuh": 4432000.0, "max_operating_pressure_psig": 4.0 }]] }
+```
+
+- `supply_temp` is the steam temperature (100 C when absent): 222 F is saturated steam at
+  3 psig. The loop is held at it, so it takes no `controls`, and no loop temperature limits.
+- Its sources are `BoilerSteam` and `DistrictHeatingSteam`. What it serves names it:
+  `CoilHeatingSteam` by `plant_loop_name`, on an air loop or as a terminal's reheat coil, and
+  `ZoneHVACBaseboardRadiantConvectiveSteam`, a steam radiator, by `steam_loop_name`.
+- A pump it lists is its condensate pump. A loop that lists none is given one, at 10 ft.
+- A boiler's `max_operating_pressure` (8.5 psig when absent) must not be below the pressure of
+  saturated steam at the steam temperature: the build refuses the pair, which EnergyPlus would
+  report as a severe error at every time step. Its fuel use is the load over `eff`, divided by
+  `fuel_use_plr_coefficients` c1 + c2 PLR + c3 PLR², 1, 0, 0 by default.
+
+**In the model a steam loop is a hot water loop that stands in for it**, at 180 F with a 20 F
+difference: a hot water boiler for a steam boiler, a hot water coil for a steam coil, a
+convective water baseboard for a radiator, district hot water for district steam. Each carries
+the additional property `energyplus_stand_in`, JSON text with what it `becomes` and the values
+only the EnergyPlus object has:
+
+```json
+{ "becomes": "Boiler:Steam", "max_operating_pressure_pa": 128900.0 }
+```
+
+The EnergyPlus input takes, in their place, a `PlantLoop` with the steam fluid and one scheduled
+setpoint at the steam temperature, `Boiler:Steam`, `DistrictHeating:Steam`, `Coil:Heating:Steam`,
+`ZoneHVAC:Baseboard:RadiantConvective:Steam`, `Pipe:Adiabatic:Steam` and
+`Pump:VariableSpeed:Condensate`.
+
+- What a stand-in shares with its steam object (fuel, efficiency, capacity, part load ratios,
+  schedules) is read from the EnergyPlus input, not from the tag. A measure that changes the
+  stand-in after the build changes the steam object.
+- A steam coil on an air loop holds the temperature its stand-in's water coil controller held,
+  at the node that controller sensed. In a terminal or a zone unit it follows the zone load.
+- A radiator's `fraction_radiant` is 0 by default, as its stand-in is all convective. With one,
+  what does not fall on people is spread over the surfaces of the zone by area.
+- A steam object that is not on a steam loop, and a hot water object on a steam loop, are
+  reported, and stop a strict build.
+
+In a January week of a two story office with a steam boiler, a preheat coil, reheat coils and
+radiators, the steam input burned 4 % more gas than the stand-in: the condensate returns colder
+than the boiler makes it (`loop_subcooling`, 20 K by default).
+
+### Faults
+
+```json
+"fault_info": [
+  { "fault_id": "F-07", "fault_type": "FaultModel:TemperatureSensorOffset:OutdoorAir",
+    "target_name": "AHU-1", "temperature_offset_r": 5.0 },
+  { "fault_id": "F-09", "fault_type": "FaultModel:ThermostatOffset",
+    "zone_group": "Office", "temperature_offset_k": -1.5, "severity_schedule_name": "Occupied Hours" },
+  { "fault_id": "F-11", "fault_type": "FaultModel:Fouling:Coil",
+    "target_name": "AHU-1 Heating Coil", "ua_fouled_si": 3000.0 }
+]
+```
+
+| `fault_type` | What it is on | Magnitude |
+|---|---|---|
+| `FaultModel:TemperatureSensorOffset:OutdoorAir`, `:ReturnAir` | `target_name`: the air system | `temperature_offset` |
+| `FaultModel:HumiditySensorOffset:OutdoorAir` | `target_name`: the air system | `humidity_ratio_offset_kgpkg` |
+| `FaultModel:EnthalpySensorOffset:OutdoorAir`, `:ReturnAir` | `target_name`: the air system | `enthalpy_offset` |
+| `FaultModel:TemperatureSensorOffset:CoilSupplyAir` | `target_name`: the coil | `temperature_offset` |
+| `FaultModel:TemperatureSensorOffset:ChillerSupplyWater` | `target_name`: the chiller | `temperature_offset` |
+| `FaultModel:TemperatureSensorOffset:CondenserSupplyWater` | `target_name`: the tower | `temperature_offset` |
+| `FaultModel:ThermostatOffset` | `zone_name` or `zone_group` | `temperature_offset` |
+| `FaultModel:HumidistatOffset` | `zone_name` or `zone_group` | `humidity_offset_percent` |
+| `FaultModel:Fouling:Boiler`, `:Chiller`, `:EvaporativeCooler` | `target_name`: the component | `fouling_factor` |
+| `FaultModel:Fouling:CoolingTower` | `target_name`: the tower | `ua_reduction_factor` |
+| `FaultModel:Fouling:Coil` | `target_name`: a water coil | `ua_fouled`, or fouling factors and a surface area |
+
+- An offset is the reading minus the true value. `availability_schedule_name` and
+  `severity_schedule_name` are optional; a schedule only a fault names is translated.
+- A fault on the controls of a zone group is one fault for each zone, named for the zone.
+- A fault is recorded on the object it is a fault of, in the additional property
+  `energyplus_faults`: JSON text, a list with one entry per fault, each with its `fault_type`,
+  `name`, `fault_id` and its `fields` by EnergyPlus field name in SI units.
+- EnergyPlus's own limits apply, and a strict build stops on them: boiler fouling takes a hot
+  water boiler (not a steam one), coil fouling a water coil, and the tower fault a single speed,
+  two speed or variable speed Merkel tower.
+- `FaultModel:Fouling:AirFilter` is not offered. It needs a curve of the fan's pressure rise.
+
+An `ems_info` entry that models a fault takes a `fault_id` too, recorded on each of its programs.
+`EnergyPlusObjects.apply(model, workspace, faults: false)` leaves every fault out, and
+`exclude_fault_ids: ['F-07']` those listed: their fault objects are not written, and the
+programs that carry the id are removed. That is the building with the fault corrected, from the
+same model.
 
 ## Zone groups
 

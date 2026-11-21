@@ -91,6 +91,25 @@ module OpenstudioStandards
         else fuel_type
         end
       end
+
+      # A steam boiler, as the hot water boiler that stands in for it. OpenStudio cannot hold a steam
+      # loop, so the model holds this boiler on a hot water equivalent of the loop, and the
+      # EnergyPlus input takes Boiler:Steam in its place (see EnergyPlusObjects). The stand-in holds
+      # what a hot water boiler has too (fuel, efficiency, capacity, part load ratios); its tag holds
+      # the rest.
+      #
+      # @param spec [Hash] a BoilerSteam spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::BoilerHotWater] the stand-in, tagged
+      def self.build_boiler_steam(spec, context)
+        boiler = build_boiler_hot_water(spec, context)
+        pressure = spec[:max_operating_pressure_pa]
+        pressure ||= OpenStudio.convert(spec[:max_operating_pressure_psig] + 14.696, 'psi', 'Pa').get if spec[:max_operating_pressure_psig]
+        coefficients = spec[:fuel_use_plr_coefficients]
+        EnergyPlusObjects.tag_stand_in(boiler, 'Boiler:Steam', max_operating_pressure_pa: pressure,
+                                                               fuel_use_plr_coefficients: coefficients && coefficients.to_a)
+        boiler
+      end
     end
   end
 end
