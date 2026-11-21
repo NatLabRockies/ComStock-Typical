@@ -405,6 +405,15 @@
       "properties": {
         "name": { "type": "string", "description": "Name of the air loop" },
         "metadata": { "$ref": "#/$defs/metadata" },
+        "zone_group": { "type": "string", "description": "Build this system once for each zone of a zone group, for the zone alone: single zone rooftop units, one to a zone. Every ThermalZone that carries the group as its zone_group additional property gets a system named '<name> - <zone name>'. The name of every object the entry makes gets the same ending, and its absolute quantities are split between the zones as quantities says. A control_zone_name that selects the group is the system's own zone. A zone_info entry that gives this entry's name as its air_loop_name puts each zone on its own system. Not with existing." },
+        "stories": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "With zone_group: keep only the zones on these building stories, by BuildingStory name" },
+        "stories_exclude": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "With zone_group: drop the zones on these building stories, by BuildingStory name" },
+        "quantities": {
+          "type": "string",
+          "enum": ["group_total", "selection_total", "per_zone"],
+          "default": "group_total",
+          "description": "With zone_group: what the entry's absolute quantities are the total of, as on a zone_info entry. group_total: the whole zone group's, of which each zone's system gets its floor area share. selection_total: that of the zones this entry selects. per_zone: the value of each system, not split."
+        },
         "existing": { "type": "boolean", "description": "Retrofit mode: apply this entry to an AirLoopHVAC already present in the model, matched by name. No new air loop, outdoor air system, night-cycle manager, or ducts are created. SingleDuct only. A quantity given as null clears (autosizes) the corresponding existing field." },
         "availability": { "$ref": "#/$defs/availability" },
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
@@ -682,7 +691,7 @@
           "default": "group_total",
           "description": "With zone_group: what the entry's absolute quantities are the total of. An absolute quantity is an air or water flow, a capacity or a power (a key ending _cfm, _m3s, _gpm, _btuh, _w or _bhp that is not a rate per something, such as w_per_cfm), a coil's ua_ip or ua_si, or capacity_gj. group_total: the total for the whole zone group, of which each zone gets its floor area share of the whole group, so that entries for different stories of one group that state the same total add up to it. selection_total: the total for the zones this entry selects. per_zone: the value of each zone, not split. A zone multiplier counts: the zone's floor area is counted that many times, and its objects get the share of one of the zones it stands for. Every other number (temperatures, pressures, efficiencies, fractions, rates per flow or area, counts, lengths) is given to each zone as written."
         },
-        "air_loop_name": { "type": "string", "description": "Name of the AirLoopHVAC to attach the air terminal to. When set, air_terminal_info is required and its air_terminal_type selects the terminal." },
+        "air_loop_name": { "type": "string", "description": "Name of the AirLoopHVAC to attach the air terminal to. When set, air_terminal_info is required and its air_terminal_type selects the terminal. The name of an air_system_info entry with zone_group is that of the zone's own system." },
         "air_terminal_info": { "$ref": "#/$defs/airTerminalInfo" },
         "zone_equipment": { "type": "array", "items": { "$ref": "#/$defs/zoneEquipmentComponent" }, "description": "Zone-level HVAC equipment (fan coils, water-to-air heat pumps, variable refrigerant flow terminals, and so on)" },
         "load_distribution": { "type": "string", "enum": ["SequentialLoad", "UniformLoad", "UniformPLR", "SequentialUniformPLR"], "description": "Zone equipment list load distribution scheme" },

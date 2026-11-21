@@ -219,7 +219,8 @@ Objects are wired together by name, not by nesting:
 
 - `plant_loop_name`, `hot_water_loop_name`, `chilled_water_loop_name`, `condenser_loop_name` — the
   plant loop a coil or chiller connects to
-- `air_loop_name` — the air loop a zone's terminal attaches to
+- `air_loop_name` — the air loop a zone's terminal attaches to (the zone's own, when the name is
+  that of [an air system built for each zone of a group](#an-air-system-for-each-zone-of-a-group))
 - `cu_name` — the condensing unit a variable refrigerant flow terminal belongs to
 - `zone_name`, `control_zone_name`, `master_zone_name`, `zone_names`, and `air_path`'s
   `return_plenum`, `supply_plenum` and `mixing_source` — thermal zones, by name or by
@@ -657,6 +658,46 @@ Every other key that names a zone takes a selector object in place of the name, 
   story: `"return_plenum": { "zone_group": "Plenum" }` in an entry for the offices gives each
   office the plenum of its story.
 
+### An air system for each zone of a group
+
+Single zone equipment that is an air system (rooftop units, one to a zone) is one
+`air_system_info` entry with `zone_group`. It is built once for each zone the group selects, for
+that zone alone, and a `zone_info` entry that gives its name as `air_loop_name` puts each zone
+on its own system:
+
+```json
+"air_system_info": [
+  { "name": "RTU", "zone_group": "rtu_served", "quantities": "per_zone",
+    "supply_components": [
+      { "obj_type": "CoilCoolingDXSingleSpeed", "name": "RTU DX", "rated_capacity_btuh": 60000 },
+      { "obj_type": "CoilHeatingGas", "name": "RTU Furnace" },
+      { "obj_type": "FanConstantVolume", "name": "RTU Fan" } ],
+    "controls": [ { "spm_type": "SingleZoneReheat", "control_zone_name": { "zone_group": "rtu_served" } } ] } ],
+"zone_info": [
+  { "zone_group": "rtu_served", "air_loop_name": "RTU",
+    "air_terminal_info": { "air_terminal_type": "AirTerminalSingleDuctConstantVolumeNoReheat" } } ]
+```
+
+- **Names.** A zone's system is `<name> - <zone name>` (`RTU - Zone Story 1 rtu_served`), and
+  the name of every object the entry makes gets the same ending: `name` at any depth, a
+  baseboard's or a radiant system's coil names, `controller_name` and `controller_mv_name`. A
+  setpoint manager's `spm_node` or `reference_node` follows the component it names when the
+  entry makes that component, and is kept when it names a type or something else.
+- **Zones, stories and quantities** are a zone entry's: `stories`, `stories_exclude` and
+  `quantities`, with the same split of absolute quantities by floor area. A spec that gives
+  each unit's size uses `per_zone`; one that gives the total of twelve units uses the default.
+- **The system's own zone.** A key that names one zone (`control_zone_name`) and gives a
+  selector that selects the system's zone means that zone: of the zones of the group, a zone's
+  system is controlled from its own. A zone name, or a selector of another zone, is kept.
+- **The zone entry.** `air_loop_name` that is the entry's name is the zone's own system, in a
+  zone group entry and in one that names its zone. A zone the entry built no system for is
+  refused. Anything else that names an air loop (a dedicated outdoor air system's `air_loops`, a
+  fault's `target_name`, an `ems_info` object) names one system, by its full name.
+- `existing` with `zone_group` is refused: an existing air loop is found by its name.
+
+The two story office with a rooftop unit to each zone was run in EnergyPlus for a July week
+(`test_integration_air_system_per_zone.rb`): every zone is cooled by its own unit and held.
+
 ### What is refused
 
 Each of these raises, naming the `zone_info` entry: a group no zone carries (the message lists the
@@ -672,8 +713,9 @@ unread key is reported once, at the entry's path.
 ### The spec with zone names
 
 `OpenstudioStandards::HVAC.resolve_zone_groups(model, spec)` returns the spec `apply_hvac` builds
-from one with selectors: every zone group entry replaced by its per-zone entries, with the names
-and the shares they are built with, and every other selector by a zone name. It is a plain spec
+from one with selectors: every zone group entry of `zone_info` and of `air_system_info` replaced
+by its per-zone entries, with the names and the shares they are built with, and every other
+selector by a zone name. It is a plain spec
 that holds zone names only, and applying it builds the same model. Use it to see what an entry
 stands for in a given building, or to hand a tool a spec that needs no zone groups.
 

@@ -19,6 +19,13 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::AirLoopHVAC] the connected air loop
       def self.build(spec, context)
         spec = ComponentFactory.deep_symbolize(spec)
+        return build_group(spec, context) if spec.key?(:zone_group)
+
+        (ZoneGroups::ENTRY_KEYS - [:zone_group]).each do |key|
+          next unless spec.key?(key)
+
+          raise ArgumentError, "#{key} belongs to an entry built for each zone of a zone group, and air system '#{spec[:name]}' has no zone_group"
+        end
         return build_existing(spec, context) if spec[:existing]
 
         dual_duct = spec[:ahu_type].to_s == 'DualDuct'
@@ -37,6 +44,24 @@ module OpenstudioStandards
 
         register_air_loop(air_loop, spec, context)
         air_loop
+      end
+
+      # Build an air system entry with zone_group: one air loop for each zone the group selects, for
+      # that zone alone (see {ZoneGroups.expand_air_system} for what a zone's copy takes from the
+      # entry). A copy is read at the entry's own spec path, so a key counts as read when the build of
+      # any zone's system read it. The loops are registered under the entry's name, by zone, so that a
+      # zone entry that names the entry is put on its own zone's loop.
+      #
+      # @param spec [Hash] an airLoop spec with zone_group
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [Array<OpenStudio::Model::AirLoopHVAC>] the air loops, in zone name order
+      def self.build_group(spec, context)
+        loops = ZoneGroups.expand_air_system(spec, context.model).transform_values do |zone_spec|
+          build(spec.respond_to?(:rewrap) ? spec.rewrap(zone_spec) : zone_spec, context)
+        end
+        ZoneGroups.read_zone_selectors(spec)
+        context.register_zone_air_loops(spec[:name], loops)
+        loops.values
       end
 
       # Register the loop under the name the spec declared as well as the name it ended up with.

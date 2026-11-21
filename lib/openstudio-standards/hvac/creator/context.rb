@@ -49,6 +49,7 @@ module OpenstudioStandards
         @shared_settings = {}
         @plant_loops = {}
         @air_loops = {}
+        @zone_air_loops = {}
         @vrf_units = {}
         @messages = []
         @renames = []
@@ -111,13 +112,33 @@ module OpenstudioStandards
         resolve_reference(name, @plant_loops, 'plant loop') { |n| @model.getPlantLoopByName(n) }
       end
 
-      # Resolve an air loop by name.
+      # Register the air loops of an air_system_info entry built once per zone of a zone group, under
+      # the name the entry gives.
+      #
+      # @param name [String] the entry's name
+      # @param loops [Hash{String => OpenStudio::Model::AirLoopHVAC}] zone name => the zone's loop
+      # @return [void]
+      def register_zone_air_loops(name, loops)
+        @zone_air_loops[name.to_s] = loops
+        nil
+      end
+
+      # Resolve an air loop by name. The name of an entry built once per zone of a zone group stands
+      # for the loop of the zone asking.
       #
       # @param name [String] the reference name
+      # @param zone [OpenStudio::Model::ThermalZone, nil] the zone the loop is wanted for
       # @return [OpenStudio::Model::AirLoopHVAC] the loop
-      # @raise [ArgumentError] when no loop of that name is defined this run or present in the model
-      def air_loop(name)
-        resolve_reference(name, @air_loops, 'air loop') { |n| @model.getAirLoopHVACByName(n) }
+      # @raise [ArgumentError] when no loop of that name is defined this run or present in the model,
+      #   or the name is that of systems built per zone and no zone of theirs asks
+      def air_loop(name, zone: nil)
+        per_zone = @zone_air_loops[name.to_s]
+        return resolve_reference(name, @air_loops, 'air loop') { |n| @model.getAirLoopHVACByName(n) } if per_zone.nil?
+        return per_zone[zone.nameString] if zone && per_zone.key?(zone.nameString)
+
+        zones = per_zone.keys.map { |zone_name| "'#{zone_name}'" }.join(', ')
+        asked = zone ? "zone '#{zone.nameString}' is not one of them" : "name the system of one zone, as '#{name} - <zone name>'"
+        raise ArgumentError, "air system '#{name}' is built once for each zone of a zone group (#{zones}): #{asked}"
       end
 
       # Resolve a variable refrigerant flow condensing unit by name.

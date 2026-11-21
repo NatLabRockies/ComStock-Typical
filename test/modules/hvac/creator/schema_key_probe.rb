@@ -669,8 +669,14 @@ class SchemaKeyProbe
     {
       # a Schedule:Constant takes no hours or season
       'schedules' => ->(spec) { spec['constant_object'] = false if spec.key?('constant_object') && (spec.key?('hours') || spec.key?('season')) },
-      # a retrofit air loop entry must name a loop the model holds
-      'air_system_info' => ->(spec) { spec['name'] = 'Air Loop 1' if spec['existing'] },
+      'air_system_info' => lambda do |spec|
+        # the story filters and quantities belong to an entry built for each zone of a zone group,
+        # which is not one for an existing loop
+        spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
+        spec.delete('existing') if spec.key?('zone_group')
+        # a retrofit air loop entry must name a loop the model holds
+        spec['name'] = 'Air Loop 1' if spec['existing']
+      end,
       # a ground heat exchanger loop is driven through the temperature source on its supply side
       'plant_loop_info' => lambda do |spec|
         # the outdoor air temperature below which a loop is off is below the one above which it is off

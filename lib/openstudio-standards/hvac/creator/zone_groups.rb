@@ -45,6 +45,13 @@ module OpenstudioStandards
       # name that is taken, and the object then carries a name its spec does not give.
       OWN_NAME_KEYS = %i[name coil_name heating_coil_name cooling_coil_name controller_name unit_name].freeze
 
+      # Keys of an air_system_info entry whose value is the name of an object the entry makes.
+      AIR_OWN_NAME_KEYS = (OWN_NAME_KEYS + %i[controller_mv_name]).freeze
+
+      # Keys of an air_system_info entry that name a component, which may be one the entry makes:
+      # the value follows that component's name, and is kept when it names anything else.
+      AIR_FOLLOW_KEYS = %i[spm_node reference_node].freeze
+
       # Unit suffixes of an absolute quantity: an air or water flow, a capacity or a power. A key
       # with one is split between the zones of a group, unless it is a rate per something
       # (w_per_cfm, flow_per_area_m3s), which is the same in every zone.
@@ -198,18 +205,121 @@ module OpenstudioStandards
         end
       end
 
+      # The per-zone entries an air_system_info entry with zone_group stands for: one plain air
+      # system entry for each zone it selects, in zone name order, for that zone alone.
+      #
+      # A copy has the names of its objects made the zone's own (its name first: '<name> - <zone
+      # name>'), its absolute quantities split as a zone entry's are, and the zone's name wherever a
+      # key that names one zone (control_zone_name) gives a selector that selects the zone: of the
+      # zones of the group, a zone's system is controlled from its own.
+      #
+      # @param entry [Hash] an air_system_info entry with zone_group (symbol keys)
+      # @param model [OpenStudio::Model::Model] the model
+      # @return [Hash{String => Hash}] zone name => the zone's entry, as a plain hash with symbol keys
+      # @raise [ArgumentError] when the entry is one for an existing loop, or its selector or
+      #   quantities are not valid
+      def self.expand_air_system(entry, model)
+        if entry[:existing]
+          raise ArgumentError, "air system '#{entry[:name]}' gives existing and zone_group '#{entry[:zone_group]}': an existing air loop is found by its name, one loop to an entry"
+        end
+
+        quantities = (entry[:quantities] || 'group_total').to_s
+        raise ArgumentError, "quantities '#{quantities}' is not one of #{QUANTITIES.join(', ')}" unless QUANTITIES.include?(quantities)
+
+        selected, members = select(model, entry)
+        body = plain(entry).reject { |key, _| ENTRY_KEYS.include?(key) }
+        made = own_names(body, AIR_OWN_NAME_KEYS)
+        selected.zip(shares(selected, members, quantities)).to_h do |zone, share|
+          copy = zone_copy(body, zone.name.get, share, own_keys: AIR_OWN_NAME_KEYS, follow_keys: AIR_FOLLOW_KEYS, made: made)
+          [zone.name.get, own_zone(model, copy, zone)]
+        end
+      end
+
+      # Count the zone selectors of an air system entry built per zone as read: {expand_air_system}
+      # has resolved each to the zone of the system it is in, so no builder is handed it.
+      #
+      # @param node [Object] the entry as apply_hvac wrapped it, or a part of it
+      # @return [void]
+      def self.read_zone_selectors(node)
+        case node
+        when Hash
+          node.each_key do |key|
+            next if key == Metadata::KEY
+
+            # looked at without counting the key as read: that is the builders' to do
+            value = node.is_a?(SpecHash) ? node.peek(key) : node[key]
+            if SINGLE_ZONE_KEYS.include?(key) && value.is_a?(Hash)
+              value.each { |_name, _part| nil }
+            else
+              read_zone_selectors(value)
+            end
+          end
+        when Array then node.each { |element| read_zone_selectors(element) }
+        end
+        nil
+      end
+
+      # The names an entry gives the objects it makes.
+      #
+      # @param node [Object] the entry body, or a part of it
+      # @param own_keys [Array<Symbol>] the keys that hold such a name
+      # @return [Array<String>] the names
+      def self.own_names(node, own_keys)
+        case node
+        when Hash
+          node.flat_map do |key, value|
+            next [] if key == Metadata::KEY
+
+            own_keys.include?(key) && value.is_a?(String) ? [value] : own_names(value, own_keys)
+          end
+        when Array then node.flat_map { |element| own_names(element, own_keys) }
+        else []
+        end
+      end
+      private_class_method :own_names
+
+      # A zone's air system entry with the zone's name wherever a key that names one zone gives a
+      # selector that selects it.
+      #
+      # @param node [Object] the entry, or a part of it
+      # @param zone [OpenStudio::Model::ThermalZone] the zone the system is built for
+      # @return [Object] the node, with the zone's name for such selectors
+      def self.own_zone(model, node, zone)
+        case node
+        when Hash
+          node.to_h do |key, value|
+            own = SINGLE_ZONE_KEYS.include?(key) && value.is_a?(Hash) && select(model, value).first.any? { |selected| selected.handle == zone.handle }
+            [key, if key == Metadata::KEY then value
+                  elsif own then zone.name.get
+                  else own_zone(model, value, zone)
+                  end]
+          end
+        when Array then node.map { |element| own_zone(model, element, zone) }
+        else node
+        end
+      end
+      private_class_method :own_zone
+
       # A spec with every selector replaced by the zones it selects: each zone group entry of
-      # zone_info by its per-zone entries, every other selector by a zone name or names. This is the
-      # spec {HVAC.apply_hvac} builds from one that has selectors; it holds zone names only.
+      # zone_info and of air_system_info by its per-zone entries, every other selector by a zone name
+      # or names. A zone entry that names an air system built per zone names its own zone's. This is
+      # the spec {HVAC.apply_hvac} builds from one that has selectors; it holds zone names only.
       #
       # @param model [OpenStudio::Model::Model] the model, with its zones
       # @param spec [Hash] a creator spec (string or symbol keys)
       # @return [Hash] the resolved spec, as plain hashes with symbol keys
       # @raise [ArgumentError] naming the zone_info entry, on a selector that cannot be resolved
       def self.resolve(model, spec)
-        plain(spec).to_h do |section, value|
+        spec = plain(spec)
+        # air system name => the zones it is built for, for the entries built per zone
+        per_zone = Array(spec[:air_system_info]).select { |entry| entry.is_a?(Hash) && entry.key?(:zone_group) }.to_h do |entry|
+          [entry[:name].to_s, select(model, entry).first.map { |zone| zone.name.get }]
+        end
+        spec.to_h do |section, value|
           if section == :zone_info && value.is_a?(Array)
-            [section, value.each_with_index.flat_map { |entry, index| resolve_entry(model, entry, "zone_info[#{index}]") }]
+            [section, value.each_with_index.flat_map { |entry, index| resolve_entry(model, entry, "zone_info[#{index}]", per_zone) }]
+          elsif section == :air_system_info && value.is_a?(Array)
+            [section, value.each_with_index.flat_map { |entry, index| resolve_air_system(model, entry, "air_system_info[#{index}]") }]
           elsif section == :fault_info && value.is_a?(Array)
             [section, value.flat_map { |entry| fault_entries(model, entry) }]
           else
@@ -253,37 +363,60 @@ module OpenstudioStandards
       # @param node [Object] the entry body, or a part of it
       # @param zone_name [String] the zone's name, appended to the names of the objects made
       # @param share [Float, nil] the zone's share of the absolute quantities; nil leaves them
+      # @param own_keys [Array<Symbol>] the keys whose value is the name of an object the entry makes
+      # @param follow_keys [Array<Symbol>] the keys whose value follows such a name when it is one
+      # @param made [Array<String>] the names the entry gives the objects it makes
       # @return [Object] the copy
-      def self.zone_copy(node, zone_name, share)
+      def self.zone_copy(node, zone_name, share, own_keys: OWN_NAME_KEYS, follow_keys: [], made: [])
         case node
         when Hash
           node.to_h do |key, value|
             copied = if key == Metadata::KEY then value
-                     elsif OWN_NAME_KEYS.include?(key) && value.is_a?(String) then "#{value} - #{zone_name}"
+                     elsif own_keys.include?(key) && value.is_a?(String) then "#{value} - #{zone_name}"
+                     elsif follow_keys.include?(key) && made.include?(value) then "#{value} - #{zone_name}"
                      elsif share && value.is_a?(Numeric) && split_key?(key) then value * share
-                     else zone_copy(value, zone_name, share)
+                     else zone_copy(value, zone_name, share, own_keys: own_keys, follow_keys: follow_keys, made: made)
                      end
             [key, copied]
           end
-        when Array then node.map { |element| zone_copy(element, zone_name, share) }
+        when Array then node.map { |element| zone_copy(element, zone_name, share, own_keys: own_keys, follow_keys: follow_keys, made: made) }
         else node
         end
       end
       private_class_method :zone_copy
 
+      # @param per_zone [Hash{String => Array<String>}] air system name => the zones it is built for
       # @return [Array<Hash>] the resolved per-zone entries of one zone_info entry
-      def self.resolve_entry(model, entry, path)
+      def self.resolve_entry(model, entry, path, per_zone = {})
         return [entry] unless entry.is_a?(Hash)
 
         copies = entry.key?(:zone_group) ? expand(entry, model) : [entry]
         copies.map do |copy|
           near = model.getThermalZoneByName(copy[:zone_name].to_s)
+          zones = per_zone[copy[:air_loop_name].to_s]
+          unless zones.nil?
+            unless zones.include?(copy[:zone_name].to_s)
+              raise ArgumentError, "air system '#{copy[:air_loop_name]}' is built once for each zone of a zone group " \
+                                   "(#{zones.map { |zone| "'#{zone}'" }.join(', ')}): zone '#{copy[:zone_name]}' is not one of them"
+            end
+            copy = copy.merge(air_loop_name: "#{copy[:air_loop_name]} - #{copy[:zone_name]}")
+          end
           resolve_references(model, copy, near.is_initialized ? near.get : nil)
         end
       rescue ArgumentError => e
         raise SpecError.new("#{path}: #{e.message}", path)
       end
       private_class_method :resolve_entry
+
+      # @return [Array<Hash>] the resolved per-zone entries of one air_system_info entry
+      def self.resolve_air_system(model, entry, path)
+        return [resolve_references(model, entry, nil)] unless entry.is_a?(Hash) && entry.key?(:zone_group)
+
+        expand_air_system(entry, model).values.map { |copy| resolve_references(model, copy, nil) }
+      rescue ArgumentError => e
+        raise SpecError.new("#{path}: #{e.message}", path)
+      end
+      private_class_method :resolve_air_system
 
       # Replace the selectors under the keys that name zones by zone names.
       #
