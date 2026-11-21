@@ -225,6 +225,33 @@ A plant loop, air loop or condensing unit the spec names without declaring is lo
 model, which is how a spec can extend a model that already has systems in it. A name found there
 is accepted without comment; a name found in neither place is an error naming the reference.
 
+## Metadata
+
+A spec is written from something: equipment tags, the pages of a report, a row of an inventory.
+`metadata` holds that, on the spec itself and on every object it describes that the model has an
+object for: a plant loop, an air system, a dedicated outdoor air system, a condensing unit, any
+component (at any depth), an air terminal and a fault.
+
+```json
+{ "obj_type": "BoilerHotWater", "name": "Boiler 2", "present_but_off": true,
+  "metadata": { "tags": ["B-2"], "pages": [14], "note": "abandoned in place, 2019" } }
+```
+
+It is an object of any JSON. The creator builds nothing from it and records it on the model
+object as the `metadata` additional property, as JSON text (the spec's own on the Building, as
+`hvac_metadata`; a fault's with the fault). So what was built can be traced to what it was built
+from, and a later step can find an object by what it stands for and not by its name:
+
+```ruby
+OpenstudioStandards::HVAC::Metadata.of(boiler)                  # => { "tags" => ["B-2"], "pages" => [14], ... }
+OpenstudioStandards::HVAC::Metadata.find(model, 'tags', 'B-2')  # => the objects built from tag B-2
+```
+
+Nothing inside `metadata` is a creator key. A `name` in it names nothing, an `obj_type` is not a
+component, a loop name is not a reference, and a [zone group](#zone-groups) entry gives each
+zone's objects the metadata as written, with no number split and no string renamed. A strict
+build counts it as read.
+
 ## Schedules
 
 A key that names a schedule takes `AlwaysOn` or `AlwaysOff`, the name of a schedule the model

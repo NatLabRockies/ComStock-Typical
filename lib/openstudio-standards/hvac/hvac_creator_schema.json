@@ -19,6 +19,10 @@
       "type": "string",
       "description": "Free-text description of the system this input creates. Recorded on the Building as an additional property."
     },
+    "metadata": {
+      "$ref": "#/$defs/metadata",
+      "description": "What this input as a whole was written from. Recorded on the Building as the hvac_metadata additional property, as JSON text."
+    },
     "apply_standard_sizing_and_controls": {
       "type": "boolean",
       "default": false,
@@ -67,6 +71,11 @@
   },
 
   "$defs": {
+
+    "metadata": {
+      "type": "object",
+      "description": "What a spec object was written from, which is not a property of the object: equipment tags, the pages of a report, an inventory row. Any JSON. Nothing is built from it, and no key in it is read as a creator key (a name in it names nothing, a zone group entry neither splits nor renames it). It is recorded on the model object as the metadata additional property, as JSON text, so that what was built can be traced to its source and found by it."
+    },
 
     "availability": {
       "type": "object",
@@ -395,6 +404,7 @@
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string", "description": "Name of the air loop" },
+        "metadata": { "$ref": "#/$defs/metadata" },
         "existing": { "type": "boolean", "description": "Retrofit mode: apply this entry to an AirLoopHVAC already present in the model, matched by name. No new air loop, outdoor air system, night-cycle manager, or ducts are created. SingleDuct only. A quantity given as null clears (autosizes) the corresponding existing field." },
         "availability": { "$ref": "#/$defs/availability" },
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
@@ -451,6 +461,7 @@
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
+        "metadata": { "$ref": "#/$defs/metadata" },
         "availability": { "$ref": "#/$defs/plantAvailability" },
         "design_info": { "$ref": "#/$defs/plantLoopDesignInfo" },
         "supply_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" }, "description": "Series components from the loop supply inlet to the supply splitter, in flow order (for example the loop pump)." },
@@ -558,6 +569,7 @@
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
+        "metadata": { "$ref": "#/$defs/metadata" },
         "availability": { "$ref": "#/$defs/availability" },
         "precool_des_t_f": { "type": "number", "description": "Precool design temperature (F)" },
         "precool_des_t_c": { "type": "number" },
@@ -578,6 +590,7 @@
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
+        "metadata": { "$ref": "#/$defs/metadata" },
         "schedule_name": { "type": "string", "description": "Availability schedule name" },
         "master_zone_name": { "$ref": "#/$defs/zoneReference", "description": "Zone for the master thermostat location" },
         "priority_control_type": { "type": "string", "enum": ["LoadPriority", "ZonePriority", "ThermostatOffsetPriority", "MasterThermostatPriority", "Scheduled"], "description": "Master thermostat priority control type" },
@@ -696,6 +709,7 @@
           ]
         },
         "name": { "type": "string", "description": "Terminal name override" },
+        "metadata": { "$ref": "#/$defs/metadata" },
         "schedule_name": { "type": "string", "description": "Availability schedule name. Defaults to AlwaysOn." },
         "equipment_list_position": { "$ref": "#/$defs/equipment_list_position" },
         "sequential_cooling_fraction_override": { "type": "number", "minimum": 0, "maximum": 1, "description": "A second sequential cooling fraction, assigned after equipment_list_position's. The DOAS system creator uses it to give an economizing DOAS terminal the whole cooling load (1) after first assigning 0" },
@@ -987,6 +1001,7 @@
           ]
         },
         "name": { "type": "string" },
+        "metadata": { "$ref": "#/$defs/metadata" },
         "schedule_name": { "type": "string", "description": "Availability schedule name. Resolves the AlwaysOn and AlwaysOff sentinels. Defaults to AlwaysOn." },
         "preset": { "type": "string", "description": "Named preset resolved against the packaged data for this component type (for example a fan preset, a DX curve set, or a chiller library entry). Applies preset property values before any explicit values below." },
         "role": { "type": "string", "enum": ["supplemental"], "description": "Sub-component role override within a unitary system: supplemental forces the coil to be the supplemental heater regardless of list position." },
@@ -2203,6 +2218,7 @@
       "properties": {
         "fault_id": { "type": "string", "description": "Identifier of the finding this models (such as F-07). Recorded with the fault, so that a run can leave it out." },
         "name": { "type": "string", "description": "Name of the EnergyPlus fault object (default: fault_id and the target's name)" },
+        "metadata": { "$ref": "#/$defs/metadata", "description": "What the fault was written from. Recorded with the fault." },
         "fault_type": { "type": "string", "description": "The EnergyPlus fault object", "enum": ["FaultModel:TemperatureSensorOffset:OutdoorAir", "FaultModel:HumiditySensorOffset:OutdoorAir", "FaultModel:EnthalpySensorOffset:OutdoorAir", "FaultModel:TemperatureSensorOffset:ReturnAir", "FaultModel:EnthalpySensorOffset:ReturnAir", "FaultModel:TemperatureSensorOffset:ChillerSupplyWater", "FaultModel:TemperatureSensorOffset:CoilSupplyAir", "FaultModel:TemperatureSensorOffset:CondenserSupplyWater", "FaultModel:ThermostatOffset", "FaultModel:HumidistatOffset", "FaultModel:Fouling:Boiler", "FaultModel:Fouling:Chiller", "FaultModel:Fouling:CoolingTower", "FaultModel:Fouling:EvaporativeCooler", "FaultModel:Fouling:Coil"] },
         "target_name": { "type": "string", "description": "Name of the air system (outdoor and return air sensor faults) or of the component (every other fault but a thermostat's or a humidistat's)" },
         "zone_name": { "type": "string", "description": "Zone whose thermostat or humidistat the fault is on" },

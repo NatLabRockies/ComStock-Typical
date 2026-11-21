@@ -22,6 +22,7 @@ module OpenstudioStandards
 
         loop = OpenStudio::Model::PlantLoop.new(context.model)
         context.name_object(loop, spec[:name]) if spec[:name]
+        Metadata.record(loop, spec)
 
         apply_sizing(loop, spec[:design_info] || {})
         apply_loop_settings(loop, spec)

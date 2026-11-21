@@ -20,8 +20,8 @@ module OpenstudioStandards
     # key index, and the few helpers more than one component file shares.
     #
     # Builders are registered in {COMPONENT_BUILDERS} (see registry.rb). Each builder is a
-    # +->(spec, context)+ lambda. Common fields (+name+, +schedule_name+, +preset+) are applied by
-    # this module after the builder runs, so builders do not repeat that logic.
+    # +->(spec, context)+ lambda. Common fields (+name+, +metadata+, +schedule_name+, +preset+) are
+    # applied by this module after the builder runs, so builders do not repeat that logic.
     # Build one component from a creator component spec. A convenience for scripts and measures that
     # need a single configured object without assembling a whole {apply_hvac} input. Names the spec
     # uses (schedules, plant loops, curves) resolve against the model; a spec naming a plant loop
@@ -99,6 +99,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ModelObject] the object
       def self.apply_common(object, spec, context)
         context.name_object(object, spec[:name]) if spec[:name] && object.respond_to?(:setName)
+        Metadata.record(object, spec)
 
         if spec[:schedule_name]
           if object.respond_to?(:setAvailabilitySchedule)

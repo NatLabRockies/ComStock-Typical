@@ -55,7 +55,9 @@ module OpenstudioStandards
         targets.each do |target|
           name = spec[:name] || "#{spec[:fault_id]} #{target.nameString}"
           name = "#{name} #{target.nameString}" if spec[:name] && targets.size > 1
-          EnergyPlusObjects.tag_fault(target, fault_type: type, name: name, fault_id: spec[:fault_id].to_s, fields: fields)
+          fault = { fault_type: type, name: name, fault_id: spec[:fault_id].to_s, fields: fields }
+          fault[:metadata] = Metadata.plain(spec[:metadata]) if spec[:metadata]
+          EnergyPlusObjects.tag_fault(target, fault)
         end
         targets
       end

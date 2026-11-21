@@ -24,6 +24,7 @@ module OpenstudioStandards
         dual_duct = spec[:ahu_type].to_s == 'DualDuct'
         air_loop = OpenStudio::Model::AirLoopHVAC.new(context.model, dual_duct)
         context.name_object(air_loop, spec[:name]) if spec[:name]
+        Metadata.record(air_loop, spec)
 
         apply_sizing(air_loop, spec[:design_info]) if spec[:design_info]
         place_supply_components(air_loop, spec[:supply_components] || [], context, dual_duct)
@@ -68,6 +69,7 @@ module OpenstudioStandards
         raise ArgumentError, "retrofit (existing: true) is SingleDuct only; '#{spec[:name]}' is DualDuct" if spec[:ahu_type].to_s == 'DualDuct'
 
         air_loop = context.air_loop(spec[:name])
+        Metadata.record(air_loop, spec)
         apply_sizing(air_loop, spec[:design_info], clear_nulls: true) if spec[:design_info]
         place_controls(air_loop, spec[:controls] || [], context)
         apply_availability(air_loop, spec[:availability], context) if spec[:availability]

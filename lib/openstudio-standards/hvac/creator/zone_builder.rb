@@ -181,6 +181,7 @@ module OpenstudioStandards
       def self.attach_terminal(zone, spec, context)
         info = spec[:air_terminal_info]
         terminal = build_terminal(info, context)
+        Metadata.record(terminal, info)
         air_loop = context.air_loop(spec[:air_loop_name])
         checked(air_loop).addBranchForZone(zone, terminal)
         apply_terminal_zone_control(zone, terminal, info)

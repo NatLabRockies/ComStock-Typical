@@ -17,6 +17,7 @@ module OpenstudioStandards
       def self.build(spec, context)
         spec = ComponentFactory.deep_symbolize(spec)
         condensing_unit = ComponentFactory.build_air_conditioner_vrf(spec, context)
+        Metadata.record(condensing_unit, spec)
         context.register_vrf_cu(spec[:name], condensing_unit)
         condensing_unit
       end

@@ -41,7 +41,7 @@ module OpenstudioStandards
       }.freeze
 
       # Top-level keys that carry spec identity rather than a system to build.
-      METADATA_KEYS = %i[schema_version custom_system_type description apply_standard_sizing_and_controls schedules].freeze
+      METADATA_KEYS = %i[schema_version custom_system_type description metadata apply_standard_sizing_and_controls schedules].freeze
 
       # Cross-loop passes a plant loop declares but that run in their own step, after every loop and
       # zone is built. Their references are therefore not bound by the declaring loop's position: a
@@ -188,7 +188,7 @@ module OpenstudioStandards
           node.each_with_index { |item, index| check_objects(item, "#{path}[#{index}]", errors) }
         when Hash
           check_discriminator(node, path, errors)
-          node.each { |key, value| check_objects(value, "#{path}.#{key}", errors) }
+          node.each { |key, value| check_objects(value, "#{path}.#{key}", errors) unless key == Metadata::KEY }
         end
         nil
       end
@@ -222,6 +222,8 @@ module OpenstudioStandards
           node.each_with_index { |item, index| check_references(item, "#{path}[#{index}]", position, declared, errors, warnings) }
         when Hash
           node.each do |key, value|
+            next if key == Metadata::KEY
+
             check_reference(value, "#{path}.#{key}", position, declared, errors, warnings) if REFERENCE_KEYS[key] && value.is_a?(String)
             sub_position = DEFERRED_PASS_KEYS.include?(key) ? DEFERRED_PASS_POSITION : position
             check_references(value, "#{path}.#{key}", sub_position, declared, errors, warnings)

@@ -258,7 +258,8 @@ module OpenstudioStandards
         case node
         when Hash
           node.to_h do |key, value|
-            copied = if OWN_NAME_KEYS.include?(key) && value.is_a?(String) then "#{value} - #{zone_name}"
+            copied = if key == Metadata::KEY then value
+                     elsif OWN_NAME_KEYS.include?(key) && value.is_a?(String) then "#{value} - #{zone_name}"
                      elsif share && value.is_a?(Numeric) && split_key?(key) then value * share
                      else zone_copy(value, zone_name, share)
                      end
@@ -292,7 +293,8 @@ module OpenstudioStandards
         case node
         when Hash
           node.to_h do |key, value|
-            resolved = if SINGLE_ZONE_KEYS.include?(key) && value.is_a?(Hash)
+            resolved = if key == Metadata::KEY then value
+                       elsif SINGLE_ZONE_KEYS.include?(key) && value.is_a?(Hash)
                          one(model, value, near: SAME_STORY_KEYS.include?(key) ? near : nil).name.get
                        elsif ZONE_LIST_KEYS.include?(key) && value.is_a?(Array)
                          value.flat_map { |item| item.is_a?(Hash) ? select(model, item).first.map { |zone| zone.name.get } : [item] }

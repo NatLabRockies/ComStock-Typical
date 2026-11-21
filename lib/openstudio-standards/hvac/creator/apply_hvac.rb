@@ -183,8 +183,9 @@ module OpenstudioStandards
     def self.write_building_properties(model, spec)
       # Only touch the Building when there is something to record, so applying a spec that carries no
       # identity metadata does not materialize a Building object that was not otherwise present.
-      return if spec[:custom_system_type].nil? && spec[:description].nil? && spec[:schema_version].nil?
+      return if spec[:custom_system_type].nil? && spec[:description].nil? && spec[:schema_version].nil? && spec[:metadata].nil?
 
+      Metadata.record(model.getBuilding, spec, feature: Metadata::BUILDING_FEATURE)
       properties = model.getBuilding.additionalProperties
       CheckedSetters.checked(properties).setFeature('custom_system_type', spec[:custom_system_type]) if spec[:custom_system_type]
       CheckedSetters.checked(properties).setFeature('custom_system_description', spec[:description]) if spec[:description]
