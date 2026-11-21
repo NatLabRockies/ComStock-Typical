@@ -1095,7 +1095,11 @@ module OpenstudioStandards
 
       # remove everything but spaces, zones, and stub space types (extend as needed for additional objects, may make bool arg for this)
       if remove_objects
-        model.purgeUnusedResourceObjects
+        if hvac_spec.nil?
+          model.purgeUnusedResourceObjects
+        else
+          purge_unused_resources_keeping_schedules(model)
+        end
         objects_after_cleanup = initial_object_size - model.getModelObjects.size
         if objects_after_cleanup > 0
           OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', "Removing #{objects_after_cleanup} objects from model")
@@ -1198,6 +1202,24 @@ module OpenstudioStandards
       # Apply the HVAC efficiency standard
       standard.model_apply_hvac_efficiency_standard(model, climate_zone)
       true
+    end
+
+    # Purge unused resource objects, as remove_objects does at the end of
+    # create_typical_building_from_model, except schedules. An HVAC creator spec can use a schedule
+    # by name only, where the purge does not see the use: an EMS sensor's key name (a district
+    # source's hours, a lockout program) or a schedule it declares for its own EMS. Purging those
+    # would leave the program reading a schedule that is gone, so with an HVAC spec unused
+    # schedules stay.
+    #
+    # @param model [OpenStudio::Model::Model] the model
+    # @return [void]
+    def self.purge_unused_resources_keeping_schedules(model)
+      loop do
+        types = model.getResourceObjects.map(&:iddObjectType).uniq.reject { |type| type.valueName.start_with?('OS_Schedule') }
+        removed = types.sum { |type| model.purgeUnusedResourceObjects(type).size }
+        break if removed.zero?
+      end
+      nil
     end
 
     # The conditioned zones (those with a thermostat) that no HVAC serves: no zone equipment and

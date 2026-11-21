@@ -99,6 +99,17 @@ class TestCreateTypicalHVACSpec < Minitest::Test
     sink&.disable
   end
 
+  # A schedule the spec uses by name only (an EMS sensor's key name, as a district source's hours
+  # are) or declares for its own EMS has no direct use purgeUnusedResourceObjects can see, like
+  # this declared one; the remove_objects purge keeps schedules for a spec build.
+  def test_schedules_used_by_name_survive_the_purge
+    model = office_model
+    spec = psz_ac_spec
+    spec['schedules'] = [{ 'name' => 'Spec Only Hours', 'value' => 1.0, 'constant_object' => true, 'type_limits' => 'OnOff' }]
+    assert(build(model, spec, __method__, remove_objects: true))
+    assert(model.getScheduleByName('Spec Only Hours').is_initialized, 'the spec schedule is still in the model')
+  end
+
   def test_spec_that_cannot_be_built_fails_the_build
     model = office_model
     spec = psz_ac_spec
