@@ -128,8 +128,8 @@ SpecReadback.unchecked(rows) # keys the readback has no reader for
 ```
 
 The readback covers about a hundred keys, the ones most buildings set, and reports
-any other key as unchecked. It can be run on any spec and the model built from it. Three rules
-came out of what it found:
+any other key as unchecked. It can be run on any spec and the model built from it. Four rules
+came out of what it and the runs found:
 
 - **A hot water coil's capacity.** EnergyPlus reads the rated capacity of a `CoilHeatingWater`
   only under the `NominalCapacity` performance input method, where it derives the coil's UA and
@@ -137,6 +137,23 @@ came out of what it found:
   sizes the coil itself and ignores the capacity. `capacity_btuh` or `capacity_w` therefore sets
   that method, and is refused beside `ua_ip`, `ua_si` or a water flow, which EnergyPlus would
   then ignore.
+- **A chilled water coil's capacity.** A `CoilCoolingWater` has no capacity field in EnergyPlus:
+  it is described by its design flows and temperatures. `capacity_btuh` or `capacity_w` is set
+  as the design water flow that carries it at the design water temperature rise: the coil's own
+  (`lwt` less `ewt`) when the spec gives both, otherwise the design temperature difference of
+  the loop, at 4.186 MJ/m3-K (gpm = Btu/h / (500 x the rise in F)). It is refused beside a
+  `water_flow`. The air side is as the spec gives it, or sized. What the runs showed of it:
+  - *It sets the most chilled water the coil draws, and does not cap its heat.* Asked for more,
+    the EnergyPlus coil takes it at a larger water temperature rise. An air handler coil with
+    two thirds outdoor air, stated at 220 kW where its air side was sized to 595 kW, peaked at
+    379 kW in a July week (385 kW with no capacity stated), and the week's coil energy fell by
+    1 %. Given its air side at a rating point as well, so that EnergyPlus reports its capacity
+    as the 220 kW, it still peaked at 345 kW. A coil stated at a ninth of its sized load did
+    hold it (31 kW against 64 kW sized).
+  - *Far below the sized load, EnergyPlus cannot solve the coil's design.* A capacity of 35 %
+    of the load the air side was sized to (100 kW against 283 kW) failed the coil UA
+    calculation, which EnergyPlus reports as a severe error and runs on from; 50 % did not, and
+    the 37 % above did not either. Giving the coil's `air_flow` with the capacity avoided it.
 - **A waterside economizer and the condenser setpoint.** `waterside_economizer` sets the
   condenser loop's setpoint to 42 F (the minimum of a `FollowOutdoorAir` manager, the schedule
   of a `Scheduled` one) so that the tower makes water cold enough to economize with. A spec

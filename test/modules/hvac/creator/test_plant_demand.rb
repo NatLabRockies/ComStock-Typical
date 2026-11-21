@@ -234,4 +234,46 @@ class TestHVACCreatorPlantDemand < Minitest::Test
     assert(@ctx.messages.any? { |message| message[:message].include?('has no availability schedule') })
     assert_empty(@model.getEnergyManagementSystemPrograms)
   end
+
+  # --- the capacity of a chilled water coil ---
+
+  def chw_coil(overrides = {})
+    spec = chw_loop_spec
+    spec[:design_info] = spec[:design_info].merge(temp_delta_r: 12.0)
+    @plant.build(spec, @ctx)
+    @factory.build({ obj_type: 'CoilCoolingWater', name: 'CW Coil', plant_loop_name: 'CHW Loop' }.merge(overrides), @ctx)
+  end
+
+  # a capacity is the design water flow that carries it at the loop's design temperature difference:
+  # 480,000 Btu/h at a 12 F rise is 80 gpm
+  def test_cooling_water_coil_capacity_is_its_design_water_flow_at_the_loop_rise
+    coil = chw_coil(capacity_btuh: 480_000.0)
+    assert_in_delta(80.0, OpenStudio.convert(coil.designWaterFlowRate.get, 'm^3/s', 'gal/min').get, 0.2)
+    assert(coil.isDesignAirFlowRateAutosized, 'the air side is left to be sized')
+  end
+
+  def test_cooling_water_coil_capacity_in_watts_is_the_same_flow
+    coil = chw_coil(capacity_w: 140_674.1)
+    assert_in_delta(80.0, OpenStudio.convert(coil.designWaterFlowRate.get, 'm^3/s', 'gal/min').get, 0.2)
+  end
+
+  # the coil's own rise, when the spec gives both water temperatures: 10 F here, so 96 gpm
+  def test_cooling_water_coil_capacity_at_the_rise_of_its_own_water_temperatures
+    coil = chw_coil(capacity_btuh: 480_000.0, ewt_f: 44.0, lwt_f: 54.0)
+    assert_in_delta(96.0, OpenStudio.convert(coil.designWaterFlowRate.get, 'm^3/s', 'gal/min').get, 0.2)
+  end
+
+  def test_cooling_water_coil_without_a_capacity_sizes_its_water_flow
+    assert(chw_coil.isDesignWaterFlowRateAutosized)
+  end
+
+  def test_cooling_water_coil_capacity_refuses_a_water_flow_too
+    error = assert_raises(ArgumentError) { chw_coil(capacity_btuh: 480_000.0, water_flow_gpm: 70.0) }
+    assert_includes(error.message, "CoilCoolingWater 'CW Coil' gives a capacity and a water_flow")
+  end
+
+  def test_cooling_water_coil_capacity_needs_a_rise
+    error = assert_raises(ArgumentError) { chw_coil(capacity_btuh: 480_000.0, ewt_f: 54.0, lwt_f: 44.0) }
+    assert_includes(error.message, 'must be above zero')
+  end
 end

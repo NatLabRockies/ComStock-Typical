@@ -1308,6 +1308,8 @@
       "description": "CoilCoolingWater.",
       "allOf": [ { "$ref": "#/$defs/water_coil_design" } ],
       "properties": {
+        "capacity_btuh": { "type": "number", "description": "Capacity (Btu/h), set as the design water flow that carries it at the design water temperature rise: lwt less ewt when both are given, otherwise the design temperature difference of the loop. That is the most chilled water the coil draws; it does not cap the heat the coil takes up, which rises with the water temperature rise. Not with water_flow. The air side is as given, or sized." },
+        "capacity_w": { "type": "number" },
         "eahr_kgpkg": { "type": "number", "description": "Design inlet air humidity ratio (kg/kg)" },
         "lahr_kgpkg": { "type": "number", "description": "Design outlet air humidity ratio (kg/kg)" },
         "ctrl_var": { "type": "string", "enum": ["Temperature", "HumidityRatio", "TemperatureAndHumidityRatio"] }
