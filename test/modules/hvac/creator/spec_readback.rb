@@ -138,15 +138,30 @@ class SpecReadback
   # dispatch at all hours. Either one is in the model and does not do what the key says.
   SOURCE_ACTUATORS = {
     'OS_DistrictCooling' => 'Plant Component DistrictCooling', 'OS_DistrictHeating_Water' => 'Plant Component DistrictHeating:Water',
-    'OS_DistrictHeating_Steam' => 'Plant Component DistrictHeating:Steam'
+    'OS_DistrictHeating_Steam' => 'Plant Component DistrictHeating:Steam', 'OS_Boiler_HotWater' => 'Plant Component Boiler:HotWater',
+    'OS_Chiller_Electric_EIR' => 'Plant Component Chiller:Electric:EIR'
   }.freeze
-  SOURCE_SCHEDULE = custom do |source, _value, env|
-    model = env[:model]
-    actuator = model.getEnergyManagementSystemActuators.find do |candidate|
+  # the supervisory actuator of a plant source, and the programs EnergyPlus calls where an override holds
+  SOURCE_ACTUATOR = lambda do |source, model|
+    model.getEnergyManagementSystemActuators.find do |candidate|
       component = SpecReadback.plain_object(candidate.actuatedComponent)
       component && component.handle == source.handle && candidate.actuatedComponentControlType == 'On/Off Supervisory' &&
         candidate.actuatedComponentType == SOURCE_ACTUATORS[source.iddObjectType.valueName]
     end
+  end
+  PROGRAMS_INSIDE = lambda do |model|
+    inside = model.getEnergyManagementSystemProgramCallingManagers.select { |manager| manager.callingPoint == 'InsideHVACSystemIterationLoop' }
+    inside.flat_map(&:programs).map { |program| program.body.split("\n").map(&:strip).reject(&:empty?) }
+  end
+  # A source that is never run: a program called inside the HVAC iteration loop that sets the
+  # source's supervisory actuator to 0 and does nothing else, so it never releases it.
+  SOURCE_OFF = custom do |source, value, env|
+    actuator = SOURCE_ACTUATOR.call(source, env[:model])
+    [value, !actuator.nil? && PROGRAMS_INSIDE.call(env[:model]).include?(["SET #{actuator.name.get} = 0"])]
+  end
+  SOURCE_SCHEDULE = custom do |source, _value, env|
+    model = env[:model]
+    actuator = SOURCE_ACTUATOR.call(source, model)
     inside = model.getEnergyManagementSystemProgramCallingManagers.select { |manager| manager.callingPoint == 'InsideHVACSystemIterationLoop' }
     sensor = nil
     inside.flat_map(&:programs).each do |program|
@@ -158,6 +173,30 @@ class SpecReadback
       sensor = found if found && found.outputVariableOrMeterName == 'Schedule Value'
     end
     [:converted, sensor&.keyName]
+  end
+  # The operation scheme a value of a plant loop's operation_schemes belongs to: the loop's scheme
+  # of the type its entry gives.
+  OPERATION_SCHEME = lambda do |loop, env|
+    index = env[:path][/operation_schemes\[(\d+)\]/, 1].to_i
+    optional = case env[:entry]['operation_schemes'][index]['type']
+               when 'cooling_load' then loop.plantEquipmentOperationCoolingLoad
+               when 'heating_load' then loop.plantEquipmentOperationHeatingLoad
+               when 'outdoor_dry_bulb', 'outdoor_wet_bulb' then loop.primaryPlantEquipmentOperationScheme
+               end
+    optional.nil? ? nil : SpecReadback.typed(SpecReadback.plain_object(optional))
+  end
+  SCHEME_TYPES = {
+    'PlantEquipmentOperationCoolingLoad' => 'cooling_load', 'PlantEquipmentOperationHeatingLoad' => 'heating_load',
+    'PlantEquipmentOperationOutdoorDryBulb' => 'outdoor_dry_bulb', 'PlantEquipmentOperationOutdoorWetBulb' => 'outdoor_wet_bulb'
+  }.freeze
+  SCHEME_SCHEDULES = {
+    'PlantEquipmentOperationCoolingLoad' => :plantEquipmentOperationCoolingLoadSchedule,
+    'PlantEquipmentOperationHeatingLoad' => :plantEquipmentOperationHeatingLoadSchedule
+  }.freeze
+  # the upper limit of the range a value is in: the nth of the scheme's, counted from the lowest
+  RANGE_LIMIT = lambda do |loop, env|
+    scheme = OPERATION_SCHEME.call(loop, env)
+    scheme.nil? ? nil : scheme.loadRangeUpperLimits[env[:path][/ranges\[(\d+)\]/, 1].to_i]
   end
   TERMINAL = lambda do |zone, _env|
     terminal = zone.airLoopHVACTerminals.first
@@ -403,6 +442,21 @@ class SpecReadback
       # a steam loop is a water loop in the model, tagged as the steam loop it stands for
       'fluid_type' => STEAM_OR.call('fluid_type', :fluidType)
     },
+    'plant_loop_info.operation_schemes' => {
+      'type' => custom { |loop, value, env| [value, SCHEME_TYPES[OPERATION_SCHEME.call(loop, env).class.name.split('::').last]] },
+      'schedule_name' => custom do |loop, _value, env|
+        kind = OPERATION_SCHEME.call(loop, env).class.name.split('::').last
+        [:converted, SpecReadback.read(loop, SCHEME_SCHEDULES.fetch(kind, :primaryPlantEquipmentOperationSchemeSchedule))]
+      end
+    },
+    'plant_loop_info.operation_schemes.ranges' => {
+      'upper_limit_btuh' => custom { |loop, _value, env| [:converted, RANGE_LIMIT.call(loop, env)] },
+      'upper_limit_f' => custom { |loop, _value, env| [:converted, RANGE_LIMIT.call(loop, env)] },
+      'equipment' => custom do |loop, value, env|
+        limit = RANGE_LIMIT.call(loop, env)
+        [value, limit.nil? ? nil : OPERATION_SCHEME.call(loop, env).equipment(limit).map(&:nameString)]
+      end
+    },
     'plant_loop_info.design_info' => {
       'loop_type' => STEAM_OR.call('fluid_type', via(->(loop, _env) { loop.sizingPlant }, :loopType)),
       'supply_temp_f' => STEAM_OR.call('steam_temp_c', via(->(loop, _env) { loop.sizingPlant }, :designLoopExitTemperature)),
@@ -478,10 +532,18 @@ class SpecReadback
       'calling_point' => :callingPoint,
       'program_names' => custom { |manager, value, _env| [value, manager.programs.map { |program| program.name.get }] }
     },
-    'BoilerHotWater' => { 'capacity_btuh' => :nominalCapacity, 'eff' => :nominalThermalEfficiency, 'fuel_type' => :fuelType },
+    'BoilerHotWater' => {
+      'capacity_btuh' => :nominalCapacity, 'eff' => :nominalThermalEfficiency, 'fuel_type' => :fuelType,
+      'schedule_name' => SOURCE_SCHEDULE, 'present_but_off' => SOURCE_OFF,
+      # a condensing boiler's efficiency follows the water it is returned, any other's the water it makes
+      'type' => custom do |boiler, value, _env|
+        [{ 'Condensing' => 'EnteringBoiler', 'HotWater' => 'LeavingBoiler' }[value], SpecReadback.read(boiler, :efficiencyCurveTemperatureEvaluationVariable)]
+      end
+    },
     # a steam boiler: what a hot water boiler has too is in its stand-in, the rest in the stand-in's tag
     'BoilerSteam' => {
       'capacity_btuh' => :nominalCapacity, 'eff' => :nominalThermalEfficiency, 'fuel_type' => :fuelType,
+      'schedule_name' => SOURCE_SCHEDULE, 'present_but_off' => SOURCE_OFF,
       'max_operating_pressure_pa' => TAG.call('max_operating_pressure_pa'),
       'max_operating_pressure_psig' => custom do |boiler, value, _env|
         [OpenStudio.convert(value + 14.696, 'psi', 'Pa').get, (OpenstudioStandards::HVAC::EnergyPlusObjects.stand_in(boiler) || {})['max_operating_pressure_pa']]
@@ -491,10 +553,26 @@ class SpecReadback
     'ChillerElectricEIR' => {
       'capacity_btuh' => :referenceCapacity, 'cop' => :referenceCOP, 'condenser_type' => :condenserType,
       'condenser_loop_name' => :secondaryPlantLoop, 'entering_cw_temp_f' => :referenceEnteringCondenserFluidTemperature,
-      'leaving_chw_temp_f' => :referenceLeavingChilledWaterTemperature
+      'leaving_chw_temp_f' => :referenceLeavingChilledWaterTemperature,
+      'schedule_name' => SOURCE_SCHEDULE, 'present_but_off' => SOURCE_OFF
     },
     'CoilCoolingDXSingleSpeed' => { 'rated_capacity_btuh' => :ratedTotalCoolingCapacity, 'rated_cop' => :ratedCOP },
-    'CoilCoolingWater' => { 'plant_loop_name' => :plantLoop },
+    'CoilCoolingWater' => {
+      'plant_loop_name' => :plantLoop,
+      # A capacity is what the coil's design water flow carries at its design water temperature rise:
+      # its own (lwt less ewt) when the spec gives both, otherwise that of the loop it is on. At
+      # 4.186 MJ/m3-K, the rule a capacity is stated by: gpm = Btu/h / (500 x the rise in F).
+      'capacity_btuh' => custom do |coil, _value, env|
+        spec = env[:spec] || {}
+        ewt, lwt = %w[ewt lwt].map do |stem|
+          spec["#{stem}_f"].nil? ? spec["#{stem}_c"] : OpenStudio.convert(spec["#{stem}_f"].to_f, 'F', 'C').get
+        end
+        loop = SpecReadback.plain_object(coil.plantLoop)
+        rise = ewt && lwt ? lwt - ewt : loop && loop.sizingPlant.loopDesignTemperatureDifference
+        flow = SpecReadback.read(coil, :designWaterFlowRate)
+        [:converted, flow.is_a?(Numeric) && rise ? flow * 4.186e6 * rise : nil]
+      end
+    },
     'CoilHeatingWater' => {
       'plant_loop_name' => :plantLoop, 'ewt_f' => :ratedInletWaterTemperature,
       # EnergyPlus reads the rated capacity only under the NominalCapacity input method
@@ -698,7 +776,9 @@ class SpecReadback
   # the values of one block of the spec, read from the object the block describes
   def block(hash, context, subject, env, path)
     hash.each do |key, value|
-      if value.is_a?(Hash)
+      if key == 'metadata' && value.is_a?(Hash)
+        metadata_row(path, context, value, subject, env)
+      elsif value.is_a?(Hash)
         nested(value, key, context, subject, env, "#{path}.#{key}")
       elsif value.is_a?(Array) && value.flatten.any? { |item| item.is_a?(Hash) }
         value.flatten.each_with_index { |item, index| nested(item, key, context, subject, env, "#{path}.#{key}[#{index}]") if item.is_a?(Hash) }
@@ -706,6 +786,20 @@ class SpecReadback
         value_row(path, context, key, value, subject, env)
       end
     end
+  end
+
+  # Metadata is one value: what the object of its block carries as its metadata (the Building for
+  # the spec's own, the fault for a fault's, the terminal for a terminal's) is what the spec gives.
+  def metadata_row(path, context, value, subject, env)
+    helper = OpenstudioStandards::HVAC::Metadata
+    return @rows << Row.new(path, context, 'metadata', value, 'missing', value, nil) if subject.nil? && context != 'spec'
+
+    carried = if context == 'spec' then helper.of(@model.getBuilding, feature: helper::BUILDING_FEATURE)
+              elsif subject.is_a?(Hash) then subject['metadata']
+              elsif context.end_with?('air_terminal_info') then (terminal = TERMINAL.call(subject, env)) && helper.of(terminal)
+              else helper.of(subject)
+              end
+    @rows << Row.new(path, context, 'metadata', value, carried == value ? 'ok' : 'dropped', value, carried)
   end
 
   def nested(hash, key, context, subject, env, path)
@@ -743,7 +837,7 @@ class SpecReadback
       # a component the spec does not name cannot be told from its neighbours
       @rows << Row.new(path, type, 'obj_type', type, 'unchecked', nil, nil)
     end
-    block(hash.reject { |key, _| %w[name obj_type].include?(key) }, type, object, env.merge(parent: object), path)
+    block(hash.reject { |key, _| %w[name obj_type].include?(key) }, type, object, env.merge(parent: object, spec: hash), path)
   end
 
   # a setpoint manager has no name in most specs: it is the one of its type on the enclosing loop,
@@ -800,7 +894,7 @@ class SpecReadback
     return @rows << Row.new(path, context, key, value, 'missing', value, nil) if subject.nil? && context != 'spec'
 
     @used |= [listed]
-    expected, actual = reader.is_a?(Symbol) ? [:converted, SpecReadback.read(subject, reader)] : reader.call(subject, value, env.merge(model: @model, key: key, context: context))
+    expected, actual = reader.is_a?(Symbol) ? [:converted, SpecReadback.read(subject, reader)] : reader.call(subject, value, env.merge(model: @model, key: key, context: context, path: path))
     expected = SpecReadback.si(key, value) if expected == :converted
     expected = SCHEDULE_SENTINELS.fetch(expected, expected) if key.end_with?('sch_name', 'schedule_name')
     @rows << Row.new(path, context, key, value, same?(expected, actual) ? 'ok' : 'dropped', expected, actual)

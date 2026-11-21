@@ -43,23 +43,35 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         controls: [{ spm_type: 'FollowOutdoorAir', ref_temp: 'OutdoorAirWetBulb', offset_temp_r: 7.0, min_setpt_f: 70.0, max_setpt_f: 85.0 }] },
       { name: 'Hot Water Loop', design_info: { loop_type: 'Heating', supply_temp_f: 160.0, temp_delta_r: 30.0 },
         load_distribution_scheme: 'SequentialLoad', availability: { schedule_name: 'Occupied Hours', max_oat_f: 65.0 },
+        metadata: { pages: [14, 15], system: 'HW-1' },
+        # the boiler alone in the cold, the heat exchanger with it above 20 F
+        operation_schemes: [{ type: 'outdoor_dry_bulb',
+                              ranges: [{ upper_limit_f: 20.0, equipment: ['Boiler'] }, { equipment: ['Steam Heat Exchanger', 'Boiler'] }] }],
         supply_inlet_components: [pump('Hot Water Pump', vsd_control_type: 'Riding Curve')],
         supply_branches: [[{ obj_type: 'DistrictHeatingWater', name: 'Steam Heat Exchanger', capacity_btuh: 3_050_000.0,
                              schedule_name: 'Occupied Hours' }],
-                          [{ obj_type: 'BoilerHotWater', name: 'Boiler', fuel_type: 'NaturalGas', eff: 0.805, capacity_btuh: 4_432_000.0 }]],
+                          [{ obj_type: 'BoilerHotWater', name: 'Boiler', fuel_type: 'NaturalGas', eff: 0.805, capacity_btuh: 4_432_000.0,
+                             schedule_name: 'Occupied Hours', metadata: { tags: ['B-1'], pages: [14], row: { make: 'Acme', mbh: 4432 } } }],
+                          # installed and never run
+                          [{ obj_type: 'BoilerHotWater', name: 'Standby Boiler', type: 'Condensing', present_but_off: true }]],
         controls: [{ spm_type: 'OutdoorAirReset', setpoint_at_oat_low_f: 160.0, oat_low_f: 35.0, setpoint_at_oat_high_f: 100.0, oat_high_f: 50.0 }] },
       { name: 'Chilled Water Loop', design_info: { loop_type: 'Cooling', supply_temp_f: 44.0, temp_delta_r: 10.0 },
         availability: { min_oat_f: 55.0 },
+        # the chiller up to 50 tons, district chilled water with it above
+        operation_schemes: [{ type: 'cooling_load', schedule_name: 'Exhaust Hours',
+                              ranges: [{ upper_limit_btuh: 600_000.0, equipment: ['Chiller'] }, { equipment: ['Chiller', 'District Chilled Water'] }] }],
         supply_inlet_components: [{ obj_type: 'PumpConstantSpeed', name: 'Chilled Water Pump', pump_head_fth2o: 60.0, pump_ctrl_type: 'Intermittent' }],
         supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller', capacity_btuh: 1_200_000.0, cop: 4.9, condenser_type: 'WaterCooled',
-                             condenser_loop_name: 'Condenser Water Loop', leaving_chw_temp_f: 44.0, entering_cw_temp_f: 85.0 }],
-                          [{ obj_type: 'DistrictCooling', name: 'District Chilled Water', schedule_name: 'Occupied Hours' }]],
+                             condenser_loop_name: 'Condenser Water Loop', leaving_chw_temp_f: 44.0, entering_cw_temp_f: 85.0,
+                             schedule_name: 'Occupied Hours' }],
+                          [{ obj_type: 'DistrictCooling', name: 'District Chilled Water', schedule_name: 'Occupied Hours' }],
+                          [{ obj_type: 'ChillerElectricEIR', name: 'Abandoned Chiller', present_but_off: true }]],
         controls: [{ spm_type: 'Scheduled', spm_temp_f: 44.0 }] },
       # a steam loop: the model holds a hot water stand-in of each of its objects, tagged
       { name: 'Steam Loop', fluid_type: 'Steam', design_info: { loop_type: 'Steam', supply_temp_f: 222.0, temp_delta_r: 45.0 },
         supply_branches: [[{ obj_type: 'BoilerSteam', name: 'Steam Boiler', fuel_type: 'FuelOilNo2', eff: 0.78, capacity_btuh: 2_000_000.0,
-                             max_operating_pressure_psig: 10.0, fuel_use_plr_coefficients: [0.8, 0.1, 0.1] }],
-                          [{ obj_type: 'BoilerSteam', name: 'Steam Boiler 2', max_operating_pressure_pa: 170_000.0 }],
+                             max_operating_pressure_psig: 10.0, fuel_use_plr_coefficients: [0.8, 0.1, 0.1], schedule_name: 'Occupied Hours' }],
+                          [{ obj_type: 'BoilerSteam', name: 'Steam Boiler 2', max_operating_pressure_pa: 170_000.0, present_but_off: true }],
                           [{ obj_type: 'DistrictHeatingSteam', name: 'Utility Steam', capacity_btuh: 1_000_000.0, schedule_name: 'Occupied Hours' }]] }
     ]
   end
@@ -71,7 +83,8 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         temperature_offset_r: 5.4, availability_schedule_name: 'Occupied Hours', severity_schedule_name: 'Max OA Fraction' },
       { fault_id: 'F-02', fault_type: 'FaultModel:HumiditySensorOffset:OutdoorAir', target_name: 'VAV AHU', humidity_ratio_offset_kgpkg: 0.002 },
       { fault_id: 'F-03', fault_type: 'FaultModel:EnthalpySensorOffset:ReturnAir', target_name: 'VAV AHU', enthalpy_offset_btu_per_lb: 2.0 },
-      { fault_id: 'F-04', fault_type: 'FaultModel:Fouling:Boiler', target_name: 'Boiler', fouling_factor: 0.9 },
+      { fault_id: 'F-04', fault_type: 'FaultModel:Fouling:Boiler', target_name: 'Boiler', fouling_factor: 0.9,
+        metadata: { finding: 'scale on the tubes', pages: [22] } },
       { fault_id: 'F-05', fault_type: 'FaultModel:Fouling:CoolingTower', target_name: 'Old Tower', ua_reduction_factor: 0.8 },
       { fault_id: 'F-06', fault_type: 'FaultModel:Fouling:Coil', target_name: 'VAV AHU Heating Coil', ua_fouled_ip: 5000.0 },
       { fault_id: 'F-07', fault_type: 'FaultModel:Fouling:Coil', target_name: 'VAV AHU Cooling Coil', ua_fouled_si: 3000.0 },
@@ -83,7 +96,7 @@ class TestHVACCreatorSpecReadback < Minitest::Test
 
   def air_systems
     [
-      { name: 'VAV AHU',
+      { name: 'VAV AHU', metadata: { tags: %w[AHU-1 AHU-2] },
         availability: { schedule_name: 'Occupied Hours', night_cycle: { control_type: 'CycleOnAny', run_time_s: 1800 } },
         design_info: { des_supply_airflow_cfm: 23_000.0, des_cool_sat_f: 55.0, des_heat_sat_f: 75.0, min_sys_airflow_ratio: 0.42,
                        sizing_option: 'NonCoincident' },
@@ -93,7 +106,7 @@ class TestHVACCreatorSpecReadback < Minitest::Test
         supply_components: [
           { obj_type: 'CoilHeatingWater', name: 'VAV AHU Heating Coil', plant_loop_name: 'Hot Water Loop', capacity_btuh: 497_000.0,
             ewt_f: 160.0, lwt_f: 130.0 },
-          { obj_type: 'CoilCoolingWater', name: 'VAV AHU Cooling Coil', plant_loop_name: 'Chilled Water Loop' },
+          { obj_type: 'CoilCoolingWater', name: 'VAV AHU Cooling Coil', plant_loop_name: 'Chilled Water Loop', capacity_btuh: 793_000.0 },
           { obj_type: 'FanVariableVolume', name: 'VAV AHU Supply Fan', fan_total_eff: 0.6, motor_eff: 0.9, pressure_rise_inh2o: 4.0 }
         ],
         return_components: [{ obj_type: 'FanVariableVolume', name: 'VAV AHU Return Fan', fan_total_eff: 0.55, motor_eff: 0.85,
@@ -113,7 +126,8 @@ class TestHVACCreatorSpecReadback < Minitest::Test
   end
 
   def vav_terminal
-    { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', vav: { min_flow_input_method: 'Constant', min_flow_frac: 0.3 } }
+    { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', vav: { min_flow_input_method: 'Constant', min_flow_frac: 0.3 },
+      metadata: { tags: ['VAV boxes'] } }
   end
 
   def zones
@@ -173,6 +187,7 @@ class TestHVACCreatorSpecReadback < Minitest::Test
 
   def fixture_spec
     { schema_version: '0.1.0', custom_system_type: 'Readback fixture', description: 'A spec that sets every key the readback reads',
+      metadata: { report: 'source.pdf', pages: [3, 4] },
       schedules: [{ name: 'Min OA Fraction', value: 0.174, type_limits: 'Fractional' },
                   { name: 'Max OA Fraction', value: 0.826, type_limits: 'Fractional' },
                   { name: 'Occupied Hours', type_limits: 'OnOff',
@@ -319,6 +334,68 @@ class TestHVACCreatorSpecReadback < Minitest::Test
     # setBody returns false for a body ending in a newline
     assert(program.setBody(program.body.sub('= Null', '= 1').rstrip))
     assert_equal(%w[schedule_name], dropped.call)
+  end
+
+  # A source that is never run is kept off by a program that never releases it. One that is called
+  # before the HVAC iteration loop, or that releases the source, is in the model and leaves it on.
+  def test_a_source_that_would_run_after_all_is_reported
+    model = new_model
+    spec = { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating' },
+                                 supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Standby', present_but_off: true }]] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    dropped = -> { SpecReadback.dropped(SpecReadback.new(model).check(spec)).map(&:key) }
+    assert_empty(dropped.call)
+
+    manager = model.getEnergyManagementSystemProgramCallingManagers.first
+    assert(manager.setCallingPoint('BeginTimestepBeforePredictor'))
+    assert_equal(%w[present_but_off], dropped.call)
+
+    assert(manager.setCallingPoint('InsideHVACSystemIterationLoop'))
+    assert_empty(dropped.call)
+    program = model.getEnergyManagementSystemPrograms.first
+    assert(program.setBody(program.body.sub('= 0', '= Null').rstrip))
+    assert_equal(%w[present_but_off], dropped.call)
+  end
+
+  # a range that offers other equipment, or ends elsewhere, than its spec says
+  def test_a_changed_operation_scheme_is_reported_by_its_key
+    model = new_model
+    ranges = [{ upper_limit_btuh: 600_000.0, equipment: ['Chiller 1'] }, { equipment: ['Chiller 1', 'Chiller 2'] }]
+    spec = { plant_loop_info: [{ name: 'CHW', design_info: { loop_type: 'Cooling' }, operation_schemes: [{ type: 'cooling_load', ranges: ranges }],
+                                 supply_branches: [[{ obj_type: 'ChillerElectricEIR', name: 'Chiller 1' }], [{ obj_type: 'ChillerElectricEIR', name: 'Chiller 2' }]] }] }
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    dropped = -> { SpecReadback.dropped(SpecReadback.new(model).check(spec)).map { |row| "#{row.path}.#{row.key}" } }
+    assert_empty(dropped.call)
+
+    scheme = model.getPlantLoopByName('CHW').get.plantEquipmentOperationCoolingLoad.get
+    assert(scheme.removeEquipment(scheme.maximumUpperLimit, model.getChillerElectricEIRByName('Chiller 2').get))
+    assert_equal(['plant_loop_info[0].operation_schemes[0].ranges[1].equipment'], dropped.call)
+
+    limit = scheme.loadRangeUpperLimits.first
+    equipment = scheme.removeLoadRange(limit)
+    assert(scheme.addLoadRange(limit * 2.0, equipment))
+    assert_equal(['plant_loop_info[0].operation_schemes[0].ranges[0].upper_limit_btuh', 'plant_loop_info[0].operation_schemes[0].ranges[1].equipment'],
+                 dropped.call.sort)
+  end
+
+  # the capacity of a chilled water coil is its design water flow at the loop's temperature rise
+  def test_a_changed_cooling_coil_water_flow_is_reported_as_its_capacity
+    model = new_model
+    spec = fixture_spec
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    coil = model.getCoilCoolingWaterByName('VAV AHU Cooling Coil').get
+    coil.setDesignWaterFlowRate(coil.designWaterFlowRate.get * 0.8)
+    dropped = SpecReadback.dropped(SpecReadback.new(model).check(spec))
+    assert_equal([%w[CoilCoolingWater capacity_btuh]], dropped.map { |row| [row.context, row.key] })
+  end
+
+  def test_metadata_the_model_does_not_carry_is_reported
+    model = new_model
+    spec = fixture_spec
+    OpenstudioStandards::HVAC.apply_hvac(model, spec)
+    model.getBoilerHotWaterByName('Boiler').get.additionalProperties.setFeature('metadata', '{"tags":["B-9"]}')
+    dropped = SpecReadback.dropped(SpecReadback.new(model).check(spec))
+    assert_equal(['plant_loop_info[1].supply_branches[1].metadata'], dropped.map { |row| "#{row.path}.#{row.key}" })
   end
 
   # EnergyPlus reads a hot water coil's rated capacity only under the NominalCapacity input method,
