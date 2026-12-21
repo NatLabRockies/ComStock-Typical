@@ -11,9 +11,17 @@ module OpenstudioStandards
     # inheriting whichever DOE prototype or DEER profile happened to ship alongside the flow
     # rate.
     #
+    # The name is only returned once the schedule is in the model. The parametric schedule
+    # pass (Schedules.space_type_apply_parametric_internal_load_schedules) is what builds it,
+    # but every mapped space type carries a schedule_set property, including on the
+    # prototype schedule path, which never runs that pass. Handing that name to
+    # model_add_schedule there finds nothing in the prototype schedule table and logs an
+    # error that fails the calling measure, so the caller falls back to the record's own
+    # schedule instead.
+    #
     # @param space_type [OpenStudio::Model::SpaceType] OpenStudio SpaceType object
-    # @return [String, nil] schedule name, or nil when the space type has no schedule set or
-    #   its set defines no hot water schedule
+    # @return [String, nil] schedule name, or nil when the space type has no schedule set, its
+    #   set defines no hot water schedule, or that schedule has not been built in the model
     def self.space_type_hot_water_schedule_name(space_type)
       return nil unless space_type.additionalProperties.getFeatureAsString('schedule_set').is_initialized
 
@@ -27,6 +35,12 @@ module OpenstudioStandards
 
       schedule = record[:hot_water_equipment_schedule]
       return nil if schedule.nil? || schedule.to_s.empty? || schedule.to_s == 'None'
+
+      if space_type.model.getScheduleByName(schedule.to_s).empty?
+        OpenStudio.logFree(OpenStudio::Debug, 'openstudio.standards.ServiceWaterHeating',
+                           "Schedule set '#{schedule_set_name}' for #{space_type.name} names hot water schedule '#{schedule}', which is not in the model; using the water use equipment record's schedule.")
+        return nil
+      end
 
       schedule
     end
@@ -218,7 +232,8 @@ module OpenstudioStandards
           # so the draw profile follows the space type rather than whichever DOE prototype or
           # DEER record the flow rate came from. Falls back to the record's schedule when the
           # space type has no schedule set, which is the case for models built from prototype
-          # space type names.
+          # space type names, or when the parametric schedules were not built, which is the
+          # case on the prototype schedule path.
           schedule_set_schedule = OpenstudioStandards::ServiceWaterHeating.space_type_hot_water_schedule_name(space_type)
           flow_rate_schedule = schedule_set_schedule unless schedule_set_schedule.nil?
 
