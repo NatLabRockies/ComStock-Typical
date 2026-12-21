@@ -27,6 +27,10 @@ module OpenstudioStandards
     #
     # Steps: validate spec -> create bar geometry from space type ratios ->
     # set building location and site properties -> create typical building.
+    # With geometry_only, it stops after the geometry: spaces, surfaces, stories, thermal zones
+    # and space types are built, and nothing else is. That takes about a second instead of the minutes
+    # sizing needs, for checking that a spec's form can be built at all, such as sweeping the
+    # building forms a stock can sample.
     #
     # The location step uses the climate zone representative weather file unless the spec
     # carries a :site section with a :weather_file_path. Callers modelling a real building
@@ -41,8 +45,10 @@ module OpenstudioStandards
     #   :load_overrides, :thermostat_overrides, :service_water_heating_overrides, :exhaust_overrides,
     #   :ventilation_overrides, :occupancy_overrides, :constructions,
     #   :typical_options.
+    # @param geometry_only [Boolean] stop once the bar geometry is built, skipping the
+    #   location, site and typical building stages
     # @return [Boolean] returns true if successful, false if not
-    def self.create_custom_building_from_spec(model, spec)
+    def self.create_custom_building_from_spec(model, spec, geometry_only: false)
       # accept a JSON string
       if spec.is_a?(String)
         begin
@@ -90,6 +96,10 @@ module OpenstudioStandards
       unless OpenstudioStandards::Geometry.create_bar_from_space_type_ratios(model, bar_args)
         OpenStudio.logFree(OpenStudio::Error, 'openstudio.standards.CreateTypical', 'Custom building geometry stage failed, see previous errors.')
         return false
+      end
+      if geometry_only
+        OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', 'Custom building geometry built; stopping there because geometry_only is set.')
+        return true
       end
 
       # Weather file, site information, design days, water mains and ground temperatures.
