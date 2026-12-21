@@ -210,6 +210,38 @@ class TestCreateCustom < Minitest::Test
     model.save("#{__dir__}/output/test_create_custom_building_from_spec_typical.osm", true)
   end
 
+  def test_create_custom_building_from_spec_geometry_only
+    spec = JSON.parse(File.read("#{@examples_dir}/custom_mixed_use_building.json"), symbolize_names: true)
+
+    model = OpenStudio::Model::Model.new
+    assert(@create.create_custom_building_from_spec(model, spec, geometry_only: true))
+
+    # the geometry and its space types are built
+    refute_empty(model.getSpaces)
+    refute_empty(model.getBuildingStorys)
+    assert_equal(4, model.getSpaceTypes.size)
+    assert(model.getSpaces.all? { |space| space.spaceType.is_initialized }, 'every space should have a space type')
+    expected_area = OpenStudio.convert(spec[:form][:total_bldg_floor_area].to_f, 'ft^2', 'm^2').get
+    assert_in_delta(expected_area, model.getBuilding.floorArea, expected_area * 0.01)
+
+    # and nothing after it: no weather file, constructions or loads
+    assert(model.weatherFile.empty?, 'the location stage should not run')
+    assert(model.getBuilding.defaultConstructionSet.empty?, 'the typical building stage should not run')
+    assert_empty(model.getLightss)
+  end
+
+  def test_create_custom_building_from_spec_geometry_only_still_validates
+    spec = {
+      template: '90.1-2013',
+      climate_zone: 'ASHRAE 169-2013-4A',
+      space_type_ratios: [{ building_type: 'MediumOffice', space_type: 'OpenOffice', ratio: 0.8 }]
+    }
+
+    model = OpenStudio::Model::Model.new
+    assert_equal(false, @create.create_custom_building_from_spec(model, spec, geometry_only: true))
+    assert_equal(0, model.getSpaces.size)
+  end
+
   def test_create_custom_building_from_spec_invalid_leaves_model_untouched
     spec = {
       template: '90.1-2013',
