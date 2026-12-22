@@ -4426,6 +4426,9 @@ class Standard
     # adjusted design temperatures for evap cooler
     dsgn_temps['clg_dsgn_sup_air_temp_f'] = 70.0
     dsgn_temps['clg_dsgn_sup_air_temp_c'] = OpenStudio.convert(dsgn_temps['clg_dsgn_sup_air_temp_f'], 'F', 'C').get
+    # size the zone air flow for the air the cooler delivers; at the standard 55F it is several times too low
+    dsgn_temps['zn_clg_dsgn_sup_air_temp_f'] = dsgn_temps['clg_dsgn_sup_air_temp_f']
+    dsgn_temps['zn_clg_dsgn_sup_air_temp_c'] = dsgn_temps['clg_dsgn_sup_air_temp_c']
     dsgn_temps['max_clg_dsgn_sup_air_temp_f'] = 78.0
     dsgn_temps['max_clg_dsgn_sup_air_temp_c'] = OpenStudio.convert(dsgn_temps['max_clg_dsgn_sup_air_temp_f'], 'F', 'C').get
     dsgn_temps['approach_r'] = 3.0 # wetbulb approach temperature
