@@ -24,6 +24,7 @@ modules/create_typical/test_space_type_blend.rb
 modules/create_typical/test_space_type_information.rb
 modules/create_typical/test_space_type_load_overrides.rb
 modules/create_typical/test_space_type_ratios.rb
+modules/create_typical/test_elevators.rb
 modules/daylighting/test_space.rb
 modules/equipment/test_create_typical.rb
 modules/exterior_lighting/test_create.rb
