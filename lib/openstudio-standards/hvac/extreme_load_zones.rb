@@ -147,11 +147,11 @@ module OpenstudioStandards
     # @return [Double] the heating design supply air temperature applied, in C
     def self.set_data_center_zone_heating_sizing_temperature(standard, thermal_zones)
       htg_c = OpenstudioStandards::HVAC.standard_air_loop_design_sizing_temperatures['zn_htg_dsgn_sup_air_temp_c']
-      thermal_zones.each do |zone|
-        sizing_zone = zone.sizingZone
-        sizing_zone.setZoneHeatingDesignSupplyAirTemperatureInputMethod('SupplyAirTemperature')
-        sizing_zone.setZoneHeatingDesignSupplyAirTemperature(htg_c)
-      end
+      return htg_c if thermal_zones.empty?
+
+      thermal_zones.each { |zone| zone.sizingZone.setZoneHeatingDesignSupplyAirTemperatureInputMethod('SupplyAirTemperature') }
+      zone_specs = thermal_zones.map { |zone| { zone_name: zone.nameString, zone_sizing: { htg_dsgn_sup_air_temp_c: htg_c } } }
+      OpenstudioStandards::HVAC.apply_hvac(thermal_zones.first.model, { zone_info: zone_specs }, keep_stated: false)
       htg_c
     end
 

@@ -35,7 +35,8 @@ module OpenstudioStandards
     #   the model later keeps them and fills in the others (see {StatedValues}). A spec whose
     #   apply_standard_sizing_and_controls is true asks for the standard's values, so nothing is
     #   recorded for it. The system composers build with false: their values are the starting point a
-    #   standard replaces
+    #   standard replaces. Of a spec with a starting_point (see {compose_hvac_spec}), only the values
+    #   that differ from that typical system are recorded
     # @return [OpenstudioStandards::HVAC::BuildContext] the build context, exposing the created
     #   loops and the collected log messages
     # @raise [ArgumentError] on an invalid spec, and in strict mode on a schema error or warning
@@ -51,10 +52,12 @@ module OpenstudioStandards
       Validation.check(spec, model: model, allow_name_reuse: allow_name_reuse).each { |warning| context.warn(warning) }
 
       keep_stated &&= spec[:apply_standard_sizing_and_controls] != true
+      starting_values = keep_stated && spec.peek(:starting_point) ? SpecComposer.starting_values(model, spec) : {}
       BuildCleanup.on_failure(model) do
-        keep_stated ? StatedValues.recording(model) { build_systems(spec, context) } : build_systems(spec, context)
+        keep_stated ? StatedValues.recording(model, starting_values) { build_systems(spec, context) } : build_systems(spec, context)
         report_unread(spec, context)
       end
+      SpecComposer.note(context, spec)
       context
     end
 
@@ -84,6 +87,13 @@ module OpenstudioStandards
       schema_errors = strict ? Validation.schema_errors(spec) : nil
       errors, warnings = Validation.problems(spec, model: context.model)
       warnings.each { |warning| context.warn(warning) }
+      if errors.empty? && spec.peek(:starting_point)
+        begin
+          SpecComposer.starting_values(model, spec)
+        rescue SpecError => e
+          errors << e.message
+        end
+      end
       if errors.empty?
         build_systems(spec, context)
         report_unread(spec, context)

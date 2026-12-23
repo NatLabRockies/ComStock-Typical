@@ -679,6 +679,18 @@ class SchemaKeyProbe
       end,
       # a ground heat exchanger loop is driven through the temperature source on its supply side
       'plant_loop_info' => lambda do |spec|
+        # sizing for the design wet bulb is for a condenser loop that states no temperature of its own
+        [spec, spec['secondary_loop']].each do |loop|
+          design = loop.is_a?(Hash) ? loop['design_info'] : nil
+          next unless design.is_a?(Hash) && design.key?('size_for_design_wet_bulb')
+
+          if (design.keys - %w[loop_type size_for_design_wet_bulb]).empty?
+            design['loop_type'] = 'Condenser'
+            loop.delete('controls')
+          else
+            design.delete('size_for_design_wet_bulb')
+          end
+        end
         # the outdoor air temperature below which a loop is off is below the one above which it is off
         [spec, spec['secondary_loop']].each do |loop|
           availability = loop.is_a?(Hash) ? loop['availability'] : nil

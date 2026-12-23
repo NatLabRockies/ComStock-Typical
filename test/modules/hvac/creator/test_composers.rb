@@ -377,8 +377,7 @@ class TestHVACCreatorComposers < Minitest::Test
   end
 
   # use_90_1_design_sizing defaults to true and no caller overrides it, so this is the path every
-  # condenser loop in the library actually takes. The sizing runs as an imperative tail because it
-  # reads the model's design days.
+  # condenser loop in the library actually takes. The sizing reads the model's design days.
   def build_cw_pair_90_1(**kwargs)
     legacy = OpenStudio::Model::Model.new
     composed = OpenStudio::Model::Model.new

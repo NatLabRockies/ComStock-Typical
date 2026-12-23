@@ -156,6 +156,8 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/creator/trial_context'
   require_relative 'openstudio-standards/hvac/creator/apply_hvac'
   require_relative 'openstudio-standards/hvac/creator/composers'
+  require_relative 'openstudio-standards/hvac/creator/model_differences'
+  require_relative 'openstudio-standards/hvac/creator/spec_composer'
   require_relative 'openstudio-standards/hvac/helpers'
   require_relative 'openstudio-standards/hvac/exhaust/create_exhaust_fan'
   require_relative 'openstudio-standards/hvac/setpoint_manager_information'

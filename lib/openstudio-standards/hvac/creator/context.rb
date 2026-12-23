@@ -28,6 +28,11 @@ module OpenstudioStandards
       # @return [Array<String>] the names OpenStudio did not apply as the spec gives them (see {#name_object})
       attr_reader :renames
 
+      # The systems OpenStudio gave another name than the spec's, its name being taken.
+      #
+      # @return [Hash{String => String}] the spec's name => the system's
+      attr_reader :system_renames
+
       # @return [OpenstudioStandards::HVAC::SpecAudit] records which spec keys the builders read
       attr_reader :audit
 
@@ -56,6 +61,7 @@ module OpenstudioStandards
         @vrf_units = {}
         @messages = []
         @renames = []
+        @system_renames = {}
       end
 
       # Plant loops created during this run, keyed by name.
@@ -323,6 +329,7 @@ module OpenstudioStandards
 
         refuse(message) if @strict
         @renames << message
+        @system_renames[name.to_s] = applied if system
         log(OpenStudio::Info, message)
         object
       end

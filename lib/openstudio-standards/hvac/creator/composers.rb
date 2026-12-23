@@ -358,9 +358,8 @@ module OpenstudioStandards
       # Covers the declarative configuration: sizing, the follow-outdoor-air-wetbulb setpoint manager,
       # every pump speed-control type, and the single-speed (fluid-bypass / fan-cycling) and two-speed
       # cooling towers. The 90.1 design-sizing methodology (+use_90_1_design_sizing: true+, the default)
-      # recomputes the loop sizing from the model design days at runtime and is not declaratively
-      # expressible; it raises. The variable-speed tower (which builds a custom fan-power curve) also
-      # raises.
+      # takes the loop sizing, the setpoint manager and a variable speed tower's design temperatures
+      # from the model's design days (the spec's design_info.size_for_design_wet_bulb).
       #
       # @param model [OpenStudio::Model::Model] the model
       # @param system_name [String] the loop name
@@ -369,7 +368,7 @@ module OpenstudioStandards
       # @param cooling_tower_capacity_control [String] capacity control (selects the tower object)
       # @param number_of_cells_per_tower [Integer] cells per tower
       # @param number_cooling_towers [Integer] number of towers (in parallel)
-      # @param use_90_1_design_sizing [Boolean] apply the 90.1 approach-temperature sizing (unsupported)
+      # @param use_90_1_design_sizing [Boolean] apply the 90.1 approach-temperature sizing, in place of the temperatures given
       # @param sup_wtr_temp [Double] supply water temperature (F)
       # @param dsgn_sup_wtr_temp [Double] design supply water temperature (F)
       # @param dsgn_sup_wtr_temp_delt [Double] design range temperature (R)
@@ -421,13 +420,15 @@ module OpenstudioStandards
           }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
-        loop = context.plant_loop(name)
+        # The 90.1 approach temperature sizing takes these from the model's design days instead.
+        if use_90_1_design_sizing
+          loop_spec.delete(:controls)
+          loop_spec[:design_info] = loop_spec[:design_info].reject { |key, _| %i[supply_temp_f temp_delta_r].include?(key) }.merge(size_for_design_wet_bulb: true)
+          loop_spec[:supply_branches].flatten.each { |tower| %i[design_range_temp_r design_approach_temp_r].each { |key| tower.delete(key) } }
+        end
 
-        # Imperative tail: the 90.1 approach-temperature sizing reads the model's design days, which
-        # is model state the spec cannot carry, so it runs over the built loop.
-        OpenstudioStandards::HVAC.apply_90_1_condenser_water_sizing(model, loop) if use_90_1_design_sizing
-        loop
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
+        context.plant_loop(name)
       end
 
       # The condenser water pump spec for a pump speed-control type.

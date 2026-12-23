@@ -101,6 +101,42 @@ class TestCreateTypicalHVACSpec < Minitest::Test
     assert_equal([3.5], dx_cops(model))
   end
 
+  # A standard names an air loop's schedules for the loop, and a zone group's loops have the zone last
+  # in their name where the system type puts it first: 'PSZ-AC - Core Occ Sch' and 'Core PSZ-AC Occ
+  # Sch' become the same name. Schedules nothing uses are dropped, which the build of a spec keeps.
+  def compare_schedules_by_letters(model)
+    model.purgeUnusedResourceObjects('OS:Schedule:Ruleset'.to_IddObjectType)
+    (model.getScheduleRulesets + model.getScheduleDays).each { |schedule| schedule.setName(schedule.nameString.scan(/[A-Za-z0-9]/).sort.join) }
+  end
+
+  # The composed spec of a system type gives the building the system type gives, sizing run,
+  # efficiencies and controls included.
+  def test_the_spec_of_a_system_type_builds_the_same_building
+    type = 'PSZ-AC with gas coil'
+    bare = office_model
+    assert(@create.create_typical_building_from_model(bare, TEMPLATE, climate_zone: CLIMATE_ZONE, add_hvac: false))
+    spec = OpenstudioStandards::HVAC.compose_hvac_spec(bare, type, template: TEMPLATE)
+    assert_equal(['office'], spec[:zone_info].map { |entry| entry[:zone_group] })
+
+    from_type = office_model
+    output_dir = "#{__dir__}/output/#{__method__}_type"
+    FileUtils.mkdir_p output_dir
+    assert(@create.create_typical_building_from_model(from_type, TEMPLATE, climate_zone: CLIMATE_ZONE, hvac_system_type: type, sizing_run_directory: output_dir))
+    from_spec = office_model
+    assert(build(from_spec, spec, __method__))
+    [from_type, from_spec].each { |model| compare_schedules_by_letters(model) }
+    problems = OpenstudioStandards::HVAC::ModelDifferences.between(from_type, from_spec).grep_v(/OS_AdditionalProperties/)
+    assert_empty(problems, problems.join("\n"))
+
+    # with a value changed, that value is the only one that differs
+    coil = spec[:air_system_info][0][:supply_components][0][:components].find { |part| part[:obj_type] == 'CoilCoolingDXSingleSpeed' }
+    coil[:rated_cop] = 2.6
+    changed = office_model
+    assert(build(changed, spec, "#{__method__}_changed"))
+    assert_equal([2.6], dx_cops(changed))
+    assert_equal(from_type.getCoilHeatingGass.map(&:gasBurnerEfficiency).uniq, changed.getCoilHeatingGass.map(&:gasBurnerEfficiency).uniq)
+  end
+
   def test_unserved_conditioned_zones_are_reported
     grouped = ['TZ-Core_ZN', 'TZ-Perimeter_ZN_1']
     model = office_model(grouped: grouped)

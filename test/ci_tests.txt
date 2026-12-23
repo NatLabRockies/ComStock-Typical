@@ -99,6 +99,7 @@ modules/hvac/creator/test_schema.rb
 modules/hvac/creator/test_schema_choices.rb
 modules/hvac/creator/test_schema_keys_are_read.rb
 modules/hvac/creator/test_spec_audit.rb
+modules/hvac/creator/test_spec_composer.rb
 modules/hvac/creator/test_spec_keys_take_effect.rb
 modules/hvac/creator/test_spec_readback.rb
 modules/hvac/creator/test_stated_values.rb

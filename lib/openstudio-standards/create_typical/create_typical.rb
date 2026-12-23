@@ -983,22 +983,7 @@ module OpenstudioStandards
 
           else
             # HVAC system_type specified
-            # Group the zones by occupancy type.  Only split out non-dominant groups if their total area exceeds the limit.
-            min_area_m2 = OpenStudio.convert(20_000, 'ft^2', 'm^2').get
-            sys_groups = OpenstudioStandards::Geometry.model_group_thermal_zones_by_occupancy_type(model, min_area_m2: min_area_m2)
-            sys_groups.each do |sys_group|
-              # group zones
-              story_zone_groups = OpenstudioStandards::Geometry.model_group_thermal_zones_by_building_story(model, sys_group['zones'])
-
-              # Add the user specified HVAC system for each story.
-              # Single-zone systems will get one per zone.
-              story_zone_groups.each do |zones|
-                unless OpenstudioStandards::HVAC.create_cbecs_hvac_system(model, standard, hvac_system_type, zones)
-                  OpenStudio.logFree(OpenStudio::Error, 'openstudio.standards.CreateTypical', "HVAC system type '#{hvac_system_type}' not recognized. Check input system type argument against create_cbecs_hvac_system.rb in the HVAC module for valid HVAC system type names.")
-                  return false
-                end
-              end
-            end
+            return false unless add_hvac_system_type(model, standard, hvac_system_type)
           end
         else
           # If user specified a mapping of HVAC systems to zones
@@ -1156,6 +1141,27 @@ module OpenstudioStandards
     rescue StandardError => e
       OpenStudio.logFree(OpenStudio::Error, 'openstudio.standards.CreateTypical', "The HVAC creator spec could not be built: #{e.message}")
       false
+    end
+
+    # Add a CBECS HVAC system type to a building, with systems of their own for each occupancy type
+    # of some size and for each story. Single-zone systems are one per zone in any case.
+    #
+    # @param model [OpenStudio::Model::Model] the model
+    # @param standard [Standard] the standard
+    # @param hvac_system_type [String] a system type of create_cbecs_hvac_system
+    # @return [Boolean] false when the system type is not recognized
+    def self.add_hvac_system_type(model, standard, hvac_system_type)
+      # Only split out non-dominant groups if their total area exceeds the limit.
+      min_area_m2 = OpenStudio.convert(20_000, 'ft^2', 'm^2').get
+      OpenstudioStandards::Geometry.model_group_thermal_zones_by_occupancy_type(model, min_area_m2: min_area_m2).each do |sys_group|
+        OpenstudioStandards::Geometry.model_group_thermal_zones_by_building_story(model, sys_group['zones']).each do |zones|
+          next if OpenstudioStandards::HVAC.create_cbecs_hvac_system(model, standard, hvac_system_type, zones)
+
+          OpenStudio.logFree(OpenStudio::Error, 'openstudio.standards.CreateTypical', "HVAC system type '#{hvac_system_type}' not recognized. Check input system type argument against create_cbecs_hvac_system.rb in the HVAC module for valid HVAC system type names.")
+          return false
+        end
+      end
+      true
     end
 
     # Whether create_typical_building_from_model applies the standard sizing and controls after

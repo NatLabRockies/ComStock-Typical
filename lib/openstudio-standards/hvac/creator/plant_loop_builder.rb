@@ -46,6 +46,7 @@ module OpenstudioStandards
         add_loop_pipes(loop, context, spec[:supply_bypass_name], spec[:demand_bypass_name]) unless spec[:loop_pipes] == false
         place_controls(loop, node_controls, context)
         OperationSchemes.apply(loop, spec[:operation_schemes], context)
+        apply_design_wet_bulb_sizing(loop, spec, context) if (spec[:design_info] || {})[:size_for_design_wet_bulb]
         apply_ground_hx(loop, spec, context) if spec[:ground_hx_loop]
 
         context.register_plant_loop(loop.name.get, loop)
@@ -68,6 +69,34 @@ module OpenstudioStandards
         checked(sizing).setSizingOption(design[:sizing_option]) if design[:sizing_option]
         checked(sizing).setZoneTimestepsinAveragingWindow(design[:averaging_window]) if design[:averaging_window]
         checked(sizing).setCoincidentSizingFactorMode(design[:coincident_sizing_factor_mode]) if design[:coincident_sizing_factor_mode]
+        nil
+      end
+
+      # Size a condenser loop and its towers for the design wet bulb of the model's weather, by the
+      # approach temperature of 90.1-2010 G3.1.3.11, and give it the setpoint manager that goes with
+      # it. That settles the values a spec could otherwise state, so one that states them is refused.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop, with its towers
+      # @param spec [Hash] the plantLoop spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] for a loop that is not a condenser loop, or a spec that states a value
+      #   this sets
+      def self.apply_design_wet_bulb_sizing(loop, spec, context)
+        design = spec[:design_info]
+        raise ArgumentError, "plant loop '#{loop.name}': size_for_design_wet_bulb is for a Condenser loop, not a #{design[:loop_type]} one" unless design[:loop_type] == 'Condenser'
+
+        stated = design.keys.select { |key| key.to_s.match?(/\A(?:supply_temp|temp_delta)_/) }.map { |key| "design_info.#{key}" }
+        stated << 'controls' unless (spec[:controls] || []).empty?
+        (spec[:supply_branches] || []).flatten.each do |component|
+          stated += component.keys.select { |key| key.to_s.match?(/\Adesign_(?:range|approach)_temp_/) }.map { |key| "#{component[:name]} #{key}" }
+        end
+        unless stated.empty?
+          raise ArgumentError, "plant loop '#{loop.name}': size_for_design_wet_bulb sets the design temperatures and the setpoint manager, " \
+                               "so the spec cannot also state #{stated.join(', ')}"
+        end
+
+        HVAC.apply_90_1_condenser_water_sizing(context.model, loop)
         nil
       end
 

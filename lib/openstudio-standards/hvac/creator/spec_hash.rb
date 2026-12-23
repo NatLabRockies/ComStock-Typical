@@ -17,7 +17,7 @@ module OpenstudioStandards
     # OpenStudio refuses is caught separately by {CheckedSetters}.
     class SpecAudit
       # Top-level keys addressed to the caller rather than to the builders.
-      NOT_BUILT = %w[apply_standard_sizing_and_controls].freeze
+      NOT_BUILT = %w[apply_standard_sizing_and_controls starting_point].freeze
 
       def initialize
         @reads = Set.new

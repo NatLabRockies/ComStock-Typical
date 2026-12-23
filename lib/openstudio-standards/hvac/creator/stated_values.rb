@@ -38,13 +38,16 @@ module OpenstudioStandards
         # Write the records to the objects that are still in the model, on top of any they carry.
         #
         # @param model [OpenStudio::Model::Model] the model
+        # @param starting_values [Hash] the values of the typical system the spec started from, which
+        #   are not stated (see {StatedValues.by_identity})
         # @return [void]
-        def write(model)
+        def write(model, starting_values = {})
           @entries.each do |handle, entry|
-            next if entry['values'].empty? && !entry['built']
-
             object = model.getModelObject(OpenStudio.toUUID(handle))
             next unless object.is_initialized
+
+            entry = StatedValues.changed(object.get, entry, starting_values)
+            next if entry['values'].empty? && !entry['built']
 
             earlier = StatedValues.record(object.get) || { 'built' => false, 'values' => {} }
             merged = { 'built' => earlier['built'] || entry['built'], 'values' => earlier['values'].merge(entry['values']) }
@@ -57,13 +60,14 @@ module OpenstudioStandards
       # Record the stated values the block sets, and write them to the model when it is done.
       #
       # @param model [OpenStudio::Model::Model] the model the block builds in
+      # @param starting_values [Hash] the values of the typical system the spec started from
       # @yield the build
       # @return [Object] the block's value
-      def self.recording(model)
+      def self.recording(model, starting_values = {})
         previous = @recorder
         @recorder = Recorder.new
         result = yield
-        @recorder.write(model)
+        @recorder.write(model, starting_values)
         result
       ensure
         @recorder = previous
@@ -153,6 +157,32 @@ module OpenstudioStandards
       def self.all(model)
         objects = model.getAdditionalPropertiess.select { |properties| properties.hasFeature(FEATURE) }.map(&:modelObject)
         objects.sort_by(&:nameString).map { |object| { object: object, values: of(object) } }
+      end
+
+      # The records of a model by an identity its objects have in any copy of the model.
+      #
+      # @param model [OpenStudio::Model::Model] the model
+      # @return [Hash{Array=>Hash}] object type and name => the record
+      def self.by_identity(model)
+        all(model).to_h { |entry| [identity(entry[:object]), record(entry[:object])] }
+      end
+
+      # The part of a record that a typical system the spec started from does not have.
+      #
+      # An object of the typical system is not the spec's to describe as a whole, so a standard may
+      # still add to it. A setpoint manager is, once a value of it is changed.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the object
+      # @param entry [Hash] its record
+      # @param starting_values [Hash] what {by_identity} gives for the typical system
+      # @return [Hash] the record without the values that are the typical system's
+      def self.changed(object, entry, starting_values)
+        typical = starting_values[identity(object)]
+        return entry if typical.nil?
+
+        values = entry['values'].reject { |setter, value| typical['values'].key?(setter) && same?(typical['values'][setter], value) }
+        manager = object.iddObjectType.valueName.start_with?('OS_SetpointManager')
+        { 'built' => entry['built'] && manager && !values.empty?, 'values' => values }
       end
 
       # Put back the stated values of an object.
@@ -257,6 +287,30 @@ module OpenstudioStandards
         !object.is_a?(OpenStudio::Model::ResourceObject) && !object.class.name.match?(/::(?:EnergyManagementSystem|AdditionalProperties|Schedule)/)
       end
       private_class_method :recorded_type?
+
+      # An object's type and name. An object OpenStudio names or leaves unnamed goes by its owner's.
+      def self.identity(object)
+        type = object.iddObjectType.valueName
+        owner = case type
+                when 'OS_Sizing_System' then object.to_SizingSystem.get.airLoopHVAC
+                when 'OS_Sizing_Plant' then object.to_SizingPlant.get.plantLoop
+                when 'OS_Sizing_Zone' then object.to_SizingZone.get.thermalZone
+                when 'OS_Controller_MechanicalVentilation' then object.to_ControllerMechanicalVentilation.get.controllerOutdoorAir
+                when /\AOS_AvailabilityManager_/
+                  loop = object.to_AvailabilityManager.get.loop
+                  loop.is_initialized ? loop.get : object
+                else object
+                end
+        [type, owner.nameString]
+      end
+      private_class_method :identity
+
+      # Whether two recorded calls give the same value; a schedule or a curve is the same by name.
+      def self.same?(first, second)
+        strip = ->(value) { value['args'].map { |arg| arg.is_a?(Hash) ? arg['name'] : arg } }
+        strip.call(first) == strip.call(second)
+      end
+      private_class_method :same?
 
       # @param arg [Object] a setter's argument
       # @return [Object, nil] its JSON form, or nil for a reference to equipment or a zone: that is how

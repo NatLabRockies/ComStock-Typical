@@ -989,6 +989,80 @@ warning naming it. A spec that cannot be built logs the error and the build retu
 `HVAC::ZoneGroups.selectors(spec)` lists every zone group selector of a spec without a model, so a
 caller that knows the zone groups a building will have can check them first.
 
+## Starting from a typical system
+
+`compose_hvac_spec` gives the spec of a system type, so that a system need not be written from
+nothing: ask for the nearest typical one, change what is known, and build it.
+
+```ruby
+hvac = OpenstudioStandards::HVAC
+spec = hvac.compose_hvac_spec(model, 'VAV chiller with gas boiler reheat', template: '90.1-2013')
+
+boiler = spec[:plant_loop_info].flat_map { |loop| loop[:supply_branches].flatten }.find { |part| part[:obj_type] == 'BoilerHotWater' }
+boiler[:eff] = 0.71
+
+hvac.apply_hvac(model, spec, strict: true)
+```
+
+The system types are those of `create_cbecs_hvac_system`. The model needs its zones and thermostats,
+since a system type is fitted to them, and is not changed. The result is plain data with symbol
+keys, and builds the same from JSON.
+
+- **Zones.** Without `zones:` the spec is for the whole building, divided by occupancy type and by
+  story as `create_typical_building_from_model` divides it. Where the zones of a
+  [zone group](#zone-groups), or its zones on one story, all get the same system, they have one
+  entry. The zones of a group that differ are named, as are all zones with `zone_groups: false`.
+- **It builds the same system.** The spec is collected from the system type's own methods as they
+  build in a copy of the model. It is then built strictly in another copy, and the two models are
+  compared: every object and field, and the equipment and zones of each loop. Names can differ,
+  since an entry for a zone group puts the zone's name last. A system a spec cannot hold raises an
+  error that says what would be lost.
+- **Condenser loops.** `design_info.size_for_design_wet_bulb: true` takes the approach temperature
+  from the design wet bulb of the model's weather, as 90.1 does, and the loop temperatures, the
+  setpoint manager and a variable speed tower's design temperatures from that. To state any of these,
+  remove the key: a loop that has it cannot also state them.
+- **Evaporative coolers.** The spec of a direct evaporative cooler system names every zone. Each
+  cooler has a control program that names its zone, which an entry for a zone group cannot.
+
+### Typical values are not stated values
+
+A composed spec is full of values nobody has checked on a building. Its `starting_point` says which
+typical system they came from:
+
+```json
+{
+  "custom_system_type": "VAV chiller with gas boiler reheat",
+  "apply_standard_sizing_and_controls": "fill",
+  "starting_point": { "hvac_system_type": "VAV chiller with gas boiler reheat", "template": "90.1-2013" }
+}
+```
+
+`apply_hvac` composes that system again and records as
+[stated](#values-the-spec-states-and-the-standard) only what differs from it. A standard applied
+afterwards replaces the typical values, as it does for a system type, and keeps the ones changed. In
+the example above the boiler keeps its efficiency of 0.71 and the chiller gets the template's COP.
+
+- A value set to what the typical system has already is not recorded. To have a standard keep it,
+  remove `starting_point`, and every value in the spec counts as stated.
+- An object is matched by its name. All the values of a renamed or added one are stated.
+- Composing the system again takes a few seconds, more on a building with many zones.
+- Build the spec in the model it was composed for, or one with the same zones and zone groups.
+
+### Other systems
+
+`capture_hvac_spec` does the same for anything the `model_add_*` methods build:
+
+```ruby
+spec = hvac.capture_hvac_spec(model) do |copy|
+  hot_water = hvac.model_add_hw_loop(copy, 'NaturalGas')
+  hvac.model_add_baseboard(copy, copy.getThermalZones, hot_water_loop: hot_water)
+end
+```
+
+The block gets a copy of the model and has to take its zones from it. The spec has no
+`starting_point`, so its values are stated. What the block changes without a spec, such as a value
+set on an object directly or a system from `model_add_low_temp_radiant`, is refused.
+
 ## Values the spec states, and the standard
 
 A standard's methods set efficiencies, curves and controls on whatever equipment is in the model.
@@ -1028,7 +1102,8 @@ value comes back.
 
 Nothing is recorded for a spec whose `apply_standard_sizing_and_controls` is true, with
 `apply_hvac(..., keep_stated: false)`, or for the systems the `model_add_*` methods build, whose
-values are the starting point a standard replaces.
+values are the starting point a standard replaces. A spec
+[composed from a typical system](#starting-from-a-typical-system) records only the values changed.
 
 ## Relationship to the system creators
 

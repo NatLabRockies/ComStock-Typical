@@ -41,7 +41,7 @@ module OpenstudioStandards
       }.freeze
 
       # Top-level keys that carry spec identity rather than a system to build.
-      METADATA_KEYS = %i[schema_version custom_system_type description metadata apply_standard_sizing_and_controls schedules].freeze
+      METADATA_KEYS = %i[schema_version custom_system_type description metadata apply_standard_sizing_and_controls starting_point schedules].freeze
 
       # Cross-loop passes a plant loop declares but that run in their own step, after every loop and
       # zone is built. Their references are therefore not bound by the declaring loop's position: a
@@ -86,6 +86,11 @@ module OpenstudioStandards
         standard = spec.respond_to?(:peek) ? spec.peek(:apply_standard_sizing_and_controls) : spec[:apply_standard_sizing_and_controls]
         unless [nil, true, false, 'fill'].include?(standard)
           errors << "apply_standard_sizing_and_controls #{standard.inspect} is not one of true, false, \"fill\""
+        end
+
+        start = spec.respond_to?(:peek) ? spec.peek(:starting_point) : spec[:starting_point]
+        unless start.nil? || (start.is_a?(Hash) && %i[hvac_system_type template].all? { |key| start.key?(key) })
+          errors << 'starting_point needs the hvac_system_type and the template of the typical system the spec started from'
         end
 
         declared = declared_names(spec, errors)
