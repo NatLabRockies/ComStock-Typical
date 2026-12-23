@@ -548,7 +548,7 @@ module OpenstudioStandards
     # @param oa_damper_sch [OpenStudio::Model::Schedule] OpenStudio Schedule object for the OA damper schedule. Defaults to always on if nil.
     # @param fan_efficiency [Double] fan total efficiency, including motor and impeller
     # @param fan_motor_efficiency [Double] fan motor efficiency
-    # @param fan_pressure_rise [Double] fan pressure rise, inH2O
+    # @param fan_pressure_rise [Double, nil] fan pressure rise, inH2O; nil takes that of the packaged fan preset
     # @param min_sys_airflow_ratio [Double, Symbol] central heating maximum system air flow ratio, the
     #   fraction of the cooling design flow the central heating coil is sized to heat. Defaults to
     #   :autosize, which lets EnergyPlus derive it from the zones' heating design flows - the airflow
@@ -569,7 +569,7 @@ module OpenstudioStandards
                                   oa_damper_sch: nil,
                                   fan_efficiency: 0.62,
                                   fan_motor_efficiency: 0.9,
-                                  fan_pressure_rise: 4.0,
+                                  fan_pressure_rise: nil,
                                   min_sys_airflow_ratio: :autosize,
                                   vav_sizing_option: 'Coincident',
                                   econo_ctrl_mthd: nil)
@@ -601,7 +601,7 @@ module OpenstudioStandards
     # @param oa_damper_sch [OpenStudio::Model::Schedule] OpenStudio Schedule object for the OA damper schedule. Defaults to always on if nil.
     # @param fan_efficiency [Double] fan total efficiency, including motor and impeller
     # @param fan_motor_efficiency [Double] fan motor efficiency
-    # @param fan_pressure_rise [Double] fan pressure rise, inH2O
+    # @param fan_pressure_rise [Double, nil] fan pressure rise, inH2O; nil takes that of the packaged fan preset
     # @param min_sys_airflow_ratio [Double, Symbol] central heating maximum system air flow ratio;
     #   :autosize (the default) or a number to pin it. See model_add_vav_reheat.
     # @return [OpenStudio::Model::AirLoopHVAC] the resulting VAV air loop
@@ -613,7 +613,7 @@ module OpenstudioStandards
                                      oa_damper_sch: nil,
                                      fan_efficiency: 0.62,
                                      fan_motor_efficiency: 0.9,
-                                     fan_pressure_rise: 4.0,
+                                     fan_pressure_rise: nil,
                                      min_sys_airflow_ratio: :autosize)
       Composers.vav_pfp_boxes(model,
                               thermal_zones,
@@ -680,7 +680,7 @@ module OpenstudioStandards
     # @param oa_damper_sch [OpenStudio::Model::Schedule] OpenStudio Schedule object for the OA damper schedule. Defaults to always on if nil.
     # @param fan_efficiency [Double] fan total efficiency, including motor and impeller
     # @param fan_motor_efficiency [Double] fan motor efficiency
-    # @param fan_pressure_rise [Double] fan pressure rise, inH2O
+    # @param fan_pressure_rise [Double, nil] fan pressure rise, inH2O; nil takes that of the packaged fan preset
     # @param min_sys_airflow_ratio [Double, Symbol] central heating maximum system air flow ratio;
     #   :autosize (the default) or a number to pin it. See model_add_vav_reheat.
     # @return [OpenStudio::Model::AirLoopHVAC] the resulting VAV air loop
@@ -692,7 +692,7 @@ module OpenstudioStandards
                                       oa_damper_sch: nil,
                                       fan_efficiency: 0.62,
                                       fan_motor_efficiency: 0.9,
-                                      fan_pressure_rise: 4.0,
+                                      fan_pressure_rise: nil,
                                       min_sys_airflow_ratio: :autosize)
       Composers.pvav_pfp_boxes(model,
                                thermal_zones,
@@ -717,7 +717,7 @@ module OpenstudioStandards
     # @param oa_damper_sch [OpenStudio::Model::Schedule] OpenStudio Schedule object for the OA damper schedule. Defaults to always on if nil.
     # @param fan_efficiency [Double] fan total efficiency, including motor and impeller
     # @param fan_motor_efficiency [Double] fan motor efficiency
-    # @param fan_pressure_rise [Double] fan pressure rise, inH2O
+    # @param fan_pressure_rise [Double, nil] fan pressure rise, inH2O; nil takes that of the packaged fan preset
     # @return [OpenStudio::Model::AirLoopHVAC] the resulting packaged VAV air loop
     def self.model_add_cav(model,
                            thermal_zones,
@@ -728,7 +728,7 @@ module OpenstudioStandards
                            oa_damper_sch: nil,
                            fan_efficiency: 0.62,
                            fan_motor_efficiency: 0.9,
-                           fan_pressure_rise: 4.0)
+                           fan_pressure_rise: nil)
       Composers.cav(model,
                     thermal_zones,
                     system_name: system_name,
@@ -1044,7 +1044,7 @@ module OpenstudioStandards
     # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] array of zones to connect to this system
     # @param hvac_op_sch [OpenStudio::Model::Schedule] OpenStudio Schedule object for the HVAC Operating Schedule. Defaults to always on if nil.
     # @param fan_control_type [String] valid choices are OnOff, ConstantVolume, VariableVolume
-    # @param fan_pressure_rise [Double] fan pressure rise, inH2O
+    # @param fan_pressure_rise [Double, nil] fan pressure rise, inH2O; nil takes that of the packaged fan preset
     # @param heating_type [String] valid choices are NaturalGas, Gas, Electricity, Electric, DistrictHeating, DistrictHeatingWater, DistrictHeatingSteam
     # @param hot_water_loop [OpenStudio::Model::PlantLoop] hot water loop to connect to the heating coil
     # @param rated_inlet_water_temperature [Double] rated inlet water temperature in degrees Fahrenheit, default is 180F
@@ -1056,7 +1056,7 @@ module OpenstudioStandards
                                   thermal_zones,
                                   hvac_op_sch: nil,
                                   fan_control_type: 'ConstantVolume',
-                                  fan_pressure_rise: 0.2,
+                                  fan_pressure_rise: nil,
                                   heating_type: nil,
                                   hot_water_loop: nil,
                                   rated_inlet_water_temperature: 180.0,
@@ -2724,7 +2724,6 @@ module OpenstudioStandards
         OpenstudioStandards::HVAC.model_add_unitheater(model, zones,
                                                        hvac_op_sch: nil,
                                                        fan_control_type: 'ConstantVolume',
-                                                       fan_pressure_rise: 0.2,
                                                        heating_type: main_heat_fuel)
 
       when 'High Temp Radiant'
@@ -2814,8 +2813,7 @@ module OpenstudioStandards
                                                        hot_water_loop: hot_water_loop,
                                                        chilled_water_loop: chilled_water_loop,
                                                        fan_efficiency: 0.62,
-                                                       fan_motor_efficiency: 0.9,
-                                                       fan_pressure_rise: 4.0)
+                                                       fan_motor_efficiency: 0.9)
 
       when 'VAV No Reheat'
         case main_heat_fuel
@@ -2844,8 +2842,7 @@ module OpenstudioStandards
                                                        hot_water_loop: hot_water_loop,
                                                        chilled_water_loop: chilled_water_loop,
                                                        fan_efficiency: 0.62,
-                                                       fan_motor_efficiency: 0.9,
-                                                       fan_pressure_rise: 4.0)
+                                                       fan_motor_efficiency: 0.9)
 
       when 'VAV Gas Reheat'
         if air_loop_cooling_type == 'Water'
@@ -2859,8 +2856,7 @@ module OpenstudioStandards
                                                        reheat_type: 'NaturalGas',
                                                        chilled_water_loop: chilled_water_loop,
                                                        fan_efficiency: 0.62,
-                                                       fan_motor_efficiency: 0.9,
-                                                       fan_pressure_rise: 4.0)
+                                                       fan_motor_efficiency: 0.9)
 
       when 'PVAV Reheat'
         case main_heat_fuel
@@ -2906,8 +2902,7 @@ module OpenstudioStandards
         OpenstudioStandards::HVAC.model_add_pvav_pfp_boxes(model, zones,
                                                            chilled_water_loop: chilled_water_loop,
                                                            fan_efficiency: 0.62,
-                                                           fan_motor_efficiency: 0.9,
-                                                           fan_pressure_rise: 4.0)
+                                                           fan_motor_efficiency: 0.9)
 
       when 'VAV PFP Boxes'
         chilled_water_loop = OpenstudioStandards::HVAC.model_get_or_add_chilled_water_loop(model, cool_fuel,
@@ -2915,8 +2910,7 @@ module OpenstudioStandards
         OpenstudioStandards::HVAC.model_add_pvav_pfp_boxes(model, zones,
                                                            chilled_water_loop: chilled_water_loop,
                                                            fan_efficiency: 0.62,
-                                                           fan_motor_efficiency: 0.9,
-                                                           fan_pressure_rise: 4.0)
+                                                           fan_motor_efficiency: 0.9)
 
       when 'Water Source Heat Pumps'
         if (main_heat_fuel.include?('DistrictHeating') && cool_fuel == 'DistrictCooling') || (main_heat_fuel == 'AmbientLoop' && cool_fuel == 'AmbientLoop')

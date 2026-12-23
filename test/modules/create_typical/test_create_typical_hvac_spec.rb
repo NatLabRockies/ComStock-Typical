@@ -117,6 +117,17 @@ class TestCreateTypicalHVACSpec < Minitest::Test
     refute(build(model, spec, __method__))
   end
 
+  # A key nothing reads fails the build, unless the caller asks for one that is not strict.
+  def test_the_spec_is_built_strictly_by_default
+    spec = psz_ac_spec
+    spec['air_system_info'][0]['design_info']['no_such_key'] = 1.0
+    model = office_model
+    refute(@create.add_hvac_from_spec(model, spec))
+    assert_empty(model.getAirLoopHVACs, 'what the failed build added is removed')
+    assert(@create.add_hvac_from_spec(model, spec, strict: false))
+    assert_equal(5, model.getAirLoopHVACs.size)
+  end
+
   def test_spec_and_user_mapping_are_exclusive
     mapping = { 'systems' => [] }
     refute(build(office_model, psz_ac_spec, __method__, user_hvac_mapping: mapping))

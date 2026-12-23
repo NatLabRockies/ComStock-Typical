@@ -10,11 +10,13 @@ module OpenstudioStandards
     module ZoneBuilder
       extend CheckedSetters
 
-      # Air terminal types this builder can create so far.
+      # Air terminal types this builder can create, which are those the schema lists.
       SUPPORTED_TERMINALS = [
         'AirTerminalSingleDuctConstantVolumeNoReheat',
         'AirTerminalSingleDuctVAVNoReheat',
         'AirTerminalSingleDuctVAVReheat',
+        'AirTerminalSingleDuctVAVHeatAndCoolNoReheat',
+        'AirTerminalSingleDuctVAVHeatAndCoolReheat',
         'AirTerminalSingleDuctConstantVolumeReheat',
         'AirTerminalSingleDuctParallelPIUReheat',
         'AirTerminalSingleDuctSeriesPIUReheat',
@@ -180,7 +182,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::StraightComponent] the terminal
       def self.attach_terminal(zone, spec, context)
         info = spec[:air_terminal_info]
-        terminal = build_terminal(info, context)
+        terminal = SpecError.at(info) { build_terminal(info, context) }
         Metadata.record(terminal, info)
         air_loop = context.air_loop(spec[:air_loop_name], zone: zone)
         checked(air_loop).addBranchForZone(zone, terminal)
@@ -229,6 +231,10 @@ module OpenstudioStandards
             apply_vav_fields(OpenStudio::Model::AirTerminalSingleDuctVAVNoReheat.new(context.model, schedule), info, context)
           when 'AirTerminalSingleDuctVAVReheat'
             apply_vav_fields(OpenStudio::Model::AirTerminalSingleDuctVAVReheat.new(context.model, schedule, reheat_coil(info, context)), info, context)
+          when 'AirTerminalSingleDuctVAVHeatAndCoolNoReheat'
+            apply_heat_and_cool_fields(OpenStudio::Model::AirTerminalSingleDuctVAVHeatAndCoolNoReheat.new(context.model), schedule, info, context)
+          when 'AirTerminalSingleDuctVAVHeatAndCoolReheat'
+            apply_heat_and_cool_fields(OpenStudio::Model::AirTerminalSingleDuctVAVHeatAndCoolReheat.new(context.model, reheat_coil(info, context)), schedule, info, context)
           when 'AirTerminalSingleDuctConstantVolumeReheat'
             OpenStudio::Model::AirTerminalSingleDuctConstantVolumeReheat.new(context.model, schedule, reheat_coil(info, context))
           when 'AirTerminalSingleDuctParallelPIUReheat'
@@ -244,7 +250,7 @@ module OpenstudioStandards
 
         apply_terminal_common(terminal, info)
         apply_minimum_airflow(terminal, info)
-        apply_reheat_water_flows(terminal, info) if %w[AirTerminalSingleDuctVAVReheat AirTerminalSingleDuctConstantVolumeReheat].include?(type)
+        apply_reheat_water_flows(terminal, info) if %w[AirTerminalSingleDuctVAVReheat AirTerminalSingleDuctVAVHeatAndCoolReheat AirTerminalSingleDuctConstantVolumeReheat].include?(type)
         apply_piu_flows(terminal, info) if type.end_with?('PIUReheat')
         terminal
       end
@@ -530,6 +536,34 @@ module OpenstudioStandards
         end
         checked(terminal, 'vav.min_turndown_schedule').setMinimumAirFlowTurndownSchedule(context.schedule(vav[:min_turndown_schedule])) if vav[:min_turndown_schedule]
         apply_vav_heating_flow(terminal, info, vav)
+        terminal
+      end
+
+      # Apply the availability schedule and the VAV fields of a heat and cool terminal, whose damper
+      # opens from the minimum for heating as it does for cooling. It has fewer fields than the other
+      # VAV terminals: the minimum air flow fraction, its turndown schedule and, with reheat, the
+      # maximum reheat air temperature. Any other key of the vav block is left unread, so the build
+      # reports it.
+      #
+      # @param terminal [OpenStudio::Model::StraightComponent] the heat and cool terminal
+      # @param schedule [OpenStudio::Model::Schedule] the availability schedule
+      # @param info [Hash] the air_terminal_info spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::StraightComponent] the terminal
+      # @raise [ArgumentError] when the maximum reheat air temperature is given without reheat
+      def self.apply_heat_and_cool_fields(terminal, schedule, info, context)
+        checked(terminal, 'schedule_name').setAvailabilitySchedule(schedule)
+        vav = info[:vav] || {}
+        checked(terminal, 'vav.min_flow_frac').setZoneMinimumAirFlowFraction(vav[:min_flow_frac]) if vav[:min_flow_frac]
+        checked(terminal, 'vav.min_turndown_schedule').setMinimumAirFlowTurndownSchedule(context.schedule(vav[:min_turndown_schedule])) if vav[:min_turndown_schedule]
+        max_reheat = Quantities.resolve(vav, 'max_reheat_air_temp', :temperature)
+        return terminal if max_reheat.nil?
+
+        unless terminal.respond_to?(:setMaximumReheatAirTemperature)
+          raise ArgumentError, "vav.max_reheat_air_temp cannot apply: air terminal type '#{info[:air_terminal_type]}' has no reheat"
+        end
+
+        checked(terminal, 'vav.max_reheat_air_temp').setMaximumReheatAirTemperature(max_reheat)
         terminal
       end
 

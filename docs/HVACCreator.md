@@ -42,6 +42,38 @@ that would not take effect:
 - **Unread keys raise.** A key no builder read has no effect on the model, so the build is
   refused, listing every such key by its spec path. See [Keys no builder read](#keys-no-builder-read).
 
+`apply_hvac` builds non-strict unless it is asked; a spec given to
+`create_typical_building_from_model` is built strictly unless it is not
+(see [Building a typical model from a spec](#building-a-typical-model-from-a-spec)).
+
+## Checking a spec first
+
+```ruby
+check = OpenstudioStandards::HVAC.check_hvac_spec(model, spec)
+check[:valid]          # => false
+check[:errors]         # => ["plant_loop_info[1].supply_branches[0][0]: OpenStudio rejected -0.8 for ...", ...]
+check[:warnings]       # => []
+check[:schema_checked] # => false when json_schemer is not installed
+```
+
+A build stops at its first error. `check_hvac_spec` builds the spec in a copy of the model, goes on
+past each error, and returns them all, each with its spec path; the model itself is not changed.
+After an entry fails, its components are built one at a time, so two bad coils in one air system are
+two errors. The check is for a strict build unless it is given `strict: false`, when what only a
+strict build refuses is listed under `:warnings`.
+
+A malformed spec (an unknown `obj_type`, a missing name, a reference to nothing) is not built, so
+its report holds the structural and schema errors only, and correcting those can bring up others.
+An entry that uses a system that failed can fail because of it.
+
+## When a build fails
+
+A build that raises removes the objects it had added, so the corrected spec can be applied to the
+same model under the same names. It does not undo changes to objects that were there before: a zone
+it moved to a new air loop is not put back on the old one, and an air loop an `existing` entry
+changed stays changed. A schedule, curve or construction it added that the model now uses is left,
+since the object using it would be left without one. Where that matters, check the spec first.
+
 ## What fails any build
 
 Whether strict or not, a value or connection OpenStudio refuses raises. Most OpenStudio setters
@@ -87,7 +119,7 @@ context = OpenstudioStandards::HVAC.apply_hvac(model, spec)
 context.unread_keys # => ["air_system_info[0].design_info.some_key"]
 ```
 
-A strict build raises on them; a normal build logs them at Info and carries on. An object nothing
+A strict build raises on them; a normal build logs a warning and carries on. An object nothing
 read is listed once, by its own path. Keys set to null are skipped, as is the top-level
 `apply_standard_sizing_and_controls`, which is addressed to the caller.
 
@@ -238,6 +270,13 @@ composers reuse some names (a packaged unit's two `No Heat` coils, a setpoint ma
 shared by every loop of a kind), as the methods they replace did, and their models are pinned
 to those methods' output. So a composer's spec is one a strict build accepts except for those
 names.
+
+The name of a system is held to more than that. Any build, strict or not, refuses a loop, dedicated
+outdoor air system or condensing unit whose name is taken in the model. Applying a spec twice would
+otherwise build `AHU 1` beside `AHU` and move the zones to it. To change an air loop that is in the
+model, give its entry `existing: true`: it then takes `design_info`, `controls` and `availability`,
+and no `supply_components`. A caller that means to add a second system of the same name can pass
+`allow_name_reuse: true`, as the system composers do.
 
 A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
 model, which is how a spec can extend a model that already has systems in it. A name found there
@@ -755,9 +794,9 @@ disconnected; the system sections place it. The builder lives in the component's
 
 A component may carry a `preset`, which selects a packaged set of performance data rather than
 spelling out coefficients. The preset applies first and every explicit key in the spec applies on
-top of it. One documented exception: a fan preset's pressure rise wins over `pressure_rise_*`, and
-only `pressure_rise_override_*` replaces it. The packaged presets are data under
-`hvac/components/data/`:
+top of it, a fan's pressure rise included (`pressure_rise_override_*` is an older name of
+`pressure_rise_*`). The schema lists the preset names of each component type that takes one. The
+packaged presets are data under `hvac/components/data/`:
 
 | File | Presets for |
 | --- | --- |
@@ -868,9 +907,10 @@ one of them). `max_secondary_airflow_*` is a parallel unit's fan flow; a series 
 all of its air, which is `max_airflow_*`. The minimum primary flow is a fraction of the maximum:
 `min_primary_airflow_frac`, or `min_primary_airflow_*` as a flow, which is divided by the maximum.
 
-Three terminal types in the schema's list are not built yet and are refused by name:
-`AirTerminalSingleDuctVAVHeatAndCoolNoReheat`, `AirTerminalSingleDuctVAVHeatAndCoolReheat` and
-`AirTerminalDualDuctVAVOutdoorAir`.
+A **heat and cool VAV terminal** (`AirTerminalSingleDuctVAVHeatAndCoolNoReheat` and
+`AirTerminalSingleDuctVAVHeatAndCoolReheat`) opens its damper from the minimum for heating as it does
+for cooling, as on a variable speed heat pump rooftop unit. Of the `vav` block it takes
+`min_flow_frac`, `min_turndown_schedule` and, with reheat, `max_reheat_air_temp_*`.
 
 ## Low temperature radiant systems
 
@@ -924,7 +964,7 @@ or zone occupancy control in a zone with no people.
 spec in place of a system type (`hvac_system_type`) or a user mapping (`user_hvac_mapping`, which
 cannot be given with it), at the point in the build where those would add HVAC: after the
 geometry, loads and thermostats, so zone group selectors select the zones the geometry tagged.
-`hvac_strict: true` builds it strictly.
+It is built [strictly](#strict-builds) unless `hvac_strict: false` is given.
 
 Two things then follow from the spec rather than from the template:
 
@@ -956,7 +996,12 @@ other than what was asked:
 | `model_add_high_temp_radiant` with `heating_type: 'Electric'` | `'Electric'` is not an OpenStudio fuel; the heater stayed on natural gas | Builds the heater on electricity |
 | `model_add_split_ac` with a cycling fan (the default) | Added a `FanOnOff` to the air loop, which only accepts it inside a unitary system; the system had no supply fan | Wraps the fan and coils in a unitary system controlled from the first zone |
 
-`model_add_unitheater` is unchanged: its default `fan_control_type: 'ConstantVolume'` is not an
+`model_add_vav_reheat`, `model_add_cav`, `model_add_vav_pfp_boxes`, `model_add_pvav_pfp_boxes` and
+`model_add_unitheater` took a `fan_pressure_rise` and ignored it, since the packaged fan preset's
+applied. A pressure rise the caller gives is now the fan's. The default is nil, for the preset's, so
+a call that gives none builds the same fan as before.
+
+`model_add_unitheater` is otherwise unchanged: its default `fan_control_type: 'ConstantVolume'` is not an
 OpenStudio fan control type and always built `OnOff`, which the composer now sets explicitly.
 
 One method is not a translation at all: `model_add_low_temp_radiant` still builds everything

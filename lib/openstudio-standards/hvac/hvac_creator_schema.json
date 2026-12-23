@@ -296,12 +296,13 @@
       "type": "object",
       "description": "Fields shared by all fan component types. Mixed into the fan hashes; carries no unevaluatedProperties of its own.",
       "properties": {
+        "preset": { "type": "string", "description": "Packaged fan. Selects the fan class (on/off, constant or variable volume) and supplies the efficiencies, pressure rise and fan curve; a value stated beside it replaces the packaged one", "enum": ["CRAC_CAV_fan", "CRAC_Cycling_fan", "CRAC_VAV_fan", "Constant_DOAS_Fan", "ERV_Exhaust_fan", "ERV_Supply_Fan", "Evap_Cooler_Supply_Fan", "Fan_Coil_Fan", "Fan_Coil_VarSpeed_Fan", "Hospital_CAV_Sytem_Fan", "Minisplit_HP_Fan", "PFP_Fan", "PSZ_VAV_Fan", "PTAC_CAV_Fan", "PTAC_Cycling_Fan", "Packaged_RTU_SZ_AC_CAV_Fan", "Packaged_RTU_SZ_AC_CAV_OnOff_Fan", "Packaged_RTU_SZ_AC_Cycling_Fan", "Residential_HVAC_Fan", "Split_AC_CAV_Fan", "Split_AC_Cycling_Fan", "Unit_Heater_Fan", "VAV_System_Fan", "PSZ_VAV_System_Fan", "VAV_default", "Variable_DOAS_Fan", "WSHP_Fan", "Window_AC_Supply_Fan"] },
         "fan_total_eff": { "type": "number", "description": "Fan total efficiency (0-1)" },
         "motor_eff": { "type": "number", "description": "Motor efficiency (0-1)", "default": 0.9 },
         "motor_airstream_frac": { "type": "number", "description": "Fraction of motor heat entering the airstream (0-1)", "default": 1.0 },
-        "pressure_rise_inh2o": { "type": "number", "description": "Fan pressure rise (in. H2O)" },
-        "pressure_rise_override_inh2o": { "type": "number", "description": "Explicit fan pressure rise (in. H2O), replacing the pressure rise a preset carries. Use this rather than pressure_rise when the fan takes a preset, whose packaged pressure rise otherwise wins." },
-        "pressure_rise_override_pa": { "type": "number", "description": "Explicit fan pressure rise (Pa) set after a preset fan is built" },
+        "pressure_rise_inh2o": { "type": "number", "description": "Fan pressure rise (in. H2O). Replaces the pressure rise of a preset" },
+        "pressure_rise_override_inh2o": { "type": "number", "description": "Older name of pressure_rise_inh2o, which it replaces when both are given" },
+        "pressure_rise_override_pa": { "type": "number", "description": "Older name of pressure_rise_pa, which it replaces when both are given" },
         "pressure_rise_pa": { "type": "number", "description": "Fan pressure rise (Pa)" },
         "max_airflow_cfm": { "type": "number", "description": "Maximum air flow rate (CFM)" },
         "max_airflow_m3s": { "type": "number", "description": "Maximum air flow rate (m3/s)" },
@@ -400,7 +401,13 @@
 
     "airLoop": {
       "type": "object",
-      "required": ["name", "supply_components"],
+      "required": ["name"],
+      "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
+      "then": {
+        "description": "An air loop already in the model takes design_info, controls and availability. The keys that build a system are for a new one.",
+        "not": { "anyOf": [{ "required": ["supply_components"] }, { "required": ["supply_inlet_components"] }, { "required": ["return_components"] }, { "required": ["relief_components"] }, { "required": ["oa_components"] }, { "required": ["oa_control"] }, { "required": ["zone_group"] }] }
+      },
+      "else": { "required": ["supply_components"] },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string", "description": "Name of the air loop" },
@@ -747,7 +754,6 @@
             "AirTerminalSingleDuctVAVHeatAndCoolReheat",
             "AirTerminalSingleDuctInletSideMixer",
             "AirTerminalSingleDuctConstantVolumeChilledBeam",
-            "AirTerminalDualDuctVAVOutdoorAir",
             "AirTerminalSingleDuctSeriesPIUReheat",
             "AirTerminalSingleDuctParallelPIUReheat"
           ]
@@ -765,7 +771,7 @@
         "vav": {
           "type": "object",
           "unevaluatedProperties": false,
-          "description": "Fields for VAV terminals.",
+          "description": "Fields for VAV terminals. A heat and cool terminal takes min_flow_frac, min_turndown_schedule and, with reheat, max_reheat_air_temp only.",
           "properties": {
             "min_flow_frac": { "type": "number", "description": "Constant minimum air flow fraction (0-1)" },
             "min_flow_input_method": { "type": "string", "enum": ["Constant", "Scheduled", "FixedFlowRate"], "description": "Zone minimum air flow input method" },
@@ -851,7 +857,7 @@
           "then": { "required": ["chilled_beam"] }
         },
         {
-          "if": { "required": ["air_terminal_type"], "properties": { "air_terminal_type": { "not": { "enum": ["AirTerminalSingleDuctVAVReheat", "AirTerminalSingleDuctVAVNoReheat", "AirTerminalSingleDuctVAVHeatAndCoolNoReheat", "AirTerminalSingleDuctVAVHeatAndCoolReheat", "AirTerminalDualDuctVAVOutdoorAir"] } } } },
+          "if": { "required": ["air_terminal_type"], "properties": { "air_terminal_type": { "not": { "enum": ["AirTerminalSingleDuctVAVReheat", "AirTerminalSingleDuctVAVNoReheat", "AirTerminalSingleDuctVAVHeatAndCoolNoReheat", "AirTerminalSingleDuctVAVHeatAndCoolReheat"] } } } },
           "then": { "not": { "required": ["vav"] } }
         },
         {
@@ -1047,7 +1053,7 @@
         "name": { "type": "string" },
         "metadata": { "$ref": "#/$defs/metadata" },
         "schedule_name": { "type": "string", "description": "Availability schedule name. Resolves the AlwaysOn and AlwaysOff sentinels. Defaults to AlwaysOn." },
-        "preset": { "type": "string", "description": "Named preset resolved against the packaged data for this component type (for example a fan preset, a DX curve set, or a chiller library entry). Applies preset property values before any explicit values below." },
+        "preset": { "type": "string", "description": "Packaged data for this component type: a fan, or the curve set and rated values of a DX or water-to-air coil. The type lists its names; a type that lists none takes no preset. Values stated beside it replace the packaged ones." },
         "role": { "type": "string", "enum": ["supplemental"], "description": "Sub-component role override within a unitary system: supplemental forces the coil to be the supplemental heater regardless of list position." },
         "branch": { "type": "string", "description": "For DualDuct air loops: which branch to place the component on (Main, OA, or the bypass branch label)." },
         "equipment_list_position": { "$ref": "#/$defs/equipment_list_position", "description": "Placement within the zone equipment list, when this component is zone equipment." }
@@ -1111,7 +1117,8 @@
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating"] } } }, "then": { "$ref": "#/$defs/hpPlantLoopEIRObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating"] } } }, "then": { "$ref": "#/$defs/hpWWEFObj" } },
         { "if": { "properties": { "obj_type": { "const": "ThermalStorageIceDetailed" } } }, "then": { "$ref": "#/$defs/iceStorageObj" } },
-        { "if": { "properties": { "obj_type": { "const": "ZoneHVACIdealLoadsAirSystem" } } }, "then": { "$ref": "#/$defs/idealAirLoadsObj" } }
+        { "if": { "properties": { "obj_type": { "const": "ZoneHVACIdealLoadsAirSystem" } } }, "then": { "$ref": "#/$defs/idealAirLoadsObj" } },
+        { "if": { "properties": { "obj_type": { "not": { "enum": ["FanOnOff", "FanConstantVolume", "FanVariableVolume", "FanSystemModel", "CoilCoolingDXSingleSpeed", "CoilCoolingDXTwoSpeed", "CoilHeatingDXSingleSpeed", "CoilCoolingWaterToAirHeatPump", "CoilHeatingWaterToAirHeatPump"] } } } }, "then": { "not": { "required": ["preset"] } } }
       ]
     },
 
@@ -1174,6 +1181,7 @@
       "description": "CoilCoolingDXSingleSpeed. Default performance curves are supplied by the SDK; cap_ft overrides the total cooling capacity as a function of temperature.",
       "allOf": [ { "$ref": "#/$defs/dx_rated_performance" } ],
       "properties": {
+        "preset": { "type": "string", "description": "Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default", "Heat Pump", "PSZ-AC", "Window AC", "Residential Central AC", "Residential Central ASHP", "Split AC", "PTAC"] },
         "sens_heat_ratio": { "type": "number", "description": "Rated sensible heat ratio. Default 0.69." },
         "cap_ft": { "$ref": "#/$defs/curveRef", "description": "Total cooling capacity as a function of temperature curve override" },
         "condenser_type": { "type": "string", "enum": ["AirCooled", "EvaporativelyCooled"], "description": "Condenser type" },
@@ -1336,6 +1344,7 @@
     "coilDXTwoStageObj": {
       "description": "CoilCoolingDXTwoSpeed and CoilCoolingDXTwoStageWithHumidityControlMode.",
       "properties": {
+        "preset": { "type": "string", "description": "CoilCoolingDXTwoSpeed only. Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default", "Residential Minisplit HP", "PSZ-AC", "Split AC", "PTAC"] },
         "ls_rated_capacity_btuh": { "type": "number", "description": "Low-speed rated capacity (Btu/h)" },
         "ls_rated_capacity_w": { "type": "number" },
         "ls_rated_cop": { "type": "number" },
@@ -1364,6 +1373,7 @@
       "description": "CoilCoolingWaterToAirHeatPump and CoilCoolingWaterToAirHeatPumpVariableSpeed.",
       "required": ["plant_loop_name"],
       "properties": {
+        "preset": { "type": "string", "description": "CoilCoolingWaterToAirHeatPump only. Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default"] },
         "plant_loop_name": { "type": "string" },
         "air_flow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "air_flow_m3s": { "type": "number" },
@@ -1416,6 +1426,7 @@
       "description": "CoilHeatingDXSingleSpeed.",
       "allOf": [ { "$ref": "#/$defs/dx_rated_performance" } ],
       "properties": {
+        "preset": { "type": "string", "description": "Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default", "PSZ-AC", "Residential Central Air Source HP", "Residential Minisplit HP"] },
         "min_oadb_compressor_f": { "type": "number", "description": "Minimum outdoor dry-bulb for compressor operation (F)" },
         "min_oadb_compressor_c": { "type": "number" },
         "max_oadb_defrost_f": { "type": "number", "description": "Maximum outdoor dry-bulb for defrost operation (F)" },
@@ -1458,6 +1469,7 @@
       "description": "CoilHeatingWaterToAirHeatPump.",
       "required": ["plant_loop_name"],
       "properties": {
+        "preset": { "type": "string", "description": "Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default"] },
         "plant_loop_name": { "type": "string" },
         "air_flow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "air_flow_m3s": { "type": "number" },

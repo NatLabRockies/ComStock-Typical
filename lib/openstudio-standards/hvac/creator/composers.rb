@@ -73,7 +73,7 @@ module OpenstudioStandards
           controls: [{ spm_type: 'Scheduled', name: "#{name} Setpoint Manager", spm_sch_name: temp_schedule_name }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
         context.plant_loop(name)
       end
 
@@ -203,7 +203,7 @@ module OpenstudioStandards
         end
         add_waterside_economizer(loop_spec, condenser_water_loop, waterside_economizer)
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
         context.plant_loop(loop_spec[:name])
       end
 
@@ -421,7 +421,7 @@ module OpenstudioStandards
           }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
         loop = context.plant_loop(name)
 
         # Imperative tail: the 90.1 approach-temperature sizing reads the model's design days, which
@@ -553,7 +553,7 @@ module OpenstudioStandards
           ]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
         context.plant_loop(name)
       end
 
@@ -701,7 +701,7 @@ module OpenstudioStandards
           zone_specs << psz_zone_spec(loop_name, zone.name.to_s)
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -877,7 +877,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -967,8 +967,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
-      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
+      # @param fan_pressure_rise [Double, nil] fan pressure rise (in H2O); nil takes that of the packaged
+      #   preset the fan is built from
       # @param min_sys_airflow_ratio [Double, Symbol] central heating maximum system air flow ratio, the
       #   fraction of the cooling design flow the central heating coil is sized to heat; :autosize (the
       #   default) lets EnergyPlus derive it from the zones' heating design flows, a number pins it
@@ -986,7 +986,7 @@ module OpenstudioStandards
                           oa_damper_sch: nil,
                           fan_efficiency: 0.62,
                           fan_motor_efficiency: 0.9,
-                          fan_pressure_rise: 4.0,
+                          fan_pressure_rise: nil,
                           min_sys_airflow_ratio: :autosize,
                           vav_sizing_option: 'Coincident',
                           econo_ctrl_mthd: nil)
@@ -1001,7 +1001,7 @@ module OpenstudioStandards
                                                                         name: supply_sch, schedule_type_limit: 'Temperature')
 
         main_heat = vav_main_heating_coil(loop_name, heating_type, hot_water_loop)
-        fan = { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan',
+        fan = { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan', **stated_pressure_rise(fan_pressure_rise),
                 fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
                 enduse_subcat: 'VAV System Fans', schedule_name: 'AlwaysOn' }
         economizer = { reset_min_db: true }
@@ -1022,8 +1022,17 @@ module OpenstudioStandards
         zone_specs = thermal_zones.map { |zone| vav_zone_spec(loop_name, zone.name.to_s, reheat_type, hot_water_loop) }
         zone_specs.each { |spec| (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s } if return_plenum
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
+      end
+
+      # The pressure rise key of a fan spec, for a composer whose caller may leave the pressure rise to
+      # the fan's preset.
+      #
+      # @param pressure_rise_inh2o [Double, nil] the pressure rise the caller states (in H2O)
+      # @return [Hash] the key, or nothing when the caller states none
+      def self.stated_pressure_rise(pressure_rise_inh2o)
+        pressure_rise_inh2o.nil? ? {} : { pressure_rise_inh2o: pressure_rise_inh2o }
       end
 
       # The main heating coil spec for a VAV reheat air handler: a hot-water coil when a hot water
@@ -1195,7 +1204,7 @@ module OpenstudioStandards
         zone_specs = thermal_zones.map { |zone| pvav_zone_spec(loop_name, zone.name.to_s, water_reheat, hot_water_loop, zn_htg_f) }
         zone_specs.each { |spec| (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s } if return_plenum
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -1235,8 +1244,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
-      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
+      # @param fan_pressure_rise [Double, nil] fan pressure rise (in H2O); nil takes that of the packaged
+      #   preset the fan is built from
       # @return [OpenStudio::Model::AirLoopHVAC] the created air loop
       def self.cav(model, thermal_zones,
                    system_name: nil,
@@ -1246,7 +1255,7 @@ module OpenstudioStandards
                    oa_damper_sch: nil,
                    fan_efficiency: 0.62,
                    fan_motor_efficiency: 0.9,
-                   fan_pressure_rise: 4.0)
+                   fan_pressure_rise: nil)
         raise ArgumentError, 'cav composer requires a hot water loop' if hot_water_loop.nil?
 
         loop_name = unique_air_loop_name(model, system_name || "#{thermal_zones.size} Zone CAV")
@@ -1269,7 +1278,7 @@ module OpenstudioStandards
           supply_components: [
             vav_cooling_coil(loop_name, chilled_water_loop),
             water_heating_coil("#{loop_name} Main Htg Coil", hot_water_loop, eat_f: 45.0, lat_f: 62.0),
-            { obj_type: 'FanConstantVolume', name: "#{loop_name} Fan", preset: 'Packaged_RTU_SZ_AC_CAV_Fan',
+            { obj_type: 'FanConstantVolume', name: "#{loop_name} Fan", preset: 'Packaged_RTU_SZ_AC_CAV_Fan', **stated_pressure_rise(fan_pressure_rise),
               fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
               enduse_subcat: 'CAV System Fans', schedule_name: 'AlwaysOn' }
           ],
@@ -1278,7 +1287,7 @@ module OpenstudioStandards
 
         zone_specs = thermal_zones.map { |zone| cav_zone_spec(loop_name, zone.name.to_s, hot_water_loop) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -1315,8 +1324,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule (unused, kept for signature parity)
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
-      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
+      # @param fan_pressure_rise [Double, nil] fan pressure rise (in H2O); nil takes that of the packaged
+      #   preset the fan is built from
       # @return [OpenStudio::Model::AirLoopHVAC] the created air loop
       def self.vav_pfp_boxes(model, thermal_zones,
                              system_name: nil,
@@ -1325,7 +1334,7 @@ module OpenstudioStandards
                              oa_damper_sch: nil,
                              fan_efficiency: 0.62,
                              fan_motor_efficiency: 0.9,
-                             fan_pressure_rise: 4.0,
+                             fan_pressure_rise: nil,
                              min_sys_airflow_ratio: :autosize)
         raise ArgumentError, 'vav_pfp_boxes composer requires a chilled water loop' if chilled_water_loop.nil?
 
@@ -1346,7 +1355,7 @@ module OpenstudioStandards
           supply_components: [
             { obj_type: 'CoilCoolingWater', name: "#{loop_name} Clg Coil", plant_loop_name: chilled_water_loop.name.get },
             { obj_type: 'CoilHeatingElectric', name: "#{loop_name} Htg Coil" },
-            { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan',
+            { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan', **stated_pressure_rise(fan_pressure_rise),
               fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
               enduse_subcat: 'VAV System Fans', schedule_name: 'AlwaysOn' }
           ],
@@ -1355,7 +1364,7 @@ module OpenstudioStandards
 
         zone_specs = thermal_zones.map { |zone| pfp_zone_spec(loop_name, zone.name.to_s) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -1373,8 +1382,8 @@ module OpenstudioStandards
       # @param oa_damper_sch [OpenStudio::Model::Schedule, nil] OA damper schedule
       # @param fan_efficiency [Double] fan total efficiency
       # @param fan_motor_efficiency [Double] fan motor efficiency
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O); accepted for signature parity and has
-      #   no effect: the fan is built from a packaged preset, whose pressure rise applies
+      # @param fan_pressure_rise [Double, nil] fan pressure rise (in H2O); nil takes that of the packaged
+      #   preset the fan is built from
       # @return [OpenStudio::Model::AirLoopHVAC] the created air loop
       def self.pvav_pfp_boxes(model, thermal_zones,
                               system_name: nil,
@@ -1383,7 +1392,7 @@ module OpenstudioStandards
                               oa_damper_sch: nil,
                               fan_efficiency: 0.62,
                               fan_motor_efficiency: 0.9,
-                              fan_pressure_rise: 4.0,
+                              fan_pressure_rise: nil,
                               min_sys_airflow_ratio: :autosize)
         loop_name = unique_air_loop_name(model, system_name || "#{thermal_zones.size} Zone PVAV with PFP Boxes and Reheat")
         op_sch = hvac_op_sch ? hvac_op_sch.name.get : 'AlwaysOn'
@@ -1404,7 +1413,7 @@ module OpenstudioStandards
           supply_components: [
             vav_cooling_coil(loop_name, chilled_water_loop),
             { obj_type: 'CoilHeatingElectric', name: "#{loop_name} Main Htg Coil" },
-            { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan',
+            { obj_type: 'FanVariableVolume', name: "#{loop_name} Fan", preset: 'VAV_System_Fan', **stated_pressure_rise(fan_pressure_rise),
               fan_total_eff: fan_efficiency, motor_eff: fan_motor_efficiency,
               enduse_subcat: 'VAV System Fans', schedule_name: 'AlwaysOn' }
           ],
@@ -1413,7 +1422,7 @@ module OpenstudioStandards
 
         zone_specs = thermal_zones.map { |zone| pfp_zone_spec(loop_name, zone.name.to_s) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -1479,7 +1488,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -1520,7 +1529,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -1673,7 +1682,7 @@ module OpenstudioStandards
 
         zone_specs = oa_zones.map { |zone| doas_zone_spec(loop_name, zone.name.to_s, doas_type, hot_water_loop, demand_control_ventilation, economizing, clg_f, htg_f, doas_control_strategy) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -1856,7 +1865,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -1962,7 +1971,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -2064,7 +2073,7 @@ module OpenstudioStandards
           spec
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -2138,7 +2147,7 @@ module OpenstudioStandards
           zone_specs << zone_spec
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -2255,7 +2264,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         ptac_names.map { |name| model.getZoneHVACPackagedTerminalAirConditionerByName(name).get }
       end
 
@@ -2331,7 +2340,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         pthp_names.map { |name| model.getZoneHVACPackagedTerminalHeatPumpByName(name).get }
       end
 
@@ -2346,7 +2355,8 @@ module OpenstudioStandards
       # @param hvac_op_sch [OpenStudio::Model::Schedule, nil] HVAC operating schedule (defaults to always on)
       # @param fan_control_type [String] the unit heater fan control type, 'OnOff' or 'Continuous'
       #   ('ConstantVolume', the legacy default, builds 'OnOff')
-      # @param fan_pressure_rise [Double] fan pressure rise (in H2O) — accepted for signature parity; the shared fan creator ignores it
+      # @param fan_pressure_rise [Double, nil] fan pressure rise (in H2O); nil takes that of the packaged
+      #   preset the fan is built from
       # @param heating_type [String] 'NaturalGas'/'Gas', 'Electricity'/'Electric', or a 'DistrictHeating*' type (with a hot water loop)
       # @param hot_water_loop [OpenStudio::Model::PlantLoop, nil] hot water loop for a water heating coil
       # @param rated_inlet_water_temperature [Double] rated inlet water temperature (F)
@@ -2357,7 +2367,7 @@ module OpenstudioStandards
       def self.unitheater(model, thermal_zones,
                           hvac_op_sch: nil,
                           fan_control_type: 'ConstantVolume',
-                          fan_pressure_rise: 0.2,
+                          fan_pressure_rise: nil,
                           heating_type: nil,
                           hot_water_loop: nil,
                           rated_inlet_water_temperature: 180.0,
@@ -2378,7 +2388,7 @@ module OpenstudioStandards
             zone_equipment: [{
               obj_type: 'ZoneHVACUnitHeater', name: unit_name, schedule_name: op_sch, control_type: control_type,
               components: [
-                { obj_type: 'FanConstantVolume', name: "#{zone.name} UnitHeater Fan", preset: 'Unit_Heater_Fan', schedule_name: op_sch },
+                { obj_type: 'FanConstantVolume', name: "#{zone.name} UnitHeater Fan", preset: 'Unit_Heater_Fan', **stated_pressure_rise(fan_pressure_rise), schedule_name: op_sch },
                 unitheater_heating_coil(zone.name.to_s, heating_type, hot_water_loop, op_sch,
                                         rated_inlet_water_temperature, rated_outlet_water_temperature,
                                         rated_inlet_air_temperature, rated_outlet_air_temperature)
@@ -2388,7 +2398,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         unit_names.map { |name| model.getZoneHVACUnitHeaterByName(name).get }
       end
 
@@ -2462,7 +2472,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         fcu_names.map { |name| model.getZoneHVACFourPipeFanCoilByName(name).get }
       end
 
@@ -2489,7 +2499,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [equipment] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         baseboard_names.map do |name|
           if hot_water_loop.nil?
             model.getZoneHVACBaseboardConvectiveElectricByName(name).get
@@ -2530,7 +2540,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         ac_names.map { |name| model.getZoneHVACPackagedTerminalAirConditionerByName(name).get }
       end
 
@@ -2566,7 +2576,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         wshp_names.map { |name| model.getZoneHVACWaterToAirHeatPumpByName(name).get }
       end
 
@@ -2633,7 +2643,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [equipment], zone_sizing: { htg_max_airflow_fraction: 1.0 } }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         ideal_names.map { |name| model.getZoneHVACIdealLoadsAirSystemByName(name).get }
       end
 
@@ -2689,7 +2699,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         radiant_names.map { |name| model.getZoneHVACHighTemperatureRadiantByName(name).get }
       end
 
@@ -2775,7 +2785,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
         context.air_loop(loop_name)
       end
 
@@ -2879,7 +2889,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -2968,7 +2978,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [equipment] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         erv_names.map { |name| model.getZoneHVACEnergyRecoveryVentilatorByName(name).get }
       end
 
@@ -3009,7 +3019,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
 
         # The legacy method creates a zone exhaust fan per zone and leaves it disconnected: it is in
         # the model but in no zone's equipment, so it does not run. Kept that way so the model is
@@ -3086,7 +3096,7 @@ module OpenstudioStandards
                       calling_managers: [{ name: 'EvapCoolerAvailabilityProgramCallingManager',
                                            calling_point: 'AfterPredictorAfterHVACManagers', program_names: program_names }] }]
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs, ems_info: ems_info })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs, ems_info: ems_info }, allow_name_reuse: true)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -3157,7 +3167,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         erv_names.map { |name| model.getZoneHVACEnergyRecoveryVentilatorByName(name).get }
       end
 
@@ -3196,7 +3206,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { vrf_info: vrf_info, zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { vrf_info: vrf_info, zone_info: zone_specs }, allow_name_reuse: true)
         [] # the legacy model_add_vrf never appends to its result array and returns it empty
       end
 
@@ -3252,7 +3262,7 @@ module OpenstudioStandards
           ]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
         context.plant_loop(name)
       end
 
@@ -3300,7 +3310,7 @@ module OpenstudioStandards
                        spm_hi_sch_name: high_sch, spm_lo_sch_name: low_sch }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] })
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
         context.plant_loop(name)
       end
 
@@ -3337,7 +3347,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [fan] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         fan_names.map { |name| model.getFanZoneExhaustByName(name).get }
       end
 
@@ -3368,7 +3378,7 @@ module OpenstudioStandards
                                ventilation_type: ventilation_type, schedule_name: schedule }.merge(profile)] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs })
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
         vent_names.map { |name| model.getZoneVentilationDesignFlowRateByName(name).get }
       end
 

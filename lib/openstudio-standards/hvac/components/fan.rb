@@ -264,13 +264,9 @@ module OpenstudioStandards
 
       # Build a fan from a packaged preset in data/fans.json. The preset selects the fan class (so it
       # wins over the spec's obj_type) and supplies the efficiencies, pressure rise, motor heat fraction
-      # and, for a variable volume fan, the part-load curve control type. The spec's fan_total_eff,
-      # motor_eff, motor_airstream_frac and enduse_subcat apply on top.
-      #
-      # The preset's pressure rise is not overridden by pressure_rise_inh2o or pressure_rise_pa: the
-      # schema documents that a preset's pressure rise wins over them, and the composers rely on it.
-      # pressure_rise_override_inh2o and pressure_rise_override_pa replace it. The preset's minimum
-      # flow fields are not applied either; the curve control type sets the minimum flow fraction.
+      # and, for a variable volume fan, the part-load curve control type. A value the spec states
+      # replaces the preset's, as it does on every other component with a preset. The preset's minimum
+      # flow fields are not applied; the curve control type sets the minimum flow fraction.
       #
       # @param spec [Hash] a fan spec with a preset
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
@@ -285,24 +281,16 @@ module OpenstudioStandards
 
         fan = OpenStudio::Model.const_get(klass).new(context.model)
         fan.setName(spec[:name]) if spec[:name]
-        efficiency = spec[:fan_total_eff] || data['fan_efficiency']
-        checked(fan).setFanEfficiency(efficiency) unless efficiency.nil?
+        checked(fan).setFanEfficiency(data['fan_efficiency']) unless data['fan_efficiency'].nil?
         checked(fan).setPressureRise(OpenStudio.convert(data['pressure_rise'], 'inH_{2}O', 'Pa').get) unless data['pressure_rise'].nil?
-        motor = spec[:motor_eff] || data['motor_efficiency']
-        checked(fan).setMotorEfficiency(motor) unless motor.nil?
-        airstream = spec[:motor_airstream_frac] || data['motor_in_airstream_fraction']
-        checked(fan).setMotorInAirstreamFraction(airstream) unless airstream.nil?
-        checked(fan).setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
+        checked(fan).setMotorEfficiency(data['motor_efficiency']) unless data['motor_efficiency'].nil?
+        checked(fan).setMotorInAirstreamFraction(data['motor_in_airstream_fraction']) unless data['motor_in_airstream_fraction'].nil?
         if klass == 'FanVariableVolume' && data['fan_curve'] && !OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: data['fan_curve'])
           raise ArgumentError, "fan preset '#{spec[:preset]}': fan curve '#{data['fan_curve']}' is not a recognized curve type"
         end
 
-        checked(fan).setPressureRise(OpenStudio.convert(spec[:pressure_rise_override_inh2o], 'inH_{2}O', 'Pa').get) if spec[:pressure_rise_override_inh2o]
-        checked(fan).setPressureRise(spec[:pressure_rise_override_pa]) if spec[:pressure_rise_override_pa]
-        # The packaged preset carries no flow rate, so an explicit maximum is applied here the same
-        # way {apply_fan_fields} applies it to a bare fan.
-        max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
-        checked(fan).setMaximumFlowRate(max_flow) unless max_flow.nil?
+        apply_fan_fields(fan, spec)
+        apply_fan_curve_type(fan, spec) if klass == 'FanVariableVolume'
         fan
       end
 
@@ -325,11 +313,21 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::FanVariableVolume] the fan
       def self.build_fan_variable_volume(spec, context)
         fan = apply_fan_fields(OpenStudio::Model::FanVariableVolume.new(context.model), spec)
-        # A named fan curve is a typed coefficient set: the key expands to power-curve coefficients.
-        if spec[:curve_type] && !OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: spec[:curve_type])
-          raise ArgumentError, "fan '#{spec[:name]}': curve_type '#{spec[:curve_type]}' is not a recognized curve type"
-        end
+        apply_fan_curve_type(fan, spec)
         fan
+      end
+
+      # Give a variable volume fan the fan curve its spec names, when it names one. A named fan curve
+      # is a typed coefficient set: the key expands to power-curve coefficients.
+      #
+      # @param fan [OpenStudio::Model::FanVariableVolume] the fan
+      # @param spec [Hash] the fan spec
+      # @return [void]
+      # @raise [ArgumentError] for a curve type not in data/fans.json
+      def self.apply_fan_curve_type(fan, spec)
+        return if spec[:curve_type].nil? || OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: spec[:curve_type])
+
+        raise ArgumentError, "fan '#{spec[:name]}': curve_type '#{spec[:curve_type]}' is not a recognized curve type"
       end
 
       # Design power comes from the most specific input given: an electric power (W), else a power
@@ -339,8 +337,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::FanSystemModel] the fan
       def self.build_fan_system_model(spec, context)
         fan = OpenStudio::Model::FanSystemModel.new(context.model)
-        # FanSystemModel has no preset, so an override pressure rise is simply the pressure rise.
-        pressure = Quantities.resolve(spec, 'pressure_rise_override', :pressure) || Quantities.resolve(spec, 'pressure_rise', :pressure)
+        pressure = fan_pressure_rise(spec)
         checked(fan).setDesignPressureRise(pressure) unless pressure.nil?
         checked(fan).setFanTotalEfficiency(spec[:fan_total_eff]) if spec[:fan_total_eff]
         if spec[:fan_power_w]
@@ -393,7 +390,7 @@ module OpenstudioStandards
         fan = OpenStudio::Model::FanZoneExhaust.new(context.model)
         checked(fan).setFanEfficiency(spec[:fan_total_eff]) if spec[:fan_total_eff]
         checked(fan).setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
-        pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
+        pressure = fan_pressure_rise(spec)
         checked(fan).setPressureRise(pressure) unless pressure.nil?
         max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
         checked(fan).setMaximumFlowRate(max_flow) unless max_flow.nil?
@@ -415,11 +412,21 @@ module OpenstudioStandards
         checked(fan).setMotorEfficiency(spec[:motor_eff]) if spec[:motor_eff]
         checked(fan).setMotorInAirstreamFraction(spec[:motor_airstream_frac]) if spec[:motor_airstream_frac]
         checked(fan).setEndUseSubcategory(spec[:enduse_subcat]) if spec[:enduse_subcat]
-        pressure = Quantities.resolve(spec, 'pressure_rise', :pressure)
+        pressure = fan_pressure_rise(spec)
         checked(fan).setPressureRise(pressure) unless pressure.nil?
         max_flow = Quantities.resolve(spec, 'max_airflow', :air_flow)
         checked(fan).setMaximumFlowRate(max_flow) unless max_flow.nil?
         fan
+      end
+
+      # The pressure rise a fan spec states. pressure_rise_override_* is the older name of
+      # pressure_rise_*, from when a preset's pressure rise won over the latter; it is still read, and
+      # read first.
+      #
+      # @param spec [Hash] the fan spec
+      # @return [Double, nil] the pressure rise (Pa), or nil when the spec states none
+      def self.fan_pressure_rise(spec)
+        Quantities.resolve(spec, 'pressure_rise_override', :pressure) || Quantities.resolve(spec, 'pressure_rise', :pressure)
       end
     end
   end

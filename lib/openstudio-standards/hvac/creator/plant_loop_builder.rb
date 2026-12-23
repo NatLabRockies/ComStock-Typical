@@ -21,7 +21,7 @@ module OpenstudioStandards
         return SteamLoopBuilder.build(spec, context) if SteamLoopBuilder.steam?(spec)
 
         loop = OpenStudio::Model::PlantLoop.new(context.model)
-        context.name_object(loop, spec[:name]) if spec[:name]
+        context.name_object(loop, spec[:name], system: true) if spec[:name]
         Metadata.record(loop, spec)
 
         apply_sizing(loop, spec[:design_info] || {})
@@ -353,10 +353,10 @@ module OpenstudioStandards
 
         # Built through the EMS builder so this pass creates its objects the same way a declared
         # ems_info section does, including its name-based reuse of sensors and actuators.
-        inlet_sensor = EmsBuilder.build_sensor({ name: "#{name} Inlet Temp Sensor",
+        inlet_sensor = EmsBuilder.build_sensor({ name: "#{name}_Inlet_Temp_Sensor",
                                                  variable: 'System Node Temperature',
                                                  keyname: loop.supplyInletNode.handle.to_s }, context)
-        actuator = EmsBuilder.build_actuator({ name: "#{name} Outlet Temp Actuator",
+        actuator = EmsBuilder.build_actuator({ name: "#{name}_Outlet_Temp_Actuator",
                                                component_name: schedule.name.get,
                                                component_type: 'Schedule:Constant',
                                                control_type: 'Schedule Value' }, context)
@@ -366,7 +366,7 @@ module OpenstudioStandards
           SET Tout = #{slope.round(2)} * Tin + #{intercept.round(1)}
           SET #{actuator.handle} = Tout
         EMS
-        program = EmsBuilder.build_program({ name: "#{name} Temperature Control", body: body }, context)
+        program = EmsBuilder.build_program({ name: "#{name}_Temperature_Control", body: body }, context)
 
         EmsBuilder.build_calling_manager({ name: "#{program.name.get} Calling Manager",
                                            calling_point: 'InsideHVACSystemIterationLoop',

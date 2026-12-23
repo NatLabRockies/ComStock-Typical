@@ -28,13 +28,29 @@ class TestHVACCreatorComponentFactory < Minitest::Test
     assert_in_delta(preset['motor_efficiency'], fan.motorEfficiency, 1e-6)
   end
 
-  # A preset's pressure rise wins over pressure_rise_*; only pressure_rise_override_* replaces it.
-  def test_fan_preset_pressure_rise_follows_the_documented_rule
-    preset_pa = OpenStudio.convert(OpenstudioStandards::HVAC::ComponentFactory.fan_presets.fetch('VAV_System_Fan')['pressure_rise'], 'inH_{2}O', 'Pa').get
-    fan = @factory.build({ obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan', pressure_rise_inh2o: 4.0 }, @ctx).to_FanVariableVolume.get
-    assert_in_delta(preset_pa, fan.pressureRise, 1e-3)
-    fan = @factory.build({ obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan', pressure_rise_override_inh2o: 4.0 }, @ctx).to_FanVariableVolume.get
-    assert_in_delta(OpenStudio.convert(4.0, 'inH_{2}O', 'Pa').get, fan.pressureRise, 1e-3)
+  # A value the spec states replaces the preset's, whichever way round the two are listed.
+  def test_stated_values_replace_those_of_a_fan_preset
+    preset = OpenstudioStandards::HVAC::ComponentFactory.fan_presets.fetch('VAV_System_Fan')
+    build = ->(**stated) { @factory.build({ obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan' }.merge(stated), @ctx).to_FanVariableVolume.get }
+    pa = ->(inh2o) { OpenStudio.convert(inh2o, 'inH_{2}O', 'Pa').get }
+
+    assert_in_delta(pa.call(preset['pressure_rise']), build.call.pressureRise, 1e-3, 'the preset applies when nothing is stated')
+    assert_in_delta(pa.call(6.0), build.call(pressure_rise_inh2o: 6.0).pressureRise, 1e-3)
+    assert_in_delta(750.0, build.call(pressure_rise_pa: 750.0).pressureRise, 1e-3)
+    assert_in_delta(pa.call(6.0), build.call(pressure_rise_override_inh2o: 6.0).pressureRise, 1e-3, 'the older name')
+    fan = build.call(fan_total_eff: 0.51, motor_eff: 0.83, motor_airstream_frac: 0.4, max_airflow_m3s: 2.0)
+    assert_equal([0.51, 0.83, 0.4, 2.0], [fan.fanEfficiency, fan.motorEfficiency, fan.motorInAirstreamFraction, fan.maximumFlowRate.get])
+
+    curve = 'Multi Zone VAV with Discharge Dampers'
+    bare = @factory.build({ obj_type: 'FanVariableVolume', curve_type: curve }, @ctx).to_FanVariableVolume.get
+    assert_in_delta(bare.fanPowerCoefficient2.get, build.call(curve_type: curve).fanPowerCoefficient2.get, 1e-9)
+    refute_in_delta(build.call.fanPowerCoefficient2.get, bare.fanPowerCoefficient2.get, 1e-6, 'the curve differs from the preset fan curve')
+  end
+
+  # The older name of the pressure rise is read by a fan with no preset too.
+  def test_pressure_rise_override_is_read_without_a_preset
+    fan = @factory.build({ obj_type: 'FanOnOff', pressure_rise_override_pa: 420.0 }, @ctx).to_FanOnOff.get
+    assert_in_delta(420.0, fan.pressureRise, 1e-6)
   end
 
   def test_unknown_fan_preset_raises

@@ -22,7 +22,7 @@ module OpenstudioStandards
         controller = OpenStudio::Model::ControllerOutdoorAir.new(context.model)
         oa_system = OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(context.model, controller)
         doas = OpenStudio::Model::AirLoopHVACDedicatedOutdoorAirSystem.new(oa_system)
-        context.name_object(doas, spec[:name]) if spec[:name]
+        context.name_object(doas, spec[:name], system: true) if spec[:name]
         Metadata.record(doas, spec)
 
         apply_design_conditions(doas, spec)

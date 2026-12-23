@@ -20,9 +20,9 @@ module OpenstudioStandards
       # @return [void]
       def self.apply(spec, context)
         loop_specs = flatten_plant_loops(spec[:plant_loop_info] || [])
-        each_declaring(loop_specs, :waterside_economizer) { |loop_spec| apply_waterside_economizer(loop_spec, context, loop_specs) }
-        each_declaring(loop_specs, :two_pipe) { |loop_spec| apply_two_pipe(loop_spec, context) }
-        each_declaring(loop_specs, :supply_water_temperature_control) { |loop_spec| apply_supply_water_temperature_control(loop_spec, context) }
+        each_declaring(loop_specs, context, :waterside_economizer) { |loop_spec| apply_waterside_economizer(loop_spec, context, loop_specs) }
+        each_declaring(loop_specs, context, :two_pipe) { |loop_spec| apply_two_pipe(loop_spec, context) }
+        each_declaring(loop_specs, context, :supply_water_temperature_control) { |loop_spec| apply_supply_water_temperature_control(loop_spec, context) }
         nil
       end
 
@@ -30,13 +30,14 @@ module OpenstudioStandards
       # path of the declaration.
       #
       # @param loop_specs [Array<Hash>] the flattened plant loop specs
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @param key [Symbol] the key that declares the pass
       # @yield [loop_spec] applies the pass to one loop
       # @return [void]
-      def self.each_declaring(loop_specs, key)
+      def self.each_declaring(loop_specs, context, key)
         loop_specs.each do |loop_spec|
           declaration = loop_spec[key]
-          SpecError.at(declaration) { yield loop_spec } if declaration
+          context.attempt(declaration) { SpecError.at(declaration) { yield loop_spec } } if declaration
         end
         nil
       end

@@ -75,7 +75,7 @@ module OpenstudioStandards
     #   applied only when the spec's apply_standard_sizing_and_controls is true, so by default the
     #   sizes, efficiencies and controls the spec states are kept. See add_hvac_from_spec.
     # @param hvac_strict [Boolean] build hvac_spec strictly (HVAC.apply_hvac strict:): any warning, an
-    #   unread key or a schema error fails the build
+    #   unread key or a schema error fails the build. False logs warnings and builds what it can
     # @param user_hvac_mapping [Hash] Hash defining a mapping of system types to zones.
     #   Structure is:
     #     ['systems'][N]['system_type'] = 'MY_CBECS_HVAC_TYPE' as defined in lib/openstudio-standards/hvac/create_cbecs_hvac_system.rb
@@ -170,7 +170,7 @@ module OpenstudioStandards
                                                 remove_objects: true,
                                                 user_hvac_mapping: nil,
                                                 hvac_spec: nil,
-                                                hvac_strict: false,
+                                                hvac_strict: true,
                                                 primary_building_type: nil,
                                                 building_name: nil,
                                                 sizing_run_directory: nil)
@@ -1139,7 +1139,7 @@ module OpenstudioStandards
     # @param hvac_spec [Hash, String] an HVAC creator spec, or its JSON
     # @param strict [Boolean] build strictly (HVAC.apply_hvac strict:)
     # @return [Boolean] true if built; false, with the error logged, if the spec could not be built
-    def self.add_hvac_from_spec(model, hvac_spec, strict: false)
+    def self.add_hvac_from_spec(model, hvac_spec, strict: true)
       spec = hvac_spec.is_a?(String) ? JSON.parse(hvac_spec) : hvac_spec
       OpenstudioStandards::HVAC.apply_hvac(model, spec, strict: strict)
       unserved = conditioned_zones_without_hvac(model)

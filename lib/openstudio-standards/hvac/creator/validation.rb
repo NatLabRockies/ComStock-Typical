@@ -55,9 +55,24 @@ module OpenstudioStandards
       # Check a spec and raise on anything that would build the wrong model or fail obscurely.
       #
       # @param spec [Hash] a deep-symbolized creator spec
+      # @param model [OpenStudio::Model::Model, nil] the model the spec is for, to look names up in
+      # @param allow_name_reuse [Boolean] accept a system whose name is taken in the model
       # @return [Array<String>] the warnings raised (already logged by the caller's context)
       # @raise [ArgumentError] listing every structural error found, each with its spec path
-      def self.check(spec, model: nil)
+      def self.check(spec, model: nil, allow_name_reuse: false)
+        errors, warnings = problems(spec, model: model, allow_name_reuse: allow_name_reuse)
+        raise ArgumentError, "invalid HVAC creator spec:\n  #{errors.join("\n  ")}" if errors.any?
+
+        warnings
+      end
+
+      # The structural errors and the warnings of a spec, each with its spec path (see {check}).
+      #
+      # @param spec [Hash] a deep-symbolized creator spec
+      # @param model [OpenStudio::Model::Model, nil] the model the spec is for, to look names up in
+      # @param allow_name_reuse [Boolean] accept a system whose name is taken in the model
+      # @return [Array<Array<String>>] the errors and the warnings
+      def self.problems(spec, model: nil, allow_name_reuse: false)
         errors = []
         warnings = []
         @model = model
@@ -86,14 +101,13 @@ module OpenstudioStandards
             end
 
             check_required_keys(section, entry, path, errors)
+            check_name_is_free(section, entry, path, errors) unless allow_name_reuse
             check_objects(entry, path, errors)
             check_references(entry, path, [rank, index], declared, errors, warnings)
           end
         end
 
-        raise ArgumentError, "invalid HVAC creator spec:\n  #{errors.join("\n  ")}" if errors.any?
-
-        warnings
+        [errors, warnings]
       end
 
       # Validate a spec against the creator JSON Schema.
@@ -164,6 +178,29 @@ module OpenstudioStandards
           errors << "#{path} is missing required key '#{key}'" if entry[key].nil?
         end
         check_zone_selection(entry, path, errors) if section == :zone_info
+        nil
+      end
+
+      # What a system of each section is called in an error, for the sections whose entries are systems.
+      SYSTEM_KINDS = { plant_loop_info: 'a plant loop', vrf_info: 'a variable refrigerant flow condensing unit',
+                       air_system_info: 'an air loop', doas_info: 'a dedicated outdoor air system' }.freeze
+
+      # Refuse a system whose name a system of its kind in the model has already, as when a spec is
+      # applied twice. An entry with zone_group is named for its zones, so its names are checked as
+      # its systems are built (see {BuildContext#name_object}).
+      #
+      # @return [void]
+      def self.check_name_is_free(section, entry, path, errors)
+        kind = SYSTEM_KINDS[section]
+        return if kind.nil? || entry[:existing] || entry[:zone_group]
+
+        name = entry[:name]
+        if name && named_in_model?(section, name.to_s)
+          instead = section == :air_system_info ? 'give it another name, or existing: true to change the one in the model' : 'give it another name'
+          errors << "#{path}.name '#{name}' is the name of #{kind} already in the model; #{instead}"
+        end
+        secondary = entry[:secondary_loop]
+        check_name_is_free(section, secondary, "#{path}.secondary_loop", errors) if secondary.is_a?(Hash)
         nil
       end
 
@@ -239,12 +276,22 @@ module OpenstudioStandards
       # @param name [String] the name referenced
       # @return [Boolean, nil] nil when {check} was given no model to look in
       def self.in_model?(path, name)
+        named_in_model?(REFERENCE_KEYS[path.split('.').last.to_sym], name)
+      end
+
+      # Whether the model given to {check} holds a system of a section's kind with this name.
+      #
+      # @param section [Symbol] the section key
+      # @param name [String] the system name
+      # @return [Boolean, nil] nil when {check} was given no model to look in
+      def self.named_in_model?(section, name)
         return nil if @model.nil?
 
-        case REFERENCE_KEYS[path.split('.').last.to_sym]
+        case section
         when :plant_loop_info then @model.getPlantLoopByName(name).is_initialized
         when :air_system_info then @model.getAirLoopHVACByName(name).is_initialized
         when :vrf_info then @model.getAirConditionerVariableRefrigerantFlowByName(name).is_initialized
+        when :doas_info then @model.getAirLoopHVACDedicatedOutdoorAirSystemByName(name).is_initialized
         end
       end
 

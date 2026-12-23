@@ -151,6 +151,8 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/creator/fault_builder'
   require_relative 'openstudio-standards/hvac/creator/profile_schedule'
   require_relative 'openstudio-standards/hvac/creator/validation'
+  require_relative 'openstudio-standards/hvac/creator/build_cleanup'
+  require_relative 'openstudio-standards/hvac/creator/trial_context'
   require_relative 'openstudio-standards/hvac/creator/apply_hvac'
   require_relative 'openstudio-standards/hvac/creator/composers'
   require_relative 'openstudio-standards/hvac/helpers'

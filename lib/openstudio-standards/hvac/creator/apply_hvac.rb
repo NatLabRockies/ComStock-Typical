@@ -18,14 +18,24 @@ module OpenstudioStandards
     # plant loop, a key no builder read. The system composers build non-strict, though their specs
     # are ones a strict build accepts (the composer tests check that).
     #
+    # Any build refuses a loop, dedicated outdoor air system or condensing unit whose name is taken
+    # in the model: applying a spec twice would otherwise build a second set of systems under
+    # numbered names and move the zones to it. To change an air loop of the model, give its entry
+    # existing: true.
+    #
+    # A build that raises removes the objects it had added (see {BuildCleanup}, which says what it
+    # leaves). {check_hvac_spec} finds every error in a spec without touching the model.
+    #
     # @param model [OpenStudio::Model::Model] the model to build into (zones must already exist)
     # @param spec [Hash] a spec conforming to the HVAC creator schema
     # @param strict [Boolean] raise instead of warning, and check the spec against the schema
+    # @param allow_name_reuse [Boolean] build a system whose name is taken, under the numbered name
+    #   OpenStudio gives it. The system composers use this, as the methods they replace did
     # @return [OpenstudioStandards::HVAC::BuildContext] the build context, exposing the created
     #   loops and the collected log messages
     # @raise [ArgumentError] on an invalid spec, and in strict mode on a schema error or warning
-    def self.apply_hvac(model, spec, strict: false)
-      context = BuildContext.new(model, strict: strict)
+    def self.apply_hvac(model, spec, strict: false, allow_name_reuse: false)
+      context = BuildContext.new(model, strict: strict, allow_name_reuse: allow_name_reuse)
       # Wrapped so the build can tell which keys the builders read (see SpecAudit) and name the
       # spec path an error came from.
       spec = SpecHash.wrap(spec, context.audit)
@@ -33,32 +43,80 @@ module OpenstudioStandards
 
       # Structural check first, so a malformed spec fails naming the offending path instead of
       # deep inside a builder with an OpenStudio-level message.
-      Validation.check(spec, model: model).each { |warning| context.warn(warning) }
+      Validation.check(spec, model: model, allow_name_reuse: allow_name_reuse).each { |warning| context.warn(warning) }
 
+      BuildCleanup.on_failure(model) do
+        build_systems(spec, context)
+        report_unread(spec, context)
+      end
+      context
+    end
+
+    # Find every error in an HVAC creator spec by building it in a copy of the model. The model
+    # itself is not changed.
+    #
+    # Where {apply_hvac} stops at the first error, this goes on: it reports the error of each entry
+    # that fails and of each component in it (see {TrialContext}). A spec that is malformed (an
+    # unknown obj_type, a missing name, a reference to nothing) is not built, so its report holds the
+    # structural and schema errors only, and correcting those can bring up others. An error can also
+    # be the result of another: an entry that uses a system that failed can fail for that.
+    #
+    # @example Check, then build
+    #   check = OpenstudioStandards::HVAC.check_hvac_spec(model, spec)
+    #   OpenstudioStandards::HVAC.apply_hvac(model, spec, strict: true) if check[:valid]
+    #
+    # @param model [OpenStudio::Model::Model] the model the spec is for, with its zones
+    # @param spec [Hash] a spec conforming to the HVAC creator schema (string or symbol keys)
+    # @param strict [Boolean] check for a strict build, in which a warning is an error
+    # @return [Hash] +:valid+, whether apply_hvac would build the spec; +:errors+ and +:warnings+,
+    #   each an Array of messages that start with the spec path they are at; and +:schema_checked+,
+    #   false when the spec was not checked against the JSON Schema: a check that is not strict, or
+    #   the json_schemer gem is not installed
+    def self.check_hvac_spec(model, spec, strict: true)
+      context = TrialContext.new(model.clone(true).to_Model, strict: strict)
+      spec = SpecHash.wrap(spec, context.audit)
+      schema_errors = strict ? Validation.schema_errors(spec) : nil
+      errors, warnings = Validation.problems(spec, model: context.model)
+      warnings.each { |warning| context.warn(warning) }
+      if errors.empty?
+        build_systems(spec, context)
+        report_unread(spec, context)
+      end
+
+      errors = (schema_errors || []) + errors + context.errors
+      { valid: errors.empty?, errors: errors, warnings: context.warnings, schema_checked: !schema_errors.nil? }
+    end
+
+    # Build every section of a spec, in dependency order, recording which keys the builders read.
+    #
+    # @param spec [OpenstudioStandards::HVAC::SpecHash] the wrapped spec
+    # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+    # @return [void]
+    def self.build_systems(spec, context)
+      model = context.model
       context.audit.recording do
         # Schedules first: any section may name one, including the loop-level setpoint managers that
         # are placed before their loop's equipment exists.
-        build_section(spec, :schedules) { |schedule_spec| build_schedule(schedule_spec, context) }
+        build_section(spec, :schedules, context) { |schedule_spec| build_schedule(schedule_spec, context) }
 
-        build_section(spec, :plant_loop_info) { |loop_spec| PlantLoopBuilder.build(loop_spec, context) }
-        build_section(spec, :vrf_info) { |vrf_spec| VrfBuilder.build(vrf_spec, context) }
-        build_section(spec, :air_system_info) { |air_spec| AirLoopBuilder.build(air_spec, context) }
-        build_section(spec, :doas_info) { |doas_spec| DoasBuilder.build(doas_spec, context) }
-        build_section(spec, :zone_info) { |zone_spec| ZoneBuilder.build(zone_spec, context) }
+        build_section(spec, :plant_loop_info, context) { |loop_spec| PlantLoopBuilder.build(loop_spec, context) }
+        build_section(spec, :vrf_info, context) { |vrf_spec| VrfBuilder.build(vrf_spec, context) }
+        build_section(spec, :air_system_info, context) { |air_spec| AirLoopBuilder.build(air_spec, context) }
+        build_section(spec, :doas_info, context) { |doas_spec| DoasBuilder.build(doas_spec, context) }
+        build_section(spec, :zone_info, context) { |zone_spec| ZoneBuilder.build(zone_spec, context) }
 
         # Deferred cross-loop passes declared on plant loops, applied after all loops and zones exist.
         PostSteps.apply(spec, context)
         # EMS after the systems, so programs may reference any HVAC object built above by name.
-        build_section(spec, :ems_info) { |ems_spec| EmsBuilder.build(ems_spec, context) }
+        build_section(spec, :ems_info, context) { |ems_spec| EmsBuilder.build(ems_spec, context) }
         # Faults last: each is recorded on the object it is a fault of (see EnergyPlusObjects).
-        build_section(spec, :fault_info) { |fault_spec| FaultBuilder.build(fault_spec, context) }
+        build_section(spec, :fault_info, context) { |fault_spec| FaultBuilder.build(fault_spec, context) }
         # What the model now carries for the EnergyPlus input has to be something that input can take.
         EnergyPlusObjects.check(model).each { |problem| context.warn(problem) }
 
         write_building_properties(model, spec)
       end
-      report_unread(spec, context)
-      context
+      nil
     end
 
     # The spec apply_hvac builds from a spec that selects zones by zone group: every selector
@@ -81,28 +139,26 @@ module OpenstudioStandards
     #
     # @param spec [Hash] the spec
     # @param section [Symbol] the section key, e.g. :plant_loop_info
+    # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
     # @yield [entry] builds one entry
     # @return [void]
-    def self.build_section(spec, section)
-      (spec[section] || []).each { |entry| SpecError.at(entry) { yield entry } }
+    def self.build_section(spec, section, context)
+      (spec[section] || []).each { |entry| context.attempt(entry) { SpecError.at(entry) { yield entry } } }
       nil
     end
 
-    # Record the spec keys no builder read (see SpecAudit), and refuse them in a strict build: a key
-    # nothing read has no effect on the model.
+    # Record the spec keys no builder read (see SpecAudit), and warn of them, which a strict build
+    # refuses: a key nothing read has no effect on the model.
     #
     # @param spec [OpenstudioStandards::HVAC::SpecHash] the wrapped spec
     # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
     # @return [void]
     # @raise [ArgumentError] in a strict build, listing the unread keys
     def self.report_unread(spec, context)
-      context.unread_keys = context.audit.unread(spec)
+      context.unread_keys = context.audit.unread(spec).reject { |path| context.failed?(path) }
       return if context.unread_keys.empty?
 
-      message = "no builder read these spec keys, so they have no effect:\n  #{context.unread_keys.join("\n  ")}"
-      raise ArgumentError, "strict HVAC creator spec: #{message}" if context.strict
-
-      OpenStudio.logFree(OpenStudio::Info, BuildContext::LOG_CHANNEL, message)
+      context.warn("no builder read these spec keys, so they have no effect:\n  #{context.unread_keys.join("\n  ")}")
       nil
     end
 

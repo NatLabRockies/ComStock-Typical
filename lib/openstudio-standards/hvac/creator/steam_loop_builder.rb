@@ -54,7 +54,7 @@ module OpenstudioStandards
         check(spec, design)
 
         loop = OpenStudio::Model::PlantLoop.new(context.model)
-        context.name_object(loop, name) if name
+        context.name_object(loop, name, system: true) if name
         Metadata.record(loop, spec)
         # the remaining sizing and loop keys are the stand-in's as they would be any loop's
         PlantLoopBuilder.apply_sizing(loop, sizing_option: design[:sizing_option], averaging_window: design[:averaging_window],

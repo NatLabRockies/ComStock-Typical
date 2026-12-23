@@ -78,7 +78,9 @@ modules/hvac/creator/test_dx_multispeed_coils.rb
 modules/hvac/creator/test_ems_builder.rb
 modules/hvac/creator/test_equipment_keys_take_effect.rb
 modules/hvac/creator/test_examples.rb
+modules/hvac/creator/test_failed_builds.rb
 modules/hvac/creator/test_fan_curves.rb
+modules/hvac/creator/test_heat_and_cool_terminals.rb
 modules/hvac/creator/test_integration_annual.rb
 modules/hvac/creator/test_integration_annual_beam_mixer_radiant.rb
 modules/hvac/creator/test_integration_annual_fcu_doas.rb

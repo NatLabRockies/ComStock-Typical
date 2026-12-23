@@ -41,9 +41,12 @@ module OpenstudioStandards
       # @param model [OpenStudio::Model::Model] the model under construction
       # @param strict [Boolean] raise on the first warning: something in the spec is unrecognized or
       #   cannot take effect, so the model would not be the one the spec describes
-      def initialize(model, strict: false)
+      # @param allow_name_reuse [Boolean] build a system whose name is taken, under the name with a
+      #   number OpenStudio gives it, instead of refusing it (see {#name_object})
+      def initialize(model, strict: false, allow_name_reuse: false)
         @model = model
         @strict = strict
+        @allow_name_reuse = allow_name_reuse
         @audit = SpecAudit.new
         @unread_keys = []
         @shared_settings = {}
@@ -251,7 +254,35 @@ module OpenstudioStandards
       # @raise [ArgumentError] in a strict context
       def warn(message)
         log(OpenStudio::Warn, message)
-        raise ArgumentError, "strict HVAC creator spec: #{message}" if @strict
+        refuse(message) if @strict
+      end
+
+      # Refuse the spec, in a strict build, for a part of it that has no effect.
+      #
+      # @param message [String] what is wrong
+      # @return [void]
+      # @raise [ArgumentError] always
+      def refuse(message)
+        raise ArgumentError, "strict HVAC creator spec: #{message}"
+      end
+
+      # Build one entry of the spec. A trial build overrides this to record an error and go on (see
+      # {TrialContext}).
+      #
+      # @param _entry [Hash] the spec entry
+      # @yield builds it
+      # @return [Object] the block's value
+      def attempt(_entry)
+        yield
+      end
+
+      # Whether the entry that holds a spec path failed to build. A build stops at a failure, so only
+      # a trial build has any.
+      #
+      # @param _path [String] a spec path
+      # @return [Boolean]
+      def failed?(_path)
+        false
       end
 
       # Give an object the name its spec gives it. OpenStudio does not always apply a name as given:
@@ -261,12 +292,19 @@ module OpenstudioStandards
       # it first, or nothing. A strict build refuses that. A normal build records it in {#renames}
       # and logs it at Info: the system composers reuse some names, as the methods they replace did.
       #
+      # A system (a loop, a dedicated outdoor air system, a condensing unit) is stricter: what serves
+      # a zone is found by the system's name, and a second 'AHU 1' built as 'AHU 1 1' beside the first
+      # is a duplicate system rather than a detail. Any build refuses a system's name that is taken,
+      # unless it was started with allow_name_reuse, as the composers start theirs.
+      #
       # @param object [OpenStudio::Model::ModelObject] the object to name
       # @param name [String] the name the spec gives
       # @param key [String, Symbol] the spec key the name came from
+      # @param system [Boolean] whether the object is a system
       # @return [OpenStudio::Model::ModelObject] the object
-      # @raise [ArgumentError] in a strict context, when OpenStudio gave the object another name
-      def name_object(object, name, key = 'name')
+      # @raise [ArgumentError] when OpenStudio gave the object another name and the context is strict,
+      #   or the object is a system and names may not be reused
+      def name_object(object, name, key = 'name', system: false)
         object.setName(name.to_s)
         applied = object.name.get
         return object if applied == name.to_s
@@ -280,8 +318,9 @@ module OpenstudioStandards
                    ''
                  end
         message = "#{key} '#{name}' was not applied to the #{type}: OpenStudio named it '#{applied}'#{reason}"
-        raise ArgumentError, "strict HVAC creator spec: #{message}" if @strict
+        raise ArgumentError, "#{message}. Give the system a name of its own" if system && !@allow_name_reuse
 
+        refuse(message) if @strict
         @renames << message
         log(OpenStudio::Info, message)
         object

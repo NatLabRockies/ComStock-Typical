@@ -87,7 +87,7 @@ class TestHVACCreatorExamples < Minitest::Test
   # An example must not teach a key that has no effect: every key it sets is read by a builder.
   def test_no_example_sets_a_key_no_builder_reads
     example_paths.each do |path|
-      context = @hvac.apply_hvac(model_with_zones, JSON.parse(File.read(path)))
+      context = @hvac.apply_hvac(model_with_zones, JSON.parse(File.read(path)), strict: true)
       assert_empty(context.unread_keys, "#{File.basename(path)} sets keys no builder reads")
     end
   end

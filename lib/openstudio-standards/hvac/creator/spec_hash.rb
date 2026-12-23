@@ -94,14 +94,25 @@ module OpenstudioStandards
       # @return [Object] the block's value
       # @raise [SpecError] in place of an ArgumentError, when +spec+ knows its path
       def self.at(spec)
+        path = spec.respond_to?(:path) ? spec.path : ''
+        enclosing = @current_path
+        @current_path = path unless path.empty?
         yield
       rescue SpecError
         raise
       rescue ArgumentError => e
-        path = spec.respond_to?(:path) ? spec.path : ''
         raise if path.empty?
 
         raise new("#{path}: #{e.message}", path)
+      ensure
+        @current_path = enclosing
+      end
+
+      # The spec path of the object being built, inside the innermost {at}.
+      #
+      # @return [String, nil] nil when nothing with a path is being built
+      def self.current_path
+        @current_path
       end
     end
 

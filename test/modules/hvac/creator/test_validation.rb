@@ -119,6 +119,32 @@ class TestHVACCreatorValidation < Minitest::Test
     assert_empty(OpenstudioStandards::HVAC::Validation.check(spec, model: model))
   end
 
+  # A system whose name is taken would be built beside the one in the model under a numbered name.
+  def test_a_system_name_taken_in_the_model_is_an_error
+    model = OpenStudio::Model::Model.new
+    OpenStudio::Model::PlantLoop.new(model).setName('Hot Water Loop')
+    OpenStudio::Model::AirLoopHVAC.new(model).setName('AHU')
+    spec = valid_spec.merge(air_system_info: [{ name: 'AHU', supply_components: [] }])
+    error = assert_raises(ArgumentError) { @validation.check(spec, model: model) }
+    assert_match(/plant_loop_info\[0\]\.name 'Hot Water Loop' is the name of a plant loop already in the model/, error.message)
+    assert_match(/air_system_info\[0\]\.name 'AHU' is the name of an air loop already in the model.*existing: true/, error.message)
+
+    assert_empty(@validation.check(spec, model: model, allow_name_reuse: true))
+    spec[:air_system_info] = [{ name: 'AHU', existing: true }]
+    spec[:plant_loop_info][0][:name] = 'Hot Water Loop 2'
+    spec[:zone_info][0][:zone_equipment][0][:plant_loop_name] = 'Hot Water Loop 2'
+    assert_empty(@validation.check(spec, model: model), 'an entry for the existing loop, and a name that is free')
+  end
+
+  def test_a_secondary_loop_name_taken_in_the_model_is_an_error
+    model = OpenStudio::Model::Model.new
+    OpenStudio::Model::PlantLoop.new(model).setName('HW Secondary')
+    spec = valid_spec
+    spec[:plant_loop_info][0][:secondary_loop] = { name: 'HW Secondary', design_info: { loop_type: 'Heating' } }
+    error = assert_raises(ArgumentError) { @validation.check(spec, model: model) }
+    assert_match(/plant_loop_info\[0\]\.secondary_loop\.name 'HW Secondary' is the name of a plant loop/, error.message)
+  end
+
   # Sections build in order, so a plant loop may not reference an air loop.
   def test_forward_reference_across_sections_is_an_error
     spec = valid_spec

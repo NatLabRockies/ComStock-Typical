@@ -89,6 +89,48 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
     end
   end
 
+  # The types that take a packaged preset list its names, as the data holds them: a mistyped one is
+  # refused by the schema, where the builder falls back to a default set with a warning.
+  def test_presets_are_the_packaged_names
+    assert_equal(@factory.fan_presets.keys.sort, schema_property('fanCommon', 'preset')['enum'].sort)
+    { 'coilDXSSObj' => 'CoilCoolingDXSingleSpeed', 'coilDXTwoStageObj' => 'CoilCoolingDXTwoSpeed',
+      'coilHeatDXSSObj' => 'CoilHeatingDXSingleSpeed', 'coilCoolWAHPObj' => 'CoilCoolingWaterToAirHeatPump',
+      'coilHeatWAHPObj' => 'CoilHeatingWaterToAirHeatPump' }.each do |definition, obj_type|
+      sets = OpenstudioStandards::HVAC::Coefficients.preset_data.fetch(obj_type).fetch('sets')
+      names = sets.keys + sets.values.flat_map { |set| set['aliases'] || [] }
+      assert_equal(names.uniq.sort, schema_property(definition, 'preset')['enum'].sort, "#{definition} should list the presets of #{obj_type}")
+    end
+  end
+
+  def test_a_type_with_no_presets_takes_none
+    none = @defs['hvacComponent']['allOf'].find { |part| part.dig('if', 'properties', 'obj_type', 'not') }
+    assert_equal(@factory::PRESET_OBJ_TYPES.sort, none.dig('if', 'properties', 'obj_type', 'not', 'enum').sort)
+    assert_equal({ 'not' => { 'required' => ['preset'] } }, none['then'])
+  end
+
+  # Every terminal type the schema offers is one the builder builds.
+  def test_terminal_types_are_those_the_builder_builds
+    assert_equal(OpenstudioStandards::HVAC::ZoneBuilder::SUPPORTED_TERMINALS.sort, schema_property('airTerminalInfo', 'air_terminal_type')['enum'].sort)
+  end
+
+  def schema_errors(spec)
+    OpenstudioStandards::HVAC::Validation.schema_errors(spec) || skip('json_schemer is not installed')
+  end
+
+  def test_an_existing_air_loop_needs_no_components_and_takes_none
+    existing = { name: 'AHU', existing: true, design_info: { des_cool_sat_f: 57.0 } }
+    assert_empty(schema_errors({ air_system_info: [existing] }))
+    refute_empty(schema_errors({ air_system_info: [existing.merge(supply_components: [])] }))
+    refute_empty(schema_errors({ air_system_info: [{ name: 'AHU' }] }), 'a new air loop still needs them')
+  end
+
+  def test_the_schema_refuses_a_mistyped_preset
+    spec = ->(component) { { air_system_info: [{ name: 'AHU', supply_components: [component] }] } }
+    assert_empty(schema_errors(spec.call({ obj_type: 'CoilCoolingDXSingleSpeed', name: 'Coil', preset: 'PSZ-AC' })))
+    refute_empty(schema_errors(spec.call({ obj_type: 'CoilCoolingDXSingleSpeed', name: 'Coil', preset: 'PSZ_AC' })))
+    refute_empty(schema_errors(spec.call({ obj_type: 'CoilHeatingGas', name: 'Coil', preset: 'PSZ-AC' })))
+  end
+
   # The choices a builder interprets itself are enums too, and the builder refuses anything else:
   # without the check an unknown value fell through to a default (an unknown heating fuel built an
   # electric coil).

@@ -111,6 +111,9 @@ class TestHVACCreatorSpecAudit < Minitest::Test
   def test_apply_hvac_lists_a_key_no_builder_read
     context = @hvac.apply_hvac(@model, { plant_loop_info: [hot_water_loop(not_a_loop_key: 1)] })
     assert_equal(['plant_loop_info[0].not_a_loop_key'], context.unread_keys)
+    warnings = context.messages.select { |message| message[:level] == OpenStudio::Warn }
+    assert_equal(1, warnings.size, 'an ignored key is a warning')
+    assert_match(/no effect:\n  plant_loop_info\[0\]\.not_a_loop_key/, warnings.first[:message])
   end
 
   def test_apply_hvac_reads_every_key_of_a_spec_that_takes_effect

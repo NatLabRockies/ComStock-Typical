@@ -403,7 +403,7 @@ class TestHVACCreatorPlantLoopBuilder < Minitest::Test
     assert_includes(error.message, 'the upper limit of range 2')
 
     open_first = [{ equipment: ['Chiller 1'] }, { upper_limit_w: 100_000.0, equipment: ['Chiller 2'] }]
-    error = assert_raises(ArgumentError) { @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: open_first }]), @ctx) }
+    error = assert_raises(ArgumentError) { @builder.build(two_chiller_spec([{ type: 'cooling_load', ranges: open_first }]), OpenstudioStandards::HVAC::BuildContext.new(OpenStudio::Model::Model.new)) }
     assert_includes(error.message, 'only the last may leave it out')
   end
 

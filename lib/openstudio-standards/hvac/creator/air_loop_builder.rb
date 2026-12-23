@@ -30,7 +30,7 @@ module OpenstudioStandards
 
         dual_duct = spec[:ahu_type].to_s == 'DualDuct'
         air_loop = OpenStudio::Model::AirLoopHVAC.new(context.model, dual_duct)
-        context.name_object(air_loop, spec[:name]) if spec[:name]
+        context.name_object(air_loop, spec[:name], system: true) if spec[:name]
         Metadata.record(air_loop, spec)
 
         apply_sizing(air_loop, spec[:design_info]) if spec[:design_info]
@@ -83,7 +83,8 @@ module OpenstudioStandards
 
       # Apply a retrofit entry to an air loop already present in the model, matched by name. No new
       # air loop, outdoor air system, night-cycle manager, or ducts are created — only sizing,
-      # setpoint managers, and availability are (re)applied. A design quantity given as null clears
+      # setpoint managers, and availability are (re)applied, and a key that builds something else is left
+      # unread, so the build reports it. A design quantity given as null clears
       # (autosizes) the corresponding field. SingleDuct only.
       #
       # @param spec [Hash] an airLoop spec with +existing: true+

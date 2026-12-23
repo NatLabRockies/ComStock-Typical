@@ -33,7 +33,6 @@ class TestHVACCreatorComposers < Minitest::Test
   REUSED_NAMES = [
     / PSZ-AC No Heat' was not applied to the CoilHeatingElectric/, # a packaged unit without heat has two such coils
     /'CRAC supply air setpoint manager'/, /'3\.0 F above OATwb'/, /'Dummy Always Off DX Coil'/, # one per air loop, same name
-    /'ems_Ground_HX [\w ]+' was not applied to the EnergyManagementSystem/, # names with spaces, which OpenStudio underscores
     # not the composers: the VAV family tests put several systems on the same zones
     / Electric Reheat Coil' was not applied to the CoilHeatingElectric/, / PFP Term Fan' was not applied to the FanConstantVolume/
   ].freeze
@@ -73,6 +72,32 @@ class TestHVACCreatorComposers < Minitest::Test
     skip("pinned legacy reference unavailable: #{LegacyReference.unavailable_reason}") unless LegacyReference.available?
 
     LegacyReference.hvac
+  end
+
+  # The methods this composer family replaced took a fan pressure rise and ignored it. Stated, it is
+  # the fan's; left out, the packaged preset's applies, as it always did.
+  def test_a_stated_fan_pressure_rise_is_the_fans
+    preset = ->(name) { OpenstudioStandards::HVAC::ComponentFactory.fan_presets.fetch(name)['pressure_rise'] }
+    rise = lambda do |method_name, fans, **options|
+      model = OpenStudio::Model::Model.new
+      zone = OpenStudio::Model::ThermalZone.new(model)
+      zone.setName('Zone 1')
+      chilled_water = OpenStudio::Model::PlantLoop.new(model)
+      hot_water = OpenStudio::Model::PlantLoop.new(model)
+      options[:hot_water_loop] = hot_water if method_name == :model_add_cav
+      options[:chilled_water_loop] = chilled_water if method_name == :model_add_vav_pfp_boxes
+      @hvac.public_send(method_name, model, [zone], **options)
+      fan = model.public_send(fans).find { |candidate| !candidate.name.get.include?('PFP Term Fan') }
+      OpenStudio.convert(fan.pressureRise, 'Pa', 'inH_{2}O').get
+    end
+    { model_add_vav_reheat: [:getFanVariableVolumes, 'VAV_System_Fan', { reheat_type: 'Electricity' }],
+      model_add_cav: [:getFanConstantVolumes, 'Packaged_RTU_SZ_AC_CAV_Fan', {}],
+      model_add_vav_pfp_boxes: [:getFanVariableVolumes, 'VAV_System_Fan', {}],
+      model_add_pvav_pfp_boxes: [:getFanVariableVolumes, 'VAV_System_Fan', {}],
+      model_add_unitheater: [:getFanConstantVolumes, 'Unit_Heater_Fan', { heating_type: 'NaturalGas' }] }.each do |method_name, (fans, name, options)|
+      assert_in_delta(preset.call(name), rise.call(method_name, fans, **options), 1e-6, "#{method_name} with none stated")
+      assert_in_delta(6.0, rise.call(method_name, fans, fan_pressure_rise: 6.0, **options), 1e-6, "#{method_name} with 6.0 stated")
+    end
   end
 
   # Build the same hot water loop with the legacy method and the composer.
