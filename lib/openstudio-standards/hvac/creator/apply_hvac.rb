@@ -31,10 +31,15 @@ module OpenstudioStandards
     # @param strict [Boolean] raise instead of warning, and check the spec against the schema
     # @param allow_name_reuse [Boolean] build a system whose name is taken, under the numbered name
     #   OpenStudio gives it. The system composers use this, as the methods they replace did
+    # @param keep_stated [Boolean] record the values the spec states, so that a standard applied to
+    #   the model later keeps them and fills in the others (see {StatedValues}). A spec whose
+    #   apply_standard_sizing_and_controls is true asks for the standard's values, so nothing is
+    #   recorded for it. The system composers build with false: their values are the starting point a
+    #   standard replaces
     # @return [OpenstudioStandards::HVAC::BuildContext] the build context, exposing the created
     #   loops and the collected log messages
     # @raise [ArgumentError] on an invalid spec, and in strict mode on a schema error or warning
-    def self.apply_hvac(model, spec, strict: false, allow_name_reuse: false)
+    def self.apply_hvac(model, spec, strict: false, allow_name_reuse: false, keep_stated: true)
       context = BuildContext.new(model, strict: strict, allow_name_reuse: allow_name_reuse)
       # Wrapped so the build can tell which keys the builders read (see SpecAudit) and name the
       # spec path an error came from.
@@ -45,8 +50,9 @@ module OpenstudioStandards
       # deep inside a builder with an OpenStudio-level message.
       Validation.check(spec, model: model, allow_name_reuse: allow_name_reuse).each { |warning| context.warn(warning) }
 
+      keep_stated &&= spec[:apply_standard_sizing_and_controls] != true
       BuildCleanup.on_failure(model) do
-        build_systems(spec, context)
+        keep_stated ? StatedValues.recording(model) { build_systems(spec, context) } : build_systems(spec, context)
         report_unread(spec, context)
       end
       context

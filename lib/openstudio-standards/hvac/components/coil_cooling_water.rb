@@ -28,7 +28,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::CoilCoolingWater] the coil (water side connected by apply_common)
       def self.build_coil_cooling_water(spec, context)
         coil = OpenStudio::Model::CoilCoolingWater.new(context.model)
-        checked(coil).setHeatExchangerConfiguration('CrossFlow')
+        checked(coil, stated: false).setHeatExchangerConfiguration('CrossFlow')
         ewt = Quantities.resolve(spec, 'ewt', :temperature)
         if ewt.nil?
           coil.autosizeDesignInletWaterTemperature

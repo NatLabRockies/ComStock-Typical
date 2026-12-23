@@ -61,7 +61,7 @@ module OpenstudioStandards
           needs = spec[:condenser_loop_name] ? 'cannot have' : 'needs'
           raise ArgumentError, "chiller '#{spec[:name]}': condenser_type '#{condenser_type}' #{needs} a condenser_loop_name"
         end
-        checked(chiller, 'condenser_type').setCondenserType(condenser_type) unless condenser_type == 'WaterCooled'
+        checked(chiller, 'condenser_type', stated: !spec[:condenser_type].nil?).setCondenserType(condenser_type) unless condenser_type == 'WaterCooled'
         chiller
       end
     end

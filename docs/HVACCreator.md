@@ -968,11 +968,19 @@ It is built [strictly](#strict-builds) unless `hvac_strict: false` is given.
 
 Two things then follow from the spec rather than from the template:
 
-- **Standard sizing and controls.** The top-level `apply_standard_sizing_and_controls` is read
-  here. Left out or false, the sizes, efficiencies and controls the spec states are kept: no PRM
-  sizing parameters, no sizing run, no VAV terminal or multizone outdoor air adjustment, no
-  prototype HVAC assumptions, no efficiency standard, and no typical night cycle tolerance. True
-  applies all of them, as for a system type, and they replace what the spec states.
+- **Standard sizing and controls.** The top-level `apply_standard_sizing_and_controls` says whether
+  the steps that follow a system type follow the spec's systems too: PRM sizing parameters, a sizing
+  run, the VAV terminal and multizone outdoor air adjustments, the prototype HVAC assumptions, the
+  efficiency standard, and the typical night cycle tolerance.
+
+  | Value | What a stated value becomes | What a value left out becomes |
+  | --- | --- | --- |
+  | `false` (the default) | stays | the creator's default |
+  | `"fill"` | stays | the template's |
+  | `true` | the template's | the template's |
+
+  Use `"fill"` for a building known in part, such as an existing one. See
+  [Values the spec states, and the standard](#values-the-spec-states-and-the-standard).
 - **What always follows HVAC.** The NIST infiltration schedules and exhaust fans following their
   air loop's availability are applied either way.
 
@@ -980,6 +988,47 @@ A conditioned zone (one with a thermostat) that no system serves afterwards is l
 warning naming it. A spec that cannot be built logs the error and the build returns false.
 `HVAC::ZoneGroups.selectors(spec)` lists every zone group selector of a spec without a model, so a
 caller that knows the zone groups a building will have can check them first.
+
+## Values the spec states, and the standard
+
+A standard's methods set efficiencies, curves and controls on whatever equipment is in the model.
+So that they fill in what a spec leaves out and do not replace what it states, `apply_hvac` records
+the stated values on each object, in its `hvac_stated_values` additional property, and every
+standard from `Standard.build` puts them back after a method that changes the object. The record is
+saved with the model, so a later measure that applies a template, such as ComStock's
+`set_hvac_template`, keeps them too without a change to the measure.
+
+```ruby
+OpenstudioStandards::HVAC::StatedValues.of(boiler)    # => { "setNominalThermalEfficiency" => [0.77], "setName" => ["B-1"] }
+OpenstudioStandards::HVAC::StatedValues.all(model)    # every object with stated values
+OpenstudioStandards::HVAC::StatedValues.forget(boiler) # a standard applied later replaces them
+```
+
+What counts as stated is what the spec gives a value for. A builder's default and the values of a
+packaged `preset` do not: a standard replaces those. A named `curve_type` does. A stated name stays
+too, where a standard would add the size and efficiency to it.
+
+Some values are settled together:
+
+- **Fan efficiency.** A fan's total efficiency includes its motor's. With only `motor_eff` stated,
+  the total becomes the standard's impeller efficiency times the stated motor efficiency.
+- **Heat recovery effectiveness.** Any effectiveness stated keeps all of that heat exchanger's.
+- **Demand control ventilation.** `dcv` stated as true or false is final. Left out, the standard adds
+  it where the template requires it.
+- **Supply air temperature.** A standard's reset takes the place of the setpoint manager at the supply
+  outlet, so an air system whose spec gives one there gets no reset.
+- **Equipment.** An air system built from a spec has the equipment the spec lists: a standard that
+  requires an energy recovery ventilator does not add one.
+
+A standard can still add controls the spec does not mention, such as a night cycle or optimum start.
+
+Changing a value directly on the object does not change its record. A measure that replaces a stated
+value and then applies a standard to that object has to call `forget` on it first, or the spec's
+value comes back.
+
+Nothing is recorded for a spec whose `apply_standard_sizing_and_controls` is true, with
+`apply_hvac(..., keep_stated: false)`, or for the systems the `model_add_*` methods build, whose
+values are the starting point a standard replaces.
 
 ## Relationship to the system creators
 

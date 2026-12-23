@@ -24,9 +24,9 @@
       "description": "What this input as a whole was written from. Recorded on the Building as the hvac_metadata additional property, as JSON text."
     },
     "apply_standard_sizing_and_controls": {
-      "type": "boolean",
+      "enum": [false, true, "fill"],
       "default": false,
-      "description": "When true and this input is applied while creating a typical building, route the result through the standard sizing and efficiency logic (sizing parameters, sizing run, multizone outdoor air sizing, prototype HVAC assumptions, and the efficiency standard). Standards-applied sizes and efficiencies then override any specified here."
+      "description": "Whether creating a typical building from this input applies the template's standard sizing and efficiency logic afterwards (sizing parameters, sizing run, multizone outdoor air sizing, prototype HVAC assumptions, and the efficiency standard). \"fill\": yes, for the values this input leaves out; the ones it states are kept, and so is its equipment. true: yes, and the standard's sizes, efficiencies and controls replace the ones stated here. false: no; what this input leaves out keeps the creator's defaults. Use \"fill\" for a building known in part, such as an existing one."
     },
     "schedules": {
       "type": "array",

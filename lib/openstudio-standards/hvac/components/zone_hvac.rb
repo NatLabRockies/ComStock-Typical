@@ -148,7 +148,7 @@ module OpenstudioStandards
       def self.build_ptac(spec, context)
         fan, cooling, heating = ptac_subcomponents(spec, context)
         ptac = OpenStudio::Model::ZoneHVACPackagedTerminalAirConditioner.new(context.model, context.model.alwaysOnDiscreteSchedule, fan, heating, cooling)
-        checked(ptac).setFanPlacement(spec[:fan_placement] || 'DrawThrough')
+        checked(ptac, stated: !spec[:fan_placement].nil?).setFanPlacement(spec[:fan_placement] || 'DrawThrough')
         checked(ptac).setSupplyAirFanOperatingModeSchedule(context.schedule(spec[:op_mode_sch_name])) if spec[:op_mode_sch_name]
         apply_zone_hvac_no_ventilation(ptac, spec)
         ptac
@@ -272,7 +272,7 @@ module OpenstudioStandards
       def self.build_pthp(spec, context)
         fan, cooling, heating, supplemental = pthp_subcomponents(spec, context)
         pthp = OpenStudio::Model::ZoneHVACPackagedTerminalHeatPump.new(context.model, context.model.alwaysOnDiscreteSchedule, fan, heating, cooling, supplemental)
-        checked(pthp).setFanPlacement(spec[:fan_placement] || 'DrawThrough')
+        checked(pthp, stated: !spec[:fan_placement].nil?).setFanPlacement(spec[:fan_placement] || 'DrawThrough')
         checked(pthp).setSupplyAirFanOperatingModeSchedule(context.schedule(spec[:op_mode_sch_name])) if spec[:op_mode_sch_name]
         apply_zone_hvac_no_ventilation(pthp, spec)
         pthp

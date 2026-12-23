@@ -151,15 +151,18 @@ module OpenstudioStandards
         raise ArgumentError, "no presets are packaged for obj_type '#{obj_type}'" if type_data.nil?
 
         set_name = resolve_set_name(context, type_data, obj_type, preset.to_s)
-        apply_fields(object, type_data['fields'])
         substitutions = { '{coil_name}' => object.name.get }
-        set_chain(type_data, set_name).each do |set|
-          (set['curves'] || {}).each do |setter, definition|
-            checked(object).public_send(setter, build_curve(context, definition, substitutions: substitutions))
+        # a preset is where the values a spec leaves out come from, so a standard may replace them
+        StatedValues.defaults do
+          apply_fields(object, type_data['fields'])
+          set_chain(type_data, set_name).each do |set|
+            (set['curves'] || {}).each do |setter, definition|
+              checked(object).public_send(setter, build_curve(context, definition, substitutions: substitutions))
+            end
+            apply_fields(object, set['fields'])
+            # a curve the set's unit does not have: the reset method removes the one the constructor made
+            (set['resets'] || []).each { |reset| object.public_send(reset) }
           end
-          apply_fields(object, set['fields'])
-          # a curve the set's unit does not have: the reset method removes the one the constructor made
-          (set['resets'] || []).each { |reset| object.public_send(reset) }
         end
         set_name
       end

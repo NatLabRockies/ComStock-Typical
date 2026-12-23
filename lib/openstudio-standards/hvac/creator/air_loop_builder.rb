@@ -31,6 +31,7 @@ module OpenstudioStandards
         dual_duct = spec[:ahu_type].to_s == 'DualDuct'
         air_loop = OpenStudio::Model::AirLoopHVAC.new(context.model, dual_duct)
         context.name_object(air_loop, spec[:name], system: true) if spec[:name]
+        StatedValues.note_built(air_loop)
         Metadata.record(air_loop, spec)
 
         apply_sizing(air_loop, spec[:design_info]) if spec[:design_info]
@@ -373,11 +374,11 @@ module OpenstudioStandards
         if ventilation[:min_oa_frac_sch_name]
           checked(controller, 'ventilation.min_oa_frac_sch_name').setMinimumFractionofOutdoorAirSchedule(context.schedule(ventilation[:min_oa_frac_sch_name]))
         end
-        if ventilation[:controller_mv_name] || ventilation[:sys_oa_method] || ventilation[:dcv]
+        if ventilation[:controller_mv_name] || ventilation[:sys_oa_method] || !ventilation[:dcv].nil?
           mechanical_ventilation = controller.controllerMechanicalVentilation
           context.name_object(mechanical_ventilation, ventilation[:controller_mv_name], 'ventilation.controller_mv_name') if ventilation[:controller_mv_name]
           checked(mechanical_ventilation).setSystemOutdoorAirMethod(ventilation[:sys_oa_method]) if ventilation[:sys_oa_method]
-          checked(mechanical_ventilation).setDemandControlledVentilation(true) if ventilation[:dcv]
+          checked(mechanical_ventilation).setDemandControlledVentilation(ventilation[:dcv]) unless ventilation[:dcv].nil?
         end
 
         economizer = oa_control[:economizer] || {}
@@ -393,10 +394,10 @@ module OpenstudioStandards
         end
         checked(controller, 'economizer.lockout_type').setLockoutType(economizer[:lockout_type]) if economizer[:lockout_type]
         checked(controller, 'economizer.min_limit_type').setMinimumLimitType(economizer[:min_limit_type]) if economizer[:min_limit_type]
-        controller.resetEconomizerMinimumLimitDryBulbTemperature if economizer[:reset_min_db]
-        controller.resetEconomizerMaximumLimitDryBulbTemperature if economizer[:reset_max_db]
-        controller.resetEconomizerMaximumLimitEnthalpy if economizer[:reset_max_enthalpy]
-        controller.resetMaximumFractionofOutdoorAirSchedule if economizer[:reset_max_oa_frac_sch]
+        reset_stated(controller, :resetEconomizerMinimumLimitDryBulbTemperature) if economizer[:reset_min_db]
+        reset_stated(controller, :resetEconomizerMaximumLimitDryBulbTemperature) if economizer[:reset_max_db]
+        reset_stated(controller, :resetEconomizerMaximumLimitEnthalpy) if economizer[:reset_max_enthalpy]
+        reset_stated(controller, :resetMaximumFractionofOutdoorAirSchedule) if economizer[:reset_max_oa_frac_sch]
         if economizer[:max_oa_frac_sch_name]
           checked(controller, 'economizer.max_oa_frac_sch_name').setMaximumFractionofOutdoorAirSchedule(context.schedule(economizer[:max_oa_frac_sch_name]))
         end
@@ -404,6 +405,16 @@ module OpenstudioStandards
         nil
       end
 
+      # Clear a field the spec states is to be empty.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the object
+      # @param reset [Symbol] its reset method
+      # @return [void]
+      def self.reset_stated(object, reset)
+        object.public_send(reset)
+        StatedValues.note(object, reset, [])
+        nil
+      end
 
       # Place components on the outdoor air stream, outboard-most first.
       #

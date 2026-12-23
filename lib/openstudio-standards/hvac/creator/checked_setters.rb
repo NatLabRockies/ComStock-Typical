@@ -27,9 +27,11 @@ module OpenstudioStandards
       # @param object [OpenStudio::Model::ModelObject] the object to call
       # @param key [String, Symbol, nil] the spec key the value came from, named in the error
       # @param hint [String, nil] what usually causes a refusal here, appended to the error
+      # @param stated [Boolean] whether the value is one the spec states, rather than a default for one
+      #   it leaves out: a standard applied later replaces a default only (see {StatedValues})
       # @return [CheckedSetter] a one-call proxy for +object+
-      def checked(object, key = nil, hint: nil)
-        CheckedSetter.new(object, key, hint)
+      def checked(object, key = nil, hint: nil, stated: true)
+        CheckedSetter.new(object, key, hint, stated)
       end
       module_function :checked
 
@@ -83,10 +85,12 @@ module OpenstudioStandards
       # @param object [OpenStudio::Model::ModelObject] the wrapped object
       # @param key [String, Symbol, nil] the spec key the value came from
       # @param hint [String, nil] what usually causes a refusal here
-      def initialize(object, key, hint)
+      # @param stated [Boolean] whether the value is one the spec states
+      def initialize(object, key, hint, stated)
         @object = object
         @key = key
         @hint = hint
+        @stated = stated
       end
 
       # Forward a setter or connection call to the wrapped object, raising if it is refused.
@@ -106,7 +110,10 @@ module OpenstudioStandards
         rescue ::TypeError, ::ArgumentError => e
           ::OpenstudioStandards::HVAC::CheckedSetters.rejected(@object, call, values, @key, e.message.lines.first.to_s.strip)
         end
-        return result unless false.equal?(result)
+        unless false.equal?(result)
+          ::OpenstudioStandards::HVAC::StatedValues.note(@object, call, values, stated: @stated)
+          return result
+        end
 
         ::OpenstudioStandards::HVAC::CheckedSetters.rejected(@object, call, values, @key, @hint)
       end

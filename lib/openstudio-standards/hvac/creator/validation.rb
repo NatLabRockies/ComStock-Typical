@@ -83,6 +83,11 @@ module OpenstudioStandards
           warnings << "unrecognized top-level key '#{key}'"
         end
 
+        standard = spec.respond_to?(:peek) ? spec.peek(:apply_standard_sizing_and_controls) : spec[:apply_standard_sizing_and_controls]
+        unless [nil, true, false, 'fill'].include?(standard)
+          errors << "apply_standard_sizing_and_controls #{standard.inspect} is not one of true, false, \"fill\""
+        end
+
         declared = declared_names(spec, errors)
         SECTION_ORDER.each_with_index do |section, rank|
           entries = spec[section]

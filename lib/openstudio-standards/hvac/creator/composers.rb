@@ -73,7 +73,7 @@ module OpenstudioStandards
           controls: [{ spm_type: 'Scheduled', name: "#{name} Setpoint Manager", spm_sch_name: temp_schedule_name }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
         context.plant_loop(name)
       end
 
@@ -203,7 +203,7 @@ module OpenstudioStandards
         end
         add_waterside_economizer(loop_spec, condenser_water_loop, waterside_economizer)
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
         context.plant_loop(loop_spec[:name])
       end
 
@@ -421,7 +421,7 @@ module OpenstudioStandards
           }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
         loop = context.plant_loop(name)
 
         # Imperative tail: the 90.1 approach-temperature sizing reads the model's design days, which
@@ -553,7 +553,7 @@ module OpenstudioStandards
           ]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
         context.plant_loop(name)
       end
 
@@ -701,7 +701,7 @@ module OpenstudioStandards
           zone_specs << psz_zone_spec(loop_name, zone.name.to_s)
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -877,7 +877,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -1022,7 +1022,7 @@ module OpenstudioStandards
         zone_specs = thermal_zones.map { |zone| vav_zone_spec(loop_name, zone.name.to_s, reheat_type, hot_water_loop) }
         zone_specs.each { |spec| (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s } if return_plenum
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1204,7 +1204,7 @@ module OpenstudioStandards
         zone_specs = thermal_zones.map { |zone| pvav_zone_spec(loop_name, zone.name.to_s, water_reheat, hot_water_loop, zn_htg_f) }
         zone_specs.each { |spec| (spec[:air_path] ||= {})[:return_plenum] = return_plenum.name.to_s } if return_plenum
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1287,7 +1287,7 @@ module OpenstudioStandards
 
         zone_specs = thermal_zones.map { |zone| cav_zone_spec(loop_name, zone.name.to_s, hot_water_loop) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1364,7 +1364,7 @@ module OpenstudioStandards
 
         zone_specs = thermal_zones.map { |zone| pfp_zone_spec(loop_name, zone.name.to_s) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1422,7 +1422,7 @@ module OpenstudioStandards
 
         zone_specs = thermal_zones.map { |zone| pfp_zone_spec(loop_name, zone.name.to_s) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1488,7 +1488,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -1529,7 +1529,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -1682,7 +1682,7 @@ module OpenstudioStandards
 
         zone_specs = oa_zones.map { |zone| doas_zone_spec(loop_name, zone.name.to_s, doas_type, hot_water_loop, demand_control_ventilation, economizing, clg_f, htg_f, doas_control_strategy) }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1865,7 +1865,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -1971,7 +1971,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -2073,7 +2073,7 @@ module OpenstudioStandards
           spec
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -2147,7 +2147,7 @@ module OpenstudioStandards
           zone_specs << zone_spec
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -2264,7 +2264,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         ptac_names.map { |name| model.getZoneHVACPackagedTerminalAirConditionerByName(name).get }
       end
 
@@ -2340,7 +2340,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         pthp_names.map { |name| model.getZoneHVACPackagedTerminalHeatPumpByName(name).get }
       end
 
@@ -2398,7 +2398,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         unit_names.map { |name| model.getZoneHVACUnitHeaterByName(name).get }
       end
 
@@ -2472,7 +2472,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         fcu_names.map { |name| model.getZoneHVACFourPipeFanCoilByName(name).get }
       end
 
@@ -2499,7 +2499,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [equipment] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         baseboard_names.map do |name|
           if hot_water_loop.nil?
             model.getZoneHVACBaseboardConvectiveElectricByName(name).get
@@ -2540,7 +2540,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         ac_names.map { |name| model.getZoneHVACPackagedTerminalAirConditionerByName(name).get }
       end
 
@@ -2576,7 +2576,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         wshp_names.map { |name| model.getZoneHVACWaterToAirHeatPumpByName(name).get }
       end
 
@@ -2643,7 +2643,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [equipment], zone_sizing: { htg_max_airflow_fraction: 1.0 } }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         ideal_names.map { |name| model.getZoneHVACIdealLoadsAirSystemByName(name).get }
       end
 
@@ -2699,7 +2699,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         radiant_names.map { |name| model.getZoneHVACHighTemperatureRadiantByName(name).get }
       end
 
@@ -2785,7 +2785,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: [air_spec], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         context.air_loop(loop_name)
       end
 
@@ -2889,7 +2889,7 @@ module OpenstudioStandards
           }
         end
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -2978,7 +2978,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [equipment] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         erv_names.map { |name| model.getZoneHVACEnergyRecoveryVentilatorByName(name).get }
       end
 
@@ -3019,7 +3019,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
 
         # The legacy method creates a zone exhaust fan per zone and leaves it disconnected: it is in
         # the model but in no zone's equipment, so it does not run. Kept that way so the model is
@@ -3096,7 +3096,7 @@ module OpenstudioStandards
                       calling_managers: [{ name: 'EvapCoolerAvailabilityProgramCallingManager',
                                            calling_point: 'AfterPredictorAfterHVACManagers', program_names: program_names }] }]
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs, ems_info: ems_info }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs, ems_info: ems_info }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 
@@ -3167,7 +3167,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         erv_names.map { |name| model.getZoneHVACEnergyRecoveryVentilatorByName(name).get }
       end
 
@@ -3206,7 +3206,7 @@ module OpenstudioStandards
           }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { vrf_info: vrf_info, zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { vrf_info: vrf_info, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         [] # the legacy model_add_vrf never appends to its result array and returns it empty
       end
 
@@ -3262,7 +3262,7 @@ module OpenstudioStandards
           ]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
         context.plant_loop(name)
       end
 
@@ -3310,7 +3310,7 @@ module OpenstudioStandards
                        spm_hi_sch_name: high_sch, spm_lo_sch_name: low_sch }]
         }
 
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [loop_spec] }, allow_name_reuse: true, keep_stated: false)
         context.plant_loop(name)
       end
 
@@ -3347,7 +3347,7 @@ module OpenstudioStandards
           { zone_name: zone.name.to_s, zone_equipment: [fan] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         fan_names.map { |name| model.getFanZoneExhaustByName(name).get }
       end
 
@@ -3378,7 +3378,7 @@ module OpenstudioStandards
                                ventilation_type: ventilation_type, schedule_name: schedule }.merge(profile)] }
         end
 
-        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true)
+        OpenstudioStandards::HVAC.apply_hvac(model, { zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         vent_names.map { |name| model.getZoneVentilationDesignFlowRateByName(name).get }
       end
 

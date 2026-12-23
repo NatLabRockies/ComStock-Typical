@@ -17,7 +17,7 @@ module OpenstudioStandards
         # Written explicitly. It is also the OpenStudio default, so the model behaves the same either
         # way, but a coil that leaves the field blank does not match the prototype models object for
         # object.
-        checked(coil).setEfficiency(spec[:efficiency] || 1.0)
+        checked(coil, stated: !spec[:efficiency].nil?).setEfficiency(spec[:efficiency] || 1.0)
         coil
       end
     end

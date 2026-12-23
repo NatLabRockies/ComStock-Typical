@@ -307,6 +307,7 @@ module OpenstudioStandards
       def name_object(object, name, key = 'name', system: false)
         object.setName(name.to_s)
         applied = object.name.get
+        StatedValues.note(object, :setName, [applied])
         return object if applied == name.to_s
 
         type = object.iddObjectType.valueName.sub(/\AOS_/, '').delete('_')

@@ -187,12 +187,12 @@ module OpenstudioStandards
 
         controller = optional.get
         controller.setName("#{object.name.get} Controller")
-        checked(controller).setMinimumActuatedFlow(0.0)
+        checked(controller, stated: false).setMinimumActuatedFlow(0.0)
         if cooling.is_initialized
-          checked(controller).setAction('Reverse')
+          checked(controller, stated: false).setAction('Reverse')
           checked(controller).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
         else
-          checked(controller).setControllerConvergenceTolerance(spec[:controller_convergence_tolerance] || 0.1)
+          checked(controller, stated: !spec[:controller_convergence_tolerance].nil?).setControllerConvergenceTolerance(spec[:controller_convergence_tolerance] || 0.1)
         end
         nil
       end

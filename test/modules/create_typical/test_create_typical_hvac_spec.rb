@@ -82,6 +82,25 @@ class TestCreateTypicalHVACSpec < Minitest::Test
     assert(tolerances.all? { |t| (t - 1.9999).abs < 1.0e-6 })
   end
 
+  # 'fill': the standard's values where the spec gives none, and no others.
+  def test_the_standard_fills_in_what_the_spec_leaves_out
+    model = office_model
+    spec = psz_ac_spec(apply_standard_sizing_and_controls: 'fill')
+    spec['air_system_info'][0]['availability'] = { 'night_cycle' => { 'control_type' => 'CycleOnAny', 'run_time_s' => 900 } }
+    assert(build(model, spec, __method__))
+
+    assert_equal([3.5], dx_cops(model), 'the stated COP is kept')
+    assert_in_delta(1.25, model.getSizingParameters.heatingSizingFactor, 1.0e-6, 'the standard sizing is applied')
+    managers = model.getAvailabilityManagerNightCycles
+    refute_empty(managers)
+    assert(managers.all? { |manager| (manager.thermostatTolerance - 1.9999).abs < 1.0e-6 })
+    assert(managers.all? { |manager| (manager.cyclingRunTime - 900.0).abs < 1.0e-6 && manager.cyclingRunTimeControlType != 'Thermostat' }, 'the stated cycle length is used')
+
+    # a later template change, as ComStock's set_hvac_template makes, keeps it too
+    Standard.build('DOE Ref Pre-1980').model_apply_hvac_efficiency_standard(model, CLIMATE_ZONE)
+    assert_equal([3.5], dx_cops(model))
+  end
+
   def test_unserved_conditioned_zones_are_reported
     grouped = ['TZ-Core_ZN', 'TZ-Perimeter_ZN_1']
     model = office_model(grouped: grouped)
@@ -140,6 +159,7 @@ class TestCreateTypicalHVACSpec < Minitest::Test
     assert(@create.standard_hvac_sizing_and_controls?('Inferred', { 'apply_standard_sizing_and_controls' => true }))
     assert(@create.standard_hvac_sizing_and_controls?('Inferred', { apply_standard_sizing_and_controls: true }))
     assert(@create.standard_hvac_sizing_and_controls?('Inferred', '{"apply_standard_sizing_and_controls": true}'))
+    assert(@create.standard_hvac_sizing_and_controls?('Inferred', { 'apply_standard_sizing_and_controls' => 'fill' }))
     refute(@create.standard_hvac_sizing_and_controls?('Inferred', { 'apply_standard_sizing_and_controls' => 'true' }))
   end
 end

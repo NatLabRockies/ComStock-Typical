@@ -72,8 +72,9 @@ module OpenstudioStandards
     #   user_hvac_mapping). Its zone group selectors select the zones the geometry tagged. The
     #   standard sizing and controls (sizing parameters, sizing run, VAV and multizone outdoor air,
     #   prototype HVAC assumptions, the efficiency standard and the night cycle tolerance) are
-    #   applied only when the spec's apply_standard_sizing_and_controls is true, so by default the
-    #   sizes, efficiencies and controls the spec states are kept. See add_hvac_from_spec.
+    #   applied only when the spec's apply_standard_sizing_and_controls is 'fill', to the values the
+    #   spec leaves out, or true, to all of them. By default they are not, and the model has the
+    #   sizes, efficiencies and controls the spec states. See add_hvac_from_spec.
     # @param hvac_strict [Boolean] build hvac_spec strictly (HVAC.apply_hvac strict:): any warning, an
     #   unread key or a schema error fails the build. False logs warnings and builds what it can
     # @param user_hvac_mapping [Hash] Hash defining a mapping of system types to zones.
@@ -1114,6 +1115,9 @@ module OpenstudioStandards
         OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.CreateTypical', "Changing thermostat tolerance to 1.99999 for #{manager_night_cycles.size} night cycle manager objects.")
         manager_night_cycles.each do |night_cycle|
           night_cycle.setThermostatTolerance(1.9999)
+          # a cycle length the spec states is only used without thermostat control
+          next if OpenstudioStandards::HVAC::StatedValues.stated?(night_cycle, 'setCyclingRunTime')
+
           night_cycle.setCyclingRunTimeControlType('Thermostat')
         end
       end
@@ -1156,7 +1160,8 @@ module OpenstudioStandards
 
     # Whether create_typical_building_from_model applies the standard sizing and controls after
     # adding HVAC: always for a system type (bar Ideal Air Loads), and for an HVAC creator spec
-    # only when the spec's apply_standard_sizing_and_controls is true.
+    # only when the spec's apply_standard_sizing_and_controls is true or 'fill'. With 'fill' the
+    # values the spec states are kept (see HVAC::StatedValues).
     #
     # @param hvac_system_type [String] the system type argument
     # @param hvac_spec [Hash, String, nil] the HVAC creator spec argument
@@ -1166,13 +1171,14 @@ module OpenstudioStandards
 
       spec = hvac_spec.is_a?(String) ? JSON.parse(hvac_spec) : hvac_spec
       flag = spec.key?('apply_standard_sizing_and_controls') ? spec['apply_standard_sizing_and_controls'] : spec[:apply_standard_sizing_and_controls]
-      flag == true
+      [true, 'fill'].include?(flag)
     end
 
     # The standard sizing and controls create_typical_building_from_model applies after adding
     # HVAC: sizing parameters, a sizing run, VAV terminal and multizone outdoor air, the prototype
     # HVAC assumptions and the HVAC efficiency standard. Sizes and efficiencies set before are
-    # replaced.
+    # replaced, except the ones the model records as stated by an HVAC creator spec (see
+    # HVAC::StatedValues).
     #
     # @param model [OpenStudio::Model::Model] the model
     # @param standard [Standard] the template's standard

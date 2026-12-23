@@ -126,6 +126,7 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/components/unitary_system'
   require_relative 'openstudio-standards/hvac/components/zone_hvac'
   require_relative 'openstudio-standards/hvac/conversions'
+  require_relative 'openstudio-standards/hvac/creator/stated_values'
   require_relative 'openstudio-standards/hvac/creator/checked_setters'
   require_relative 'openstudio-standards/hvac/creator/spec_hash'
   require_relative 'openstudio-standards/hvac/creator/quantities'

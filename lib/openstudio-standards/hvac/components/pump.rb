@@ -166,11 +166,11 @@ module OpenstudioStandards
       end
 
       # Set the coefficients
-      pump_variable_speed.setCoefficient1ofthePartLoadPerformanceCurve(coeff_a)
-      pump_variable_speed.setCoefficient2ofthePartLoadPerformanceCurve(coeff_b)
-      pump_variable_speed.setCoefficient3ofthePartLoadPerformanceCurve(coeff_c)
-      pump_variable_speed.setCoefficient4ofthePartLoadPerformanceCurve(coeff_d)
-      pump_variable_speed.setPumpControlType('Intermittent')
+      CheckedSetters.checked(pump_variable_speed).setCoefficient1ofthePartLoadPerformanceCurve(coeff_a)
+      CheckedSetters.checked(pump_variable_speed).setCoefficient2ofthePartLoadPerformanceCurve(coeff_b)
+      CheckedSetters.checked(pump_variable_speed).setCoefficient3ofthePartLoadPerformanceCurve(coeff_c)
+      CheckedSetters.checked(pump_variable_speed).setCoefficient4ofthePartLoadPerformanceCurve(coeff_d)
+      CheckedSetters.checked(pump_variable_speed).setPumpControlType('Intermittent')
 
       # Append the control type to the pump name
       # self.setName("#{self.name} #{control_type}")
@@ -194,6 +194,8 @@ module OpenstudioStandards
           unless OpenstudioStandards::HVAC.pump_variable_speed_set_control_type(pump, control_type: spec[:vsd_control_type])
             raise ArgumentError, "pump '#{spec[:name]}': vsd_control_type '#{spec[:vsd_control_type]}' is not a recognized control type"
           end
+          # the named type sets the pump control type too, which a spec that states one keeps
+          checked(pump).setPumpControlType(spec[:pump_ctrl_type]) if spec[:pump_ctrl_type]
         end
         checked(pump).setFractionofMotorInefficienciestoFluidStream(spec[:frac_motor_to_fluid]) if spec[:frac_motor_to_fluid]
         pump

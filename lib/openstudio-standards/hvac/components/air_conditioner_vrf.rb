@@ -73,7 +73,7 @@ module OpenstudioStandards
         checked(unit).setCondenserType(condenser_type) unless condenser_type == 'AirCooled'
         if spec[:master_zone_name]
           checked(unit).setZoneforMasterThermostatLocation(context.zone(spec[:master_zone_name]))
-          checked(unit).setMasterThermostatPriorityControlType(spec[:priority_control_type] || 'LoadPriority')
+          checked(unit, stated: !spec[:priority_control_type].nil?).setMasterThermostatPriorityControlType(spec[:priority_control_type] || 'LoadPriority')
         end
         apply_vrf_capacities(unit, spec)
         apply_vrf_temperatures(unit, spec)

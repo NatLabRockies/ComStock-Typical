@@ -42,16 +42,16 @@ module OpenstudioStandards
 
       # Set the coefficients
       coeff_a, coeff_b, coeff_c, coeff_d, coeff_e = curve['coefficients']
-      fan_variable_volume.setFanPowerCoefficient1(coeff_a)
-      fan_variable_volume.setFanPowerCoefficient2(coeff_b)
-      fan_variable_volume.setFanPowerCoefficient3(coeff_c)
-      fan_variable_volume.setFanPowerCoefficient4(coeff_d)
+      CheckedSetters.checked(fan_variable_volume).setFanPowerCoefficient1(coeff_a)
+      CheckedSetters.checked(fan_variable_volume).setFanPowerCoefficient2(coeff_b)
+      CheckedSetters.checked(fan_variable_volume).setFanPowerCoefficient3(coeff_c)
+      CheckedSetters.checked(fan_variable_volume).setFanPowerCoefficient4(coeff_d)
       # zero for a cubic, which is also the fan's default, so a quartic's term does not linger
-      fan_variable_volume.setFanPowerCoefficient5(coeff_e || 0.0)
+      CheckedSetters.checked(fan_variable_volume).setFanPowerCoefficient5(coeff_e || 0.0)
 
       # Set the fan minimum power
-      fan_variable_volume.setFanPowerMinimumFlowRateInputMethod('Fraction')
-      fan_variable_volume.setFanPowerMinimumFlowFraction(curve['minimum_flow_fraction'])
+      CheckedSetters.checked(fan_variable_volume).setFanPowerMinimumFlowRateInputMethod('Fraction')
+      CheckedSetters.checked(fan_variable_volume).setFanPowerMinimumFlowFraction(curve['minimum_flow_fraction'])
 
       OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.HVAC.fan', "For #{fan_variable_volume.name}: Set fan curve coefficients to reflect control type of '#{control_type}'.")
 
@@ -281,12 +281,14 @@ module OpenstudioStandards
 
         fan = OpenStudio::Model.const_get(klass).new(context.model)
         fan.setName(spec[:name]) if spec[:name]
-        checked(fan).setFanEfficiency(data['fan_efficiency']) unless data['fan_efficiency'].nil?
-        checked(fan).setPressureRise(OpenStudio.convert(data['pressure_rise'], 'inH_{2}O', 'Pa').get) unless data['pressure_rise'].nil?
-        checked(fan).setMotorEfficiency(data['motor_efficiency']) unless data['motor_efficiency'].nil?
-        checked(fan).setMotorInAirstreamFraction(data['motor_in_airstream_fraction']) unless data['motor_in_airstream_fraction'].nil?
-        if klass == 'FanVariableVolume' && data['fan_curve'] && !OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: data['fan_curve'])
-          raise ArgumentError, "fan preset '#{spec[:preset]}': fan curve '#{data['fan_curve']}' is not a recognized curve type"
+        StatedValues.defaults do
+          checked(fan).setFanEfficiency(data['fan_efficiency']) unless data['fan_efficiency'].nil?
+          checked(fan).setPressureRise(OpenStudio.convert(data['pressure_rise'], 'inH_{2}O', 'Pa').get) unless data['pressure_rise'].nil?
+          checked(fan).setMotorEfficiency(data['motor_efficiency']) unless data['motor_efficiency'].nil?
+          checked(fan).setMotorInAirstreamFraction(data['motor_in_airstream_fraction']) unless data['motor_in_airstream_fraction'].nil?
+          if klass == 'FanVariableVolume' && data['fan_curve'] && !OpenstudioStandards::HVAC.fan_variable_volume_set_control_type(fan, control_type: data['fan_curve'])
+            raise ArgumentError, "fan preset '#{spec[:preset]}': fan curve '#{data['fan_curve']}' is not a recognized curve type"
+          end
         end
 
         apply_fan_fields(fan, spec)
