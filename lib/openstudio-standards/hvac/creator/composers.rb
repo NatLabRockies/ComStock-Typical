@@ -3037,9 +3037,8 @@ module OpenstudioStandards
       #
       # A per-zone air loop with a direct evaporative cooler media, a cycling-fan unitary system holding
       # an always-off dummy DX coil, an outdoor air system, and a follow-outdoor-air-wetbulb supply-air
-      # setpoint. Each air loop's availability is driven by an EMS program that turns the loop on only
-      # when its zone has a cooling load (otherwise the loop would run continuously), all attached to a
-      # single program calling manager.
+      # setpoint. Each air loop is available only while its zone has a cooling load (otherwise the loop
+      # would run continuously).
       #
       # @param model [OpenStudio::Model::Model] the model
       # @param thermal_zones [Array<OpenStudio::Model::ThermalZone>] the zones to serve
@@ -3047,37 +3046,13 @@ module OpenstudioStandards
       def self.evap_cooler(model, thermal_zones)
         air_specs = []
         zone_specs = []
-        sensors = []
-        actuators = []
-        programs = []
-        program_names = []
 
         thermal_zones.each do |zone|
-          zone_name_clean = zone.name.to_s.delete(':')
-          loop_name = "#{zone_name_clean} Evaporative Cooler"
-          avail_sch_name = "#{loop_name} Availability Sch"
-
-          # Pre-create the plain constant availability schedule (value 1): both the air loop availability
-          # and the EMS actuator target reference it by name.
-          unless model.getScheduleConstantByName(avail_sch_name).is_initialized
-            schedule = OpenStudio::Model::ScheduleConstant.new(model)
-            schedule.setName(avail_sch_name)
-            checked(schedule).setValue(1)
-          end
-
-          sensor_name = "#{OpenstudioStandards::HVAC.ems_friendly_name(zone_name_clean)}_Clg_Load_Sensor"
-          actuator_name = "#{OpenstudioStandards::HVAC.ems_friendly_name(loop_name)}_Availability_Actuator"
-          program_name = "#{OpenstudioStandards::HVAC.ems_friendly_name(loop_name)}_Availability_Control"
-          program_names << program_name
-
-          sensors << { name: sensor_name, variable: 'Zone Predicted Sensible Load to Cooling Setpoint Heat Transfer Rate', keyname: zone.handle.to_s }
-          actuators << { name: actuator_name, component_name: avail_sch_name, component_type: 'Schedule:Constant', control_type: 'Schedule Value' }
-          programs << { name: program_name, body: "IF #{sensor_name} < 0.0\nSET #{actuator_name} = 1\nELSE\nSET #{actuator_name} = 0\nENDIF\n" }
-
+          loop_name = "#{zone.name.to_s.delete(':')} Evaporative Cooler"
           air_specs << {
             name: loop_name,
             design_info: { use_standard_sizing: true, des_cool_sat_f: 70.0 },
-            availability: { schedule_name: avail_sch_name },
+            availability: { on_zone_load: { load: 'Cooling', control_zone_name: zone.name.to_s } },
             oa_control: { controller_name: "#{loop_name} OA Controller",
                           ventilation: { min_limit_type: 'FixedMinimum', min_oa_frac_sch_name: 'AlwaysOn',
                                          controller_mv_name: "#{loop_name} Vent Controller", sys_oa_method: 'ZoneSum' },
@@ -3093,11 +3068,7 @@ module OpenstudioStandards
           }
         end
 
-        ems_info = [{ sensors: sensors, actuators: actuators, programs: programs,
-                      calling_managers: [{ name: 'EvapCoolerAvailabilityProgramCallingManager',
-                                           calling_point: 'AfterPredictorAfterHVACManagers', program_names: program_names }] }]
-
-        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs, ems_info: ems_info }, allow_name_reuse: true, keep_stated: false)
+        context = OpenstudioStandards::HVAC.apply_hvac(model, { air_system_info: air_specs, zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
         air_specs.map { |spec| context.air_loop(spec[:name]) }
       end
 

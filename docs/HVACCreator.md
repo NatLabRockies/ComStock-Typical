@@ -369,6 +369,24 @@ The schedule is a schedule ruleset with one rule for each set of days that share
 A schedule of any other shape (several periods in a day, a value that varies through the hours)
 belongs in the model before the spec is applied, and is referenced by name.
 
+## Air loop availability
+
+`availability` on an `air_system_info` entry says when the loop may run: by a schedule
+(`schedule_name`), or by the load of a zone (`on_zone_load`), and how it cycles at night
+(`night_cycle`).
+
+```json
+{ "name": "Shop Cooler", "zone_group": "Shop",
+  "availability": { "on_zone_load": { "load": "Cooling", "control_zone_name": { "zone_group": "Shop" } } } }
+```
+
+A loop with a schedule runs whenever the schedule lets it. One whose supply air no thermostat
+controls, as a direct evaporative cooler's, would then run all day. `on_zone_load` runs it only while
+the zone calls for `Cooling` or `Heating`. The builder writes the energy management system program
+that does this, so the spec needs no `ems_info` entry, and one entry serves a zone group: each
+zone's loop runs on its own zone's load. The zone must have a thermostat. It does not go with
+`schedule_name`, since both decide when the loop runs, nor on a dedicated outdoor air system.
+
 ## Plant loop availability
 
 A plant loop runs whenever something on it calls for water. `availability` on a `plant_loop_info`
@@ -1021,8 +1039,6 @@ keys, and builds the same from JSON.
   from the design wet bulb of the model's weather, as 90.1 does, and the loop temperatures, the
   setpoint manager and a variable speed tower's design temperatures from that. To state any of these,
   remove the key: a loop that has it cannot also state them.
-- **Evaporative coolers.** The spec of a direct evaporative cooler system names every zone. Each
-  cooler has a control program that names its zone, which an entry for a zone group cannot.
 
 ### Typical values are not stated values
 

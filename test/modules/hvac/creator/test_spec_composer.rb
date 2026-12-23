@@ -82,8 +82,7 @@ class TestHVACCreatorSpecComposer < Minitest::Test
       model = building
       problems = types.filter_map do |type|
         spec = compose(model, type)
-        # the control program of an evaporative cooler names its zone
-        next "#{type}: names zones, not groups" if type !~ /evap cooler/ && spec[:zone_info].any? { |entry| entry[:zone_name] }
+        next "#{type}: names zones, not groups" if spec[:zone_info].any? { |entry| entry[:zone_name] }
       rescue StandardError => e
         "#{type}: #{e.message}"
       end
@@ -332,6 +331,32 @@ class TestHVACCreatorSpecComposer < Minitest::Test
     moved = spec[:zone_info].select { |entry| entry[:zone_name].start_with?('Shop') }
     moved.each { |entry| entry[:air_loop_name] = entry[:air_loop_name] == first ? second : first }
     assert(@differences.between(expected, built(model, spec)).any? { |line| line.include?('OS_AirLoopHVAC ') })
+  end
+
+  # Two loops alike but for the zone whose load runs each.
+  def test_loops_that_run_on_each_others_zones_are_a_difference
+    model = building
+    @hvac.model_add_evap_cooler(model, model.getThermalZones)
+    copy = model.clone(true).to_Model
+    assert_empty(@differences.between(model, copy))
+    first, second = copy.getEnergyManagementSystemSensors.first(2)
+    keys = [first.keyName, second.keyName]
+    first.setKeyName(keys.last)
+    second.setKeyName(keys.first)
+    assert(@differences.between(model, copy).any? { |line| line.include?('availability control') })
+  end
+
+  def test_an_evaporative_cooler_runs_on_the_load_of_its_own_zone
+    model = building
+    spec = compose(model, 'Direct evap coolers with no heat')
+    assert_equal(%w[office shop], spec[:air_system_info].map { |entry| entry.dig(:availability, :on_zone_load, :control_zone_name, :zone_group) }.sort)
+    copy = built(model, spec)
+    copy.getAirLoopHVACs.each do |air_loop|
+      actuator = copy.getEnergyManagementSystemActuators.find { |candidate| candidate.actuatedComponent.get.handle == air_loop.availabilitySchedule.handle }
+      program = copy.getEnergyManagementSystemPrograms.find { |candidate| candidate.body.include?(actuator.nameString) }
+      sensor = copy.getEnergyManagementSystemSensors.find { |candidate| program.body.include?(candidate.nameString) }
+      assert_equal(air_loop.thermalZones.first.handle.to_s, sensor.keyName, air_loop.nameString)
+    end
   end
 
   # ---- design wet bulb sizing ----

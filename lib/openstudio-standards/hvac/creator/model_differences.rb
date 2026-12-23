@@ -70,8 +70,9 @@ module OpenstudioStandards
       end
       private_class_method :descriptions
 
-      # What is on a loop, in order, and the zones an air loop serves. The fields say only what kind of
-      # object each is connected to, which is the same for two loops with their zones exchanged.
+      # What is on a loop, in order, and for an air loop the zones it serves and the programs that decide
+      # when it runs. The fields say only what kind of object each is connected to, which is the same for
+      # two loops with their zones exchanged.
       def self.layout(object)
         air_loop = object.to_AirLoopHVAC
         plant_loop = object.to_PlantLoop
@@ -84,9 +85,51 @@ module OpenstudioStandards
           # parallel branches are in the order they were made, which is no difference
           [side, types.tally.sort]
         end
-        sides + [['zones', zones]]
+        control = air_loop.is_initialized ? control_programs(air_loop.get.availabilitySchedule) : []
+        sides + [['zones', zones], ['availability control', control]]
       end
       private_class_method :layout
+
+      # The EnergyManagementSystem programs that set a schedule.
+      def self.control_programs(schedule)
+        actuators = schedule.sources.filter_map do |source|
+          actuator = source.to_EnergyManagementSystemActuator
+          actuator.get if actuator.is_initialized
+        end
+        return [] if actuators.empty?
+
+        # a program can hold an object's name or its handle
+        named = Regexp.union(actuators.flat_map { |actuator| [/(?<!\w)#{Regexp.escape(actuator.nameString)}(?!\w)/, actuator.handle.to_s] })
+        schedule.model.getEnergyManagementSystemPrograms.select { |program| program.body.match?(named) }.map { |program| program_text(program) }.sort
+      end
+      private_class_method :control_programs
+
+      # A program with what each sensor reads and each actuator sets in place of its name.
+      def self.program_text(program)
+        model = program.model
+        program.body.gsub(/#{HANDLE}|[A-Za-z_]\w*/) do |word|
+          object = word.start_with?('{') ? model.getModelObject(OpenStudio.toUUID(word)) : ems_object(model, word)
+          object.is_initialized ? ems_word(object.get) : word
+        end
+      end
+      private_class_method :program_text
+
+      # A sensor or an actuator of a name, as an optional.
+      def self.ems_object(model, name)
+        sensor = model.getEnergyManagementSystemSensorByName(name)
+        sensor.is_initialized ? sensor : model.getEnergyManagementSystemActuatorByName(name)
+      end
+      private_class_method :ems_object
+
+      def self.ems_word(object)
+        sensor = object.to_EnergyManagementSystemSensor
+        actuator = object.to_EnergyManagementSystemActuator
+        if sensor.is_initialized then "{#{sensor.get.outputVariableOrMeterName} of #{normal(sensor.get.keyName, object.model)}}"
+        elsif actuator.is_initialized then "{#{actuator.get.actuatedComponentType} #{actuator.get.actuatedComponentControlType}}"
+        else kind(object)
+        end
+      end
+      private_class_method :ems_word
 
       # The additional properties of an object, without the record of its stated values: that is about
       # the spec, not the system.
@@ -105,6 +148,9 @@ module OpenstudioStandards
       # The fields of an object as name and value, but for its handle and name. An empty field is left
       # out: it has its default.
       def self.fields(object)
+        program = object.to_EnergyManagementSystemProgram
+        return [['Program', program_text(program.get)]] if program.is_initialized
+
         idd = object.iddObject
         # the name of each field, which is slow to ask for and the same for every object of a type
         labels = (@labels ||= {})[idd.type.valueName] ||= []
@@ -115,7 +161,7 @@ module OpenstudioStandards
           # a reference reads as the name of the object it is to, which is not compared
           target = object.getTarget(index)
           value = object.getString(index, true)
-          text = if target.is_initialized then kind(target.get)
+          text = if target.is_initialized then kind(object.model.getModelObject(target.get.handle).get)
                  elsif value.is_initialized then normal(value.get, object.model)
                  else ''
                  end
@@ -144,9 +190,12 @@ module OpenstudioStandards
       private_class_method :normal
 
       # What an object referred to is, as both models can say it. An EnergyManagementSystem sensor may
-      # give a zone by its handle or by its name, so a name stands alone.
+      # give a zone by its handle or by its name, so a name stands alone. A schedule a program sets is
+      # there for the program and named for what it controls, so its name says nothing.
       def self.kind(object)
         type = object.iddObject.type.valueName
+        return "{#{type}}" if object.to_ScheduleConstant.is_initialized && object.sources.any? { |source| source.iddObject.type.valueName == 'OS_EnergyManagementSystem_Actuator' }
+
         type.match?(/Schedule(?!TypeLimits)|Construction|Material|ThermalZone|\AOS_Space/) && object.name.is_initialized ? object.name.get : "{#{type}}"
       end
       private_class_method :kind

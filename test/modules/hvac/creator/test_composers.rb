@@ -2424,10 +2424,12 @@ class TestHVACCreatorComposers < Minitest::Test
   # ---- evaporative cooler (per-zone air loop with EMS availability control) ----
 
   def build_evap_pair(zone_count: 1)
-    legacy, legacy_zones = model_with_zones(zone_count)
-    composed, composed_zones = model_with_zones(zone_count)
+    legacy, legacy_zones = model_with_thermostat_zones(zone_count)
+    composed, composed_zones = model_with_thermostat_zones(zone_count)
     legacy_hvac.model_add_evap_cooler(legacy, legacy_zones)
     @composers.evap_cooler(composed, composed_zones)
+    # the calling manager is shared with every loop that runs on a zone's load, and named for that
+    legacy.getEnergyManagementSystemProgramCallingManagers.first.setName(OpenstudioStandards::HVAC::AirLoopBuilder::ZONE_LOAD_CALLING_MANAGER)
     [legacy, composed]
   end
 
@@ -2465,7 +2467,7 @@ class TestHVACCreatorComposers < Minitest::Test
   end
 
   def test_evap_cooler_forward_translates
-    model, zones = model_with_zones(2)
+    model, zones = model_with_thermostat_zones(2)
     @composers.evap_cooler(model, zones)
     ft = OpenStudio::EnergyPlus::ForwardTranslator.new
     ft.translateModel(model)

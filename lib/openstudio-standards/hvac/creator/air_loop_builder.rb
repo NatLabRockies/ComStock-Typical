@@ -463,13 +463,24 @@ module OpenstudioStandards
         air_loop.supplyOutletNode
       end
 
-      # Apply the availability schedule and night-cycle control.
+      # The program calling manager of the programs {run_on_zone_load} writes, one for the model.
+      ZONE_LOAD_CALLING_MANAGER = 'Zone Load Availability Program Calling Manager'.freeze
+
+      # Apply the availability schedule or zone load control, and night-cycle control.
       #
       # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
       # @param availability [Hash] the availability spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
+      # @raise [ArgumentError] when both a schedule and a zone load are given
       def self.apply_availability(air_loop, availability, context)
+        if availability[:on_zone_load]
+          if availability[:schedule_name]
+            raise ArgumentError, "availability of '#{air_loop.name}' gives schedule_name and on_zone_load, which each decide when the loop runs: give one"
+          end
+
+          run_on_zone_load(air_loop, availability[:on_zone_load], context)
+        end
         checked(air_loop).setAvailabilitySchedule(context.schedule(availability[:schedule_name])) if availability[:schedule_name]
         night_cycle = availability[:night_cycle]
         return if night_cycle.nil?
@@ -478,6 +489,47 @@ module OpenstudioStandards
         if night_cycle[:run_time_s]
           manager = air_loop.availabilityManagers[0]
           checked(manager.to_AvailabilityManagerNightCycle.get).setCyclingRunTime(night_cycle[:run_time_s]) if manager&.to_AvailabilityManagerNightCycle&.is_initialized
+        end
+        nil
+      end
+
+      # Make an air loop available only while a zone has a load: an EnergyManagementSystem program
+      # writes the loop's availability schedule from the load the zone's thermostat predicts.
+      #
+      # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
+      # @param spec [Hash] the on_zone_load spec (load, control_zone_name)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.run_on_zone_load(air_loop, spec, context)
+        model = context.model
+        zone = context.zone(spec[:control_zone_name])
+        cooling = ComponentFactory.choice(spec, :load, %w[Cooling Heating]) == 'Cooling'
+        unless zone.thermostat.is_initialized
+          context.warn("air loop '#{air_loop.name}' runs on the load of zone '#{zone.name}', which has no thermostat and so no load")
+        end
+
+        schedule = OpenStudio::Model::ScheduleConstant.new(model)
+        context.name_object(schedule, "#{air_loop.name} Availability Sch")
+        checked(schedule).setValue(1)
+        checked(air_loop).setAvailabilitySchedule(schedule)
+
+        # a zone has one sensor of each load, whatever number of loops it runs
+        loop_id = HVAC.ems_friendly_name(air_loop.name)
+        sensor = EmsBuilder.build_sensor({ name: "#{HVAC.ems_friendly_name(zone.name.to_s.delete(':'))}_#{cooling ? 'Clg' : 'Htg'}_Load_Sensor",
+                                           variable: "Zone Predicted Sensible Load to #{cooling ? 'Cooling' : 'Heating'} Setpoint Heat Transfer Rate",
+                                           keyname: zone.handle.to_s }, context)
+        actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Constant', 'Schedule Value')
+        context.name_object(actuator, "#{loop_id}_Availability_Actuator")
+        # the predicted load is negative when the zone needs cooling
+        program = EmsBuilder.build_program({ name: "#{loop_id}_Availability_Control",
+                                             body: "IF #{sensor.name} #{cooling ? '<' : '>'} 0.0\nSET #{actuator.name} = 1\nELSE\nSET #{actuator.name} = 0\nENDIF" }, context)
+
+        manager = model.getEnergyManagementSystemProgramCallingManagerByName(ZONE_LOAD_CALLING_MANAGER)
+        if manager.is_initialized
+          checked(manager.get).addProgram(program)
+        else
+          EmsBuilder.build_calling_manager({ name: ZONE_LOAD_CALLING_MANAGER, calling_point: 'AfterPredictorAfterHVACManagers',
+                                             program_names: [program.nameString] }, context)
         end
         nil
       end

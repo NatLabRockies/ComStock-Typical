@@ -91,6 +91,52 @@ class TestHVACCreatorAirLoopBuilder < Minitest::Test
     assert_equal('CycleOnAny', air_loop.nightCycleControlType)
   end
 
+  # ---- running on a zone's load ----
+
+  def zone_with_thermostat(name)
+    zone = OpenStudio::Model::ThermalZone.new(@model)
+    zone.setName(name)
+    zone.setThermostatSetpointDualSetpoint(OpenStudio::Model::ThermostatSetpointDualSetpoint.new(@model))
+    zone
+  end
+
+  def loop_on_load(name, zone_name, load)
+    @builder.build(psz_spec.merge(name: name, supply_components: [], availability: { on_zone_load: { load: load, control_zone_name: zone_name } }), @ctx)
+  end
+
+  def test_a_loop_runs_on_the_load_of_a_zone
+    zone = zone_with_thermostat('Hall: East')
+    cooling = loop_on_load('Cooling Loop', 'Hall: East', 'Cooling')
+    heating = loop_on_load('Heating Loop', 'Hall: East', 'Heating')
+    loop_on_load('Other Cooling Loop', 'Hall: East', 'Cooling')
+
+    assert_equal('Cooling Loop Availability Sch', cooling.availabilitySchedule.nameString)
+    assert_equal('Heating Loop Availability Sch', heating.availabilitySchedule.nameString)
+    sensors = @model.getEnergyManagementSystemSensors
+    assert_equal(['Zone Predicted Sensible Load to Cooling Setpoint Heat Transfer Rate', 'Zone Predicted Sensible Load to Heating Setpoint Heat Transfer Rate'],
+                 sensors.map(&:outputVariableOrMeterName).sort, 'two loops cooling one zone share a sensor')
+    assert(sensors.all? { |sensor| sensor.keyName == zone.handle.to_s })
+    program = @model.getEnergyManagementSystemProgramByName('ems_Heating_Loop_Availability_Control').get
+    assert_match(/\AIF ems_Hall_East_Htg_Load_Sensor > 0.0/, program.body)
+    managers = @model.getEnergyManagementSystemProgramCallingManagers
+    assert_equal([3], managers.map { |manager| manager.programs.size })
+    assert_empty(@ctx.renames)
+  end
+
+  def test_a_loop_runs_on_a_schedule_or_a_load_not_both
+    zone_with_thermostat('Hall')
+    error = assert_raises(ArgumentError) do
+      @builder.build(psz_spec.merge(availability: { schedule_name: 'AlwaysOn', on_zone_load: { load: 'Cooling', control_zone_name: 'Hall' } }), @ctx)
+    end
+    assert_match(/give one/, error.message)
+  end
+
+  def test_running_on_the_load_of_a_zone_without_a_thermostat_warns
+    OpenStudio::Model::ThermalZone.new(@model).setName('Shaft')
+    loop_on_load('Loop', 'Shaft', 'Cooling')
+    assert(@ctx.messages.any? { |message| message.to_s.include?('no thermostat') })
+  end
+
   def test_registered_in_context
     air_loop = @builder.build(psz_spec, @ctx)
     assert_equal(air_loop, @ctx.air_loop('PSZ-AC'))

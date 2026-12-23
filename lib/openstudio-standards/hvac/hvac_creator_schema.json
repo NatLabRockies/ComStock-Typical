@@ -91,9 +91,19 @@
     "availability": {
       "type": "object",
       "unevaluatedProperties": false,
-      "description": "Availability schedule and optional night-cycle operation for an air loop or a dedicated outdoor air system. A plant loop takes plantAvailability.",
+      "description": "When an air loop or a dedicated outdoor air system may run: an availability schedule or a zone's load, and optional night-cycle operation. A plant loop takes plantAvailability.",
       "properties": {
         "schedule_name": { "type": "string", "description": "Availability schedule name. The sentinels AlwaysOn and AlwaysOff are resolved to the corresponding constant schedules; any other name must reference an existing schedule." },
+        "on_zone_load": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": ["load", "control_zone_name"],
+          "description": "Run the air loop only while a zone calls for cooling or heating, by an EnergyManagementSystem program that sets the loop's availability each time step. For a loop with nothing else to stop it, as a direct evaporative cooler. Not with schedule_name, and not on a dedicated outdoor air system.",
+          "properties": {
+            "load": { "type": "string", "enum": ["Cooling", "Heating"], "description": "The load the loop runs for" },
+            "control_zone_name": { "$ref": "#/$defs/zoneReference", "description": "The zone whose load it is. It must have a thermostat." }
+          }
+        },
         "night_cycle": {
           "type": "object",
           "unevaluatedProperties": false,
