@@ -129,7 +129,7 @@ module OpenstudioStandards
       context.audit.recording do
         # Everything selected from the model is selected before the build changes it.
         RetrofitBuilder.prepare(spec, context)
-        before = RetrofitBuilder.retrofit?(spec) ? RetrofitBuilder.state(model) : nil
+        before = RetrofitBuilder.retrofit?(spec) && !RetrofitBuilder.settings_only?(spec) ? RetrofitBuilder.state(model) : nil
 
         # Schedules first: any section may name one, including the loop-level setpoint managers that
         # are placed before their loop's equipment exists.

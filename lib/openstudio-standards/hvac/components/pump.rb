@@ -185,7 +185,15 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::PumpVariableSpeed] the pump
       def self.build_pump_variable_speed(spec, context)
-        pump = OpenStudio::Model::PumpVariableSpeed.new(context.model)
+        apply_pump_variable_speed(OpenStudio::Model::PumpVariableSpeed.new(context.model), spec)
+      end
+
+      # Apply what a spec states of a variable speed pump, and nothing it leaves out.
+      #
+      # @param pump [OpenStudio::Model::PumpVariableSpeed] the pump, new or already in the model
+      # @param spec [Hash] a PumpVariableSpeed spec
+      # @return [OpenStudio::Model::PumpVariableSpeed] the pump
+      def self.apply_pump_variable_speed(pump, spec)
         apply_pump_common(pump, spec)
         if spec[:plr_coeffs]
           set_pump_plr_coefficients(pump, spec[:plr_coeffs])
@@ -205,7 +213,16 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::PumpConstantSpeed] the pump
       def self.build_pump_constant_speed(spec, context)
-        pump = apply_pump_common(OpenStudio::Model::PumpConstantSpeed.new(context.model), spec)
+        apply_pump_constant_speed(OpenStudio::Model::PumpConstantSpeed.new(context.model), spec)
+      end
+
+      # Apply what a spec states of a constant speed pump, and nothing it leaves out.
+      #
+      # @param pump [OpenStudio::Model::PumpConstantSpeed] the pump, new or already in the model
+      # @param spec [Hash] a PumpConstantSpeed spec
+      # @return [OpenStudio::Model::PumpConstantSpeed] the pump
+      def self.apply_pump_constant_speed(pump, spec)
+        apply_pump_common(pump, spec)
         # A power per unit flow implies the PowerPerFlow sizing method unless one is named.
         method = spec[:des_power_siz_method] || ('PowerPerFlow' if spec[:w_per_gpm])
         checked(pump, 'des_power_siz_method').setDesignPowerSizingMethod(method) if method
@@ -215,7 +232,15 @@ module OpenstudioStandards
 
       # @return [OpenStudio::Model::ModelObject] the headered pumps object
       def self.build_headered_pumps(spec, context)
-        pumps = spec[:obj_type] == 'HeaderedPumpsConstantSpeed' ? OpenStudio::Model::HeaderedPumpsConstantSpeed.new(context.model) : OpenStudio::Model::HeaderedPumpsVariableSpeed.new(context.model)
+        apply_headered_pumps(OpenStudio::Model.const_get(spec[:obj_type]).new(context.model), spec)
+      end
+
+      # Apply what a spec states of headered pumps, and nothing it leaves out.
+      #
+      # @param pumps [OpenStudio::Model::ModelObject] the headered pumps, new or already in the model
+      # @param spec [Hash] a HeaderedPumpsVariableSpeed or HeaderedPumpsConstantSpeed spec
+      # @return [OpenStudio::Model::ModelObject] the headered pumps
+      def self.apply_headered_pumps(pumps, spec)
         checked(pumps).setNumberofPumpsinBank(spec[:num_pumps]) if spec[:num_pumps]
         head = Quantities.resolve(spec, 'pump_head', :pump_head)
         checked(pumps).setRatedPumpHead(head) unless head.nil?

@@ -21,7 +21,7 @@ module OpenstudioStandards
       Selector.new(model).select(ComponentFactory.deep_symbolize(selector))
     end
 
-    # Selects what a retrofit changes: air loops, plant loops, zones and components, by what they are
+    # Selects what a retrofit changes: air loops, plant loops, zones, spaces and components, by what they are
     # rather than by what they are called.
     #
     #   { "what": "component", "role": "boiler", "of": { "what": "plant_loop", "role": "hot_water" } }
@@ -39,6 +39,8 @@ module OpenstudioStandards
     #   this air loop
     # - +side+: with a plant loop as +of+, the +supply+ or the +demand+ side
     # - +zone_group+, +stories+, +stories_exclude+: a zone, as elsewhere in a spec (see {ZoneGroups})
+    # - +space_type+: a space of this space type, or one of several, by the name of the SpaceType or its
+    #   standards space type. A space is +of+ a zone, or of an air loop that serves its zone
     #
     # A selector looks at the objects it was made with, so that everything a retrofit selects is
     # selected from the model as it was before the retrofit.
@@ -48,6 +50,7 @@ module OpenstudioStandards
         'air_loop' => %i[name role metadata serves],
         'plant_loop' => %i[name role metadata],
         'zone' => %i[name metadata of zone_group stories stories_exclude],
+        'space' => %i[name space_type metadata of],
         'component' => %i[name role type metadata of side]
       }.freeze
 
@@ -55,8 +58,8 @@ module OpenstudioStandards
       # loop is made of includes its pipes and nodes.
       IDENTIFYING_KEYS = %i[name role type metadata].freeze
 
-      # What a component can be +of+.
-      PARENTS = %w[air_loop plant_loop zone].freeze
+      # What each kind of object can be +of+.
+      PARENTS = { 'component' => %w[air_loop plant_loop zone], 'zone' => %w[air_loop], 'space' => %w[air_loop zone] }.freeze
 
       # @param model [OpenStudio::Model::Model] the model
       def initialize(model)
@@ -94,7 +97,7 @@ module OpenstudioStandards
         if selector.key?(:of)
           of = selector[:of]
           parent = of.is_a?(Hash) ? of[:what] : nil
-          allowed = kind == 'zone' ? %w[air_loop] : PARENTS
+          allowed = PARENTS.fetch(kind)
           errors += of.is_a?(Hash) && !allowed.include?(parent) ? ["of: what #{parent.inspect} is not one of #{allowed.join(', ')}"] : problems(of).map { |problem| "of: #{problem}" }
         end
         if selector.key?(:side)
@@ -119,6 +122,7 @@ module OpenstudioStandards
         when 'air_loop' then air_loops(selector)
         when 'plant_loop' then plant_loops(selector)
         when 'zone' then zones(selector)
+        when 'space' then spaces(selector)
         else components(selector)
         end.sort_by(&:nameString)
       end
@@ -156,6 +160,9 @@ module OpenstudioStandards
         when 'air_loop' then listed('air loops', held(@model.getAirLoopHVACs)) { |loop| HVAC.air_loop_role(loop) }
         when 'plant_loop' then listed('plant loops', held(@model.getPlantLoops)) { |loop| HVAC.plant_loop_role(loop) || 'no role' }
         when 'zone' then "the model has #{held(@model.getThermalZones).size} zones"
+        when 'space'
+          types = held(@model.getSpaces).map { |space| space.spaceType }.select(&:is_initialized).map { |type| type.get.nameString }.uniq.sort
+          "the space types of the model's #{held(@model.getSpaces).size} spaces are #{types.join(', ')}"
         else
           roles = SystemRoles::COMPONENT_ROLES.keys.select { |role| all_components.any? { |component| SystemRoles.component?(component, role) } }
           "the roles of the model's components are #{roles.join(', ')}"
@@ -199,6 +206,25 @@ module OpenstudioStandards
         zones = selector[:zone_group] ? ZoneGroups.select(@model, selector).first : held(@model.getThermalZones)
         loops = selector[:of] && select(selector[:of]).map(&:handle)
         zones.select { |zone| fits?(zone, selector) && (loops.nil? || zone.airLoopHVACs.any? { |loop| loops.include?(loop.handle) }) }
+      end
+
+      def spaces(selector)
+        zones = selector[:of] && select(selector[:of]).flat_map { |parent| selector[:of][:what] == 'zone' ? [parent] : parent.thermalZones.to_a }.to_set { |zone| zone.handle.to_s }
+        types = selector[:space_type] && Array(selector[:space_type])
+        held(@model.getSpaces).select do |space|
+          next false unless fits?(space, selector)
+          next false if types && (space_type_names(space) & types).empty?
+
+          zones.nil? || (space.thermalZone.is_initialized && zones.include?(space.thermalZone.get.handle.to_s))
+        end
+      end
+
+      # The names a space type goes by: its own, and that of the standards space type it is.
+      def space_type_names(space)
+        return [] if space.spaceType.empty?
+
+        type = space.spaceType.get
+        [type.nameString, type.standardsSpaceType.then { |name| name.is_initialized ? name.get : nil }].compact
       end
 
       def components(selector)

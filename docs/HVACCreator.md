@@ -243,7 +243,7 @@ Every physical quantity is expressed in both IP and SI, distinguished by the key
 
 Supply either. Supplying both is allowed when they agree; when they disagree the factory raises
 rather than silently preferring one. The suffixes are `_f`/`_c` (temperature), `_r`/`_k`
-(temperature difference), `_cfm`/`_m3s` (air flow), `_gpm`/`_m3s` (water flow), `_inh2o`/`_pa`
+(temperature difference), `_cfm`/`_m3s` (air flow), `_cfm_per_ft2`/`_m3s_per_m2` (air flow per floor area), `_gpm`/`_m3s` (water flow), `_inh2o`/`_pa`
 (pressure), `_fth2o`/`_pa` (pump head), `_btuh`/`_w` (capacity).
 
 ## Referring to things by name
@@ -275,8 +275,8 @@ names.
 The name of a system is held to more than that. Any build, strict or not, refuses a loop, dedicated
 outdoor air system or condensing unit whose name is taken in the model. Applying a spec twice would
 otherwise build `AHU 1` beside `AHU` and move the zones to it. To change an air loop that is in the
-model, give its entry `existing: true`: it then takes `design_info`, `controls` and `availability`,
-and no `supply_components`. A plant loop's entry takes `existing: true` too, for new temperatures in
+model, give its entry `existing: true`: it then takes `design_info`, `controls`, `oa_control` and
+`availability`, and no `supply_components`. It changes what the entry states and leaves the rest. A plant loop's entry takes `existing: true` too, for new temperatures in
 `design_info` and setpoint managers in `controls`, which replace the ones the loop has. Either may
 select the loops by role in place of naming one (see [Retrofits](#retrofits)). A caller that means to add a second system of the same name can pass
 `allow_name_reuse: true`, as the system composers do.
@@ -803,6 +803,7 @@ by what they are, so that one spec fits every building that has such a system:
 | `remove` | air loops, plant loops, components | Takes them out, with what OpenStudio would leave behind: the coils of an air loop that are on a plant loop too, the availability managers of a loop, the chiller of a chilled water loop |
 | `replace` | components | Puts `with` in the place of each: at the same point of a loop, in the same unit, as the terminal of the same zone, at the same rank of a zone's equipment |
 | `add_to` | air loops, plant loops, zones | Adds components with the keys a new loop or a `zone_info` entry gives them with |
+| `change` | components, spaces | Gives them the [settings](#changing-settings) of `set` and leaves everything else about them as it is |
 
 ### Roles
 
@@ -829,7 +830,7 @@ OpenstudioStandards::HVAC.plant_loop_role(plant_loop) # => "hot_water"
 
 ### Selectors
 
-A selector is an object with `what` (`air_loop`, `plant_loop`, `zone` or `component`) and any of:
+A selector is an object with `what` (`air_loop`, `plant_loop`, `zone`, `space` or `component`) and any of:
 
 | Key | On | Selects what |
 |---|---|---|
@@ -837,7 +838,8 @@ A selector is an object with `what` (`air_loop`, `plant_loop`, `zone` or `compon
 | `type` | components | is of the type, as `obj_type` or `air_terminal_type` gives it |
 | `metadata` | all | has the [metadata](#metadata): `{ "tags": "B-2" }` |
 | `name` | all | has the name |
-| `of` | components, zones | is on a loop, or in a zone, of another selector. The parts of a unit and of a terminal count |
+| `of` | components, zones, spaces | is on a loop, or in a zone, of another selector. The parts of a unit and of a terminal count |
+| `space_type` | spaces | is of the space type, by its name or its standards space type |
 | `side` | components | is on the `supply` or the `demand` side of the plant loop in `of` |
 | `serves` | air loops | serves a zone of another selector |
 | `zone_group`, `stories`, `stories_exclude` | zones | is in the [zone group](#zone-groups) |
@@ -884,6 +886,37 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
   boilers and air loops from before 3.0, two-speed DX coils from before 3.7 and energy recovery wheels
   from before 3.9. Every build corrects the numbers first. Ruby code that inserts components itself
   can call `OpenstudioStandards::HVAC::ConnectionPorts.correct(model)`.
+
+### Changing settings
+
+`replace` puts a new component in, which has none of the sizes, names or connections of the old one.
+An upgrade that keeps the equipment where it is, as most measures model it, uses `change`:
+
+```json
+"retrofit_info": [
+  { "operation": "change",
+    "select": { "what": "component", "type": "ChillerElectricEIR", "of": { "what": "plant_loop", "role": "chilled_water" } },
+    "set": { "obj_type": "ChillerElectricEIR", "cop": 6.83, "leaving_chw_temp_c": 6.67, "entering_cw_temp_c": 29.4,
+             "eir_fplr": { "type": "Quadratic", "name": "New EIR fPLR", "coefficients": [0.18, 0.25, 0.57] } } },
+  { "operation": "change",
+    "select": { "what": "space", "space_type": "OpenOffice" },
+    "set": { "outdoor_air": { "method": "Sum", "per_person_cfm": 5.0, "per_area_cfm_per_ft2": 0.06 } } } ]
+```
+
+- **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
+  that is selected has to be of. Chillers, pumps, headered pumps and cooling towers can be changed;
+  another type is an error that says to replace it. A key that says what a component is called or where
+  it is (`name`, `condenser_loop_name`) is refused.
+- **Curves.** A curve in `set` is made once, and all the components that are changed have it.
+- **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces
+  usually share that object. It is changed itself when all the spaces that use it are selected.
+  Otherwise the selected ones get a changed copy, and the others keep what they have.
+- **Loops.** The settings of a loop are changed with an entry with `existing: true` in its own section.
+  Demand controlled ventilation on an air loop is
+  `"oa_control": { "ventilation": { "dcv": true, "min_oa_flow_cfm": 0, "controller_mv_sch_name": "AlwaysOn" } }`.
+
+ComStock's `upgrade_hvac_chiller` and `upgrade_hvac_dcv` measures are written this way. Each reads the
+model, writes the spec of what it changes, and applies it.
 
 What a failed build has removed cannot be put back, so a spec with `retrofit_info` is first built in
 a copy of the model. If it fails there, the model has not been touched. `context.retrofits` and

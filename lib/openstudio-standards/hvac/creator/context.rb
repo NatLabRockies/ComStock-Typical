@@ -276,7 +276,21 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::Curve] the curve
       # @raise [ArgumentError] when the curve cannot be resolved
       def curve(reference)
-        Coefficients.resolve_curve(self, reference)
+        return Coefficients.resolve_curve(self, reference) if @one_curve_each.nil?
+
+        @one_curve_each[Metadata.plain(reference)] ||= Coefficients.resolve_curve(self, reference)
+      end
+
+      # Build a curve once and give it to every object that refers to it, for as long as the block runs:
+      # the chillers one operation changes have one capacity curve between them.
+      #
+      # @yield what builds or changes the objects
+      # @return [Object] what the block gives
+      def sharing_curves
+        @one_curve_each = {}
+        yield
+      ensure
+        @one_curve_each = nil
       end
 
       # Resolve a named curve (a [source, key] pair or a bare name) by looking it up in the model.

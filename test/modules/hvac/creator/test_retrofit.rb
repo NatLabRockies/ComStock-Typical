@@ -209,7 +209,7 @@ class TestHVACCreatorRetrofit < Minitest::Test
 
   def test_selector_errors
     vav
-    { { what: 'boiler' } => 'is not one of air_loop, plant_loop, zone, component',
+    { { what: 'boiler' } => 'is not one of air_loop, plant_loop, zone, space, component',
       { what: 'component' } => 'give one of name, role, type, metadata',
       { what: 'component', role: 'boilers' } => "role 'boilers' is not one of",
       { what: 'plant_loop', type: 'x' } => "'type' is not one of its keys",
@@ -623,5 +623,188 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert(check[:valid], check[:errors].join("\n"))
     assert_equal([{ operation: 'replace', what: 'component', selected: ['Boiler'], removed: ['Boiler'], added: ['DH'] }], check[:retrofits])
     assert_equal(before, @model.to_s)
+  end
+
+  # ---- change ----
+
+  CURVES = { cap_ft: { type: 'Biquadratic', name: 'New Cap fT', coefficients: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
+             eir_ft: { type: 'Biquadratic', name: 'New EIR fT', coefficients: [0.9, 0.0, 0.0, 0.0, 0.0, 0.0] },
+             eir_fplr: { type: 'Quadratic', name: 'New EIR fPLR', coefficients: [0.1, 0.4, 0.5], min_x: 0.1, max_x: 1.0 } }.freeze
+
+  def change(select, set, **rest)
+    { operation: 'change', select: select, set: set, **rest }
+  end
+
+  def test_change_a_chiller_keeps_what_the_spec_leaves_out
+    vav
+    chiller = @model.getChillerElectricEIRs.first
+    chiller.setReferenceCapacity(500_000.0)
+    before = [chiller.handle, chiller.nameString, chiller.plantLoop.get.handle, chiller.secondaryPlantLoop.get.handle, chiller.condenserType, chiller.minimumPartLoadRatio]
+    count = @model.getChillerElectricEIRs.size
+    context = retrofit(change({ what: 'component', role: 'chiller' }, { obj_type: 'ChillerElectricEIR', cop: 6.83, leaving_chw_temp_c: 6.67, entering_cw_temp_c: 29.4, **CURVES }))
+
+    chiller = @model.getChillerElectricEIRs.find { |found| found.handle == before.first }
+    assert_equal(before, [chiller.handle, chiller.nameString, chiller.plantLoop.get.handle, chiller.secondaryPlantLoop.get.handle, chiller.condenserType, chiller.minimumPartLoadRatio])
+    assert_equal(count, @model.getChillerElectricEIRs.size)
+    assert_in_delta(500_000.0, chiller.referenceCapacity.get)
+    assert_in_delta(6.83, chiller.referenceCOP)
+    assert_in_delta(6.67, chiller.referenceLeavingChilledWaterTemperature)
+    assert_in_delta(29.4, chiller.referenceEnteringCondenserFluidTemperature)
+    assert_equal(['New Cap fT', 'New EIR fT', 'New EIR fPLR'],
+                 [chiller.coolingCapacityFunctionOfTemperature, chiller.electricInputToCoolingOutputRatioFunctionOfTemperature, chiller.electricInputToCoolingOutputRatioFunctionOfPLR].map(&:nameString))
+    assert_equal([{ operation: 'change', what: 'component', selected: names(@model.getChillerElectricEIRs), removed: [], added: [] }], context.retrofits)
+  end
+
+  def test_change_gives_all_it_selects_the_same_curve
+    vav
+    loop = plant('chilled_water')
+    2.times { loop.addSupplyBranchForComponent(OpenStudio::Model::ChillerElectricEIR.new(@model)) }
+    retrofit(change({ what: 'component', role: 'chiller' }, { obj_type: 'ChillerElectricEIR', **CURVES }))
+    assert_operator(@model.getChillerElectricEIRs.size, :>=, 3)
+    assert_equal(['New Cap fT'], @model.getChillerElectricEIRs.map { |chiller| chiller.coolingCapacityFunctionOfTemperature.nameString }.uniq)
+    assert_equal(1, @model.getCurveBiquadratics.count { |curve| curve.nameString.start_with?('New Cap fT') })
+  end
+
+  def test_chiller_built_with_its_own_curves
+    chiller = HVAC.build_component(OpenStudio::Model::Model.new, { obj_type: 'ChillerElectricEIR', name: 'C', curve_type: 'AirScroll', **CURVES })
+    assert_equal('New Cap fT', chiller.coolingCapacityFunctionOfTemperature.nameString)
+    assert_equal('New EIR fPLR', chiller.electricInputToCoolingOutputRatioFunctionOfPLR.nameString)
+  end
+
+  def test_change_the_pumps_of_a_loop
+    vav
+    pumps = select({ what: 'component', role: 'pump', of: HOT_WATER, side: 'supply' })
+    variable = pumps.select { |pump| ROLES.type(pump) == 'PumpVariableSpeed' }
+    refute_empty(variable)
+    variable.first.setRatedFlowRate(0.02)
+    others = @model.getPumpVariableSpeeds.reject { |pump| variable.map(&:handle).include?(pump.handle) }.to_h { |pump| [pump.handle, pump.motorEfficiency] }
+    retrofit(change({ what: 'component', type: 'PumpVariableSpeed', of: HOT_WATER }, { obj_type: 'PumpVariableSpeed', motor_efficiency: 0.955, vsd_control_type: 'VSD DP Reset' }))
+    variable.each do |pump|
+      assert_in_delta(0.955, pump.motorEfficiency)
+      assert_in_delta(0.4101, pump.coefficient3ofthePartLoadPerformanceCurve)
+    end
+    assert_in_delta(0.02, variable.first.ratedFlowRate.get)
+    others.each { |handle, efficiency| assert_in_delta(efficiency, @model.getPumpVariableSpeed(handle).get.motorEfficiency) }
+  end
+
+  def test_change_a_cooling_tower
+    vav
+    loop = plant('condenser_water')
+    tower = OpenStudio::Model::CoolingTowerVariableSpeed.new(@model)
+    tower.setDesignFanPower(1234.0)
+    loop.addSupplyBranchForComponent(tower)
+    retrofit(change({ what: 'component', type: 'CoolingTowerVariableSpeed' },
+                    { obj_type: 'CoolingTowerVariableSpeed', design_wet_bulb_temp_f: 75.0, design_approach_temp_k: 4.0, design_range_temp_k: 5.5 }))
+    assert_in_delta(OpenStudio.convert(75.0, 'F', 'C').get, tower.designInletAirWetBulbTemperature.get, 0.001)
+    assert_in_delta(4.0, tower.designApproachTemperature.get)
+    assert_in_delta(5.5, tower.designRangeTemperature.get)
+    assert_in_delta(1234.0, tower.designFanPower.get)
+  end
+
+  # every type that can be changed takes any of its keys alone, and keeps the rest as it was
+  def test_every_changeable_type_applies_only_what_is_stated
+    HVAC::ComponentFactory::COMPONENT_CHANGERS.each_key do |type|
+      model = OpenStudio::Model::Model.new
+      object = OpenStudio::Model.const_get(type).new(model)
+      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : (type.match?(/Chiller/) ? [:cop, 4.4] : [:sizing_factor, 1.3])
+      before = object.to_s.lines
+      HVAC::ComponentFactory.change(object, { obj_type: type, key[0] => key[1] }, HVAC::BuildContext.new(model, strict: true))
+      changed = before.zip(object.to_s.lines).reject { |old, new| old == new }
+      assert_equal(1, changed.size, "#{type}: #{changed}")
+      assert_includes(changed.first.last, key[1].to_s, type)
+      assert_includes(HVAC::ComponentFactory.changeable_keys(type), key[0].to_s)
+    end
+  end
+
+  def test_a_spec_that_only_changes_settings_leaves_the_connections_alone
+    only = ->(spec) { HVAC::RetrofitBuilder.settings_only?(HVAC::SpecHash.wrap(spec, HVAC::SpecAudit.new)) }
+    changes = [change({ what: 'component', role: 'chiller' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 })]
+    loops = [{ name: 'CHW', existing: true, min_loop_temp_c: 1.0 }]
+    assert(only.call({ plant_loop_info: loops, air_system_info: [{ name: 'AHU', existing: true }], retrofit_info: changes }))
+    refute(only.call({ retrofit_info: changes + [{ operation: 'remove', select: { what: 'air_loop' } }] }))
+    refute(only.call({ plant_loop_info: [{ name: 'New', design_info: { loop_type: 'Heating' } }], retrofit_info: changes }))
+    refute(only.call({ plant_loop_info: [loops.first.merge(waterside_economizer: { condenser_loop_name: 'CW' })] }))
+    refute(only.call({ zone_info: [{ zone_name: 'Zone 1' }], retrofit_info: changes }))
+  end
+
+  def test_change_refuses_what_it_cannot_do
+    vav
+    chillers = { what: 'component', role: 'chiller' }
+    {
+      change(chillers, { obj_type: 'ChillerElectricEIR' }) => /changes nothing/,
+      change(chillers, { cop: 5.0 }) => /missing obj_type/,
+      change(chillers, { obj_type: 'ChillerElectricEIR', cop: 5.0, condenser_type: 'AirCooled' }) => /'condenser_type' of a ChillerElectricEIR cannot be changed in place/,
+      change(chillers, { obj_type: 'ChillerElectricEIR', cop: 5.0, name: 'X' }) => /'name' of a ChillerElectricEIR cannot be changed in place/,
+      change({ what: 'component', role: 'boiler' }, { obj_type: 'BoilerHotWater', eff: 0.9 }) => /a BoilerHotWater cannot be changed in place .*replace it/,
+      change({ what: 'component', role: 'pump' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 }) => /is a Pump\w+, and set is for a ChillerElectricEIR/,
+      change({ what: 'plant_loop', role: 'hot_water' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 }) => /existing: true in plant_loop_info/,
+      change({ what: 'space' }, { outdoor_air: {} }) => /changes nothing/,
+      change({ what: 'space' }, { outdoor_air: { per_persn_cfm: 3.0 } }) => /'per_persn_cfm' is not one of its keys/,
+      { operation: 'change', select: chillers } => /missing required key 'set'/,
+      { operation: 'remove', select: { what: 'space', space_type: 'Office' } } => /remove takes/
+    }.each { |operation, message| assert_match(message, refused(operation, strict: false), operation.to_s) }
+  end
+
+  def test_change_the_outdoor_air_of_spaces_that_share_it
+    vav
+    shared = OpenStudio::Model::DesignSpecificationOutdoorAir.new(@model)
+    shared.setName('Shared OA')
+    shared.setOutdoorAirFlowperFloorArea(0.0005)
+    shared.setOutdoorAirFlowAirChangesperHour(0.2)
+    spaces = @model.getSpaces.sort_by { |space| space.thermalZone.get.nameString }
+    spaces.first(3).each { |space| space.setDesignSpecificationOutdoorAir(shared) }
+
+    office = { what: 'space', of: { what: 'zone', zone_group: 'Office' } }
+    retrofit(change(office, { outdoor_air: { method: 'Sum', per_person_cfm: 10.0, per_area_cfm_per_ft2: 0.06 } }))
+    changed, own, kept, = spaces.map { |space| space.designSpecificationOutdoorAir.get }
+    assert_equal(changed.handle, own.handle, 'the two have one object between them')
+    refute_equal(shared.handle, changed.handle, 'a third space uses the shared one')
+    assert_equal(shared.handle, kept.handle)
+    assert_in_delta(0.0, shared.outdoorAirFlowperPerson)
+    assert_in_delta(OpenStudio.convert(10.0, 'cfm', 'm^3/s').get, changed.outdoorAirFlowperPerson, 1.0e-6)
+    assert_in_delta(0.06 * 0.00508, changed.outdoorAirFlowperFloorArea, 1.0e-6)
+    assert_in_delta(0.2, changed.outdoorAirFlowAirChangesperHour, 1.0e-9, 'what the spec leaves out stays')
+
+    # with every user of the object selected, it is changed itself
+    retrofit(change(office, { outdoor_air: { per_person_m3s: 0.0 } }))
+    assert_equal(changed.handle, spaces.first.designSpecificationOutdoorAir.get.handle)
+    assert_in_delta(0.0, changed.outdoorAirFlowperPerson)
+  end
+
+  def test_select_spaces
+    vav
+    type = OpenStudio::Model::SpaceType.new(@model)
+    type.setName('Open Plan')
+    type.setStandardsSpaceType('OpenOffice')
+    spaces = @model.getSpaces.sort_by { |space| space.thermalZone.get.nameString }
+    spaces[1].setSpaceType(type)
+    spaces.each_with_index { |space, index| space.setName("Room #{index + 1}") }
+    assert_equal(['Room 2'], names(select({ what: 'space', space_type: 'OpenOffice' })))
+    assert_equal(['Room 2'], names(select({ what: 'space', space_type: ['Open Plan', 'Other'] })))
+    assert_equal(['Room 1', 'Room 2'], names(select({ what: 'space', of: { what: 'zone', zone_group: 'Office' } })))
+    assert_equal(4, select({ what: 'space', of: { what: 'air_loop', role: 'multizone_central_vav' } }).size)
+    assert_match(/space types .* are Open Plan/, refused(change({ what: 'space', space_type: 'Lab' }, { outdoor_air: { flow_m3s: 0.1 } })))
+  end
+
+  def test_change_the_outdoor_air_control_of_an_air_loop
+    vav
+    controller = air_loop.airLoopHVACOutdoorAirSystem.get.getControllerOutdoorAir
+    controller.setEconomizerControlType('DifferentialEnthalpy')
+    controller.controllerMechanicalVentilation.setAvailabilitySchedule(@model.alwaysOffDiscreteSchedule)
+    controller.setMinimumOutdoorAirFlowRate(0.3)
+    entry = ->(oa_control) { { air_system_info: [{ existing: true, select: { serves: { zone_group: 'Office' } }, oa_control: oa_control }] } }
+    HVAC.apply_hvac(@model, entry.call({ ventilation: { dcv: true, controller_mv_sch_name: 'AlwaysOn' } }), strict: true)
+    ventilation = controller.controllerMechanicalVentilation
+    assert(ventilation.demandControlledVentilation)
+    assert_equal(@model.alwaysOnDiscreteSchedule.handle, ventilation.availabilitySchedule.handle)
+    assert_in_delta(0.3, controller.minimumOutdoorAirFlowRate.get, 1.0e-9, 'what the spec leaves out stays')
+    assert_equal('DifferentialEnthalpy', controller.getEconomizerControlType)
+
+    HVAC.apply_hvac(@model, entry.call({ ventilation: { min_oa_flow_m3s: 0.0 } }), strict: true)
+    assert_in_delta(0.0, controller.minimumOutdoorAirFlowRate.get)
+
+    air_loop.airLoopHVACOutdoorAirSystem.get.remove
+    error = assert_raises(ArgumentError) { HVAC.apply_hvac(@model, entry.call({ ventilation: { dcv: true } }), strict: true) }
+    assert_match(/no outdoor air system/, error.message)
   end
 end

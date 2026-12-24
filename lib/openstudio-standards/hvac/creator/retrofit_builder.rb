@@ -15,6 +15,7 @@ module OpenstudioStandards
     # - +replace+ puts components in the place of others: at the same point of a loop, in the same
     #   unit, on the same terminal branch, at the same rank of a zone's equipment.
     # - +add_to+ adds components to an air loop, a plant loop or a zone.
+    # - +change+ gives components or spaces other settings and leaves them where they are.
     #
     # Everything is selected before anything is changed, so an operation means the same wherever it
     # stands in the list. The operations then run in listed order, after the spec's new loops are
@@ -26,7 +27,7 @@ module OpenstudioStandards
       extend CheckedSetters
 
       # The operations.
-      OPERATIONS = %w[remove replace add_to].freeze
+      OPERATIONS = %w[remove replace add_to change].freeze
 
       # The keys of every operation.
       COMMON_KEYS = %i[operation select optional metadata].freeze
@@ -71,7 +72,7 @@ module OpenstudioStandards
 
       # @return [Array<String>]
       def self.remove_problems(entry, what)
-        return ["remove takes air loops, plant loops and components; for what a zone has, select components of the zone (role zone_equipment or air_terminal)"] if what == 'zone'
+        return ["remove takes air loops, plant loops and components; for what a zone has, select components of the zone (role zone_equipment or air_terminal)"] if %w[zone space].include?(what)
 
         extra_keys(entry, what == 'plant_loop' ? %i[only_unused] : [])
       end
@@ -90,7 +91,7 @@ module OpenstudioStandards
 
       # @return [Array<String>]
       def self.add_to_problems(entry, what)
-        return ['add_to takes air loops, plant loops and zones; to change a component, replace it'] if what == 'component'
+        return ["add_to takes air loops, plant loops and zones; #{what == 'component' ? 'change or replace' : 'change'} a #{what}"] unless ADD_KEYS.key?(what)
 
         errors = extra_keys(entry, ADD_KEYS[what])
         errors << "adds nothing; give one of #{(ADD_KEYS[what] - %i[before after]).join(', ')}" if (entry.keys & ADD_KEYS[what] - %i[before after]).empty?
@@ -104,6 +105,45 @@ module OpenstudioStandards
         errors
       end
       private_class_method :add_to_problems
+
+      # @return [Array<String>]
+      def self.change_problems(entry, what)
+        unless %w[component space].include?(what)
+          instead = what == 'zone' ? 'give a zone_info entry' : "give it an entry with existing: true in #{what == 'air_loop' ? 'air_system_info' : 'plant_loop_info'}"
+          return ["change takes components and spaces; to change a #{what.tr('_', ' ')}, #{instead}"]
+        end
+        set = entry[:set]
+        return ["is missing required key 'set'"] if set.nil?
+        return ["set is an object, got #{set.inspect}"] unless set.is_a?(Hash)
+
+        extra_keys(entry, %i[set]) + (what == 'space' ? space_settings_problems(set) : component_settings_problems(set))
+      end
+      private_class_method :change_problems
+
+      # @return [Array<String>]
+      def self.space_settings_problems(set)
+        errors = (set.keys - [:outdoor_air]).map { |key| "set: '#{key}' is not a setting of a space (outdoor_air)" }
+        outdoor_air = set[:outdoor_air]
+        return errors << 'set changes nothing; give outdoor_air' if errors.empty? && (!outdoor_air.is_a?(Hash) || outdoor_air.empty?)
+        return errors unless outdoor_air.is_a?(Hash)
+
+        errors + (outdoor_air.keys - SpaceOutdoorAir::KEYS).map { |key| "set.outdoor_air: '#{key}' is not one of its keys (#{SpaceOutdoorAir::KEYS.join(', ')})" }
+      end
+      private_class_method :space_settings_problems
+
+      # @return [Array<String>]
+      def self.component_settings_problems(set)
+        return ["set is missing obj_type, the type of the components it is for"] if set[:obj_type].nil?
+
+        changeable = ComponentFactory::COMPONENT_CHANGERS.keys
+        return ["set: a #{set[:obj_type]} cannot be changed in place (#{changeable.join(', ')} can); replace it"] unless changeable.include?(set[:obj_type])
+
+        keys = ComponentFactory.changeable_keys(set[:obj_type])
+        errors = (set.keys.map(&:to_s) - keys - ['obj_type']).map { |key| "set: '#{key}' of a #{set[:obj_type]} cannot be changed in place (#{keys.join(', ')} can)" }
+        errors << "set changes nothing of a #{set[:obj_type]}; give one of #{keys.join(', ')}" if set.keys == [:obj_type]
+        errors
+      end
+      private_class_method :component_settings_problems
 
       def self.extra_keys(entry, own)
         (entry.keys - COMMON_KEYS - own).map { |key| "'#{key}' is not a key of #{entry[:operation]}#{" on a #{entry[:select][:what].tr('_', ' ')}" if entry[:operation] == 'add_to'} (#{own.join(', ')})" }
@@ -119,6 +159,24 @@ module OpenstudioStandards
         !Array(entries).empty?
       end
 
+      # The keys of an entry for an existing loop that put components on it.
+      INSERTING_KEYS = %i[waterside_economizer two_pipe].freeze
+
+      # Whether all a spec does is to change settings of what the model has: no component is added,
+      # moved or removed, so that nothing has to be made ready for that or looked at after it.
+      #
+      # @param spec [OpenstudioStandards::HVAC::SpecHash] the spec
+      # @return [Boolean]
+      def self.settings_only?(spec)
+        Validation::SECTION_ORDER.all? do |section|
+          Array(spec.peek(section)).all? do |entry|
+            next entry.peek(:operation) == 'change' if section == :retrofit_info
+
+            Validation::EXISTING_SECTIONS.include?(section) && entry.peek(:existing) && INSERTING_KEYS.none? { |key| entry.peek(key) }
+          end
+        end
+      end
+
       # Select everything a spec selects, before anything is built or removed, and make sure that
       # components can be inserted beside those the model has.
       #
@@ -126,7 +184,7 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.prepare(spec, context)
-        ConnectionPorts.correct(context.model)
+        ConnectionPorts.correct(context.model) unless settings_only?(spec)
         Array(spec.peek(:retrofit_info)).each { |entry| context.attempt(entry) { SpecError.at(entry) { selection(entry, context) } } }
         each_loop_selector(spec) do |kind, selector|
           context.attempt(selector) { SpecError.at(selector) { context.selected_loop(selector, kind) } }
@@ -293,12 +351,22 @@ module OpenstudioStandards
           case @entry[:operation]
           when 'remove' then remove
           when 'replace' then replace
+          when 'change' then change
           else add
           end
           nil
         end
 
         private
+
+        # ---- change ----
+
+        def change
+          return SpaceOutdoorAir.change(@found, @entry[:set][:outdoor_air], @context) if @entry[:select][:what] == 'space'
+
+          # a curve of set is one curve, which all of them have
+          @context.sharing_curves { @found.each { |component| ComponentFactory.change(component, @entry[:set], @context) } }
+        end
 
         # ---- remove ----
 

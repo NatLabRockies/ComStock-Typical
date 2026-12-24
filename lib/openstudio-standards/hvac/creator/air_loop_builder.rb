@@ -85,7 +85,7 @@ module OpenstudioStandards
 
       # Apply a retrofit entry to an air loop already present in the model, matched by name. No new
       # air loop, outdoor air system, night-cycle manager, or ducts are created — only sizing,
-      # setpoint managers, and availability are (re)applied, and a key that builds something else is left
+      # setpoint managers, outdoor air control and availability are (re)applied, and a key that builds something else is left
       # unread, so the build reports it. A design quantity given as null clears
       # (autosizes) the corresponding field. SingleDuct only.
       #
@@ -112,9 +112,24 @@ module OpenstudioStandards
         SystemRoles.record(air_loop, spec, SystemRoles::AIR_LOOP_ROLES)
         apply_sizing(air_loop, spec[:design_info], clear_nulls: true) if spec[:design_info]
         place_controls(air_loop, spec[:controls] || [], context)
+        change_oa_control(air_loop, spec[:oa_control], context) if spec[:oa_control]
         apply_availability(air_loop, spec[:availability], context) if spec[:availability]
         context.register_air_loop(air_loop.name.get, air_loop)
         air_loop
+      end
+
+      # Change what a spec states of the outdoor air control of an air loop the model has.
+      #
+      # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
+      # @param oa_control [Hash] the oa_control spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] when the air loop has no outdoor air system
+      def self.change_oa_control(air_loop, oa_control, context)
+        outdoor_air = air_loop.airLoopHVACOutdoorAirSystem
+        raise ArgumentError, "air loop '#{air_loop.nameString}' has no outdoor air system for oa_control to change" if outdoor_air.empty?
+
+        apply_oa_control(outdoor_air.get.getControllerOutdoorAir, oa_control, context, existing: true)
       end
 
       # Apply the SizingSystem fields the builder currently supports.
@@ -371,13 +386,18 @@ module OpenstudioStandards
       # @param controller [OpenStudio::Model::ControllerOutdoorAir] the controller
       # @param oa_control [Hash] the oa_control spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param existing [Boolean] the controller is one the model has, which keeps what the spec leaves out
       # @return [void]
-      def self.apply_oa_control(controller, oa_control, context)
+      def self.apply_oa_control(controller, oa_control, context, existing: false)
         ventilation = oa_control[:ventilation] || {}
         # The minimum outdoor air flow autosizes when the spec does not give one: a controller left at
         # the OpenStudio default carries a hard zero, which is not the same system.
         min_flow = Quantities.resolve(ventilation, 'min_oa_flow', :air_flow)
-        min_flow.nil? ? controller.autosizeMinimumOutdoorAirFlowRate : checked(controller).setMinimumOutdoorAirFlowRate(min_flow)
+        if !min_flow.nil?
+          checked(controller).setMinimumOutdoorAirFlowRate(min_flow)
+        elsif !existing
+          controller.autosizeMinimumOutdoorAirFlowRate
+        end
         max_flow = Quantities.resolve(ventilation, 'max_oa_flow', :air_flow)
         checked(controller).setMaximumOutdoorAirFlowRate(max_flow) unless max_flow.nil?
         if ventilation[:min_oa_sch_name]
@@ -387,11 +407,14 @@ module OpenstudioStandards
         if ventilation[:min_oa_frac_sch_name]
           checked(controller, 'ventilation.min_oa_frac_sch_name').setMinimumFractionofOutdoorAirSchedule(context.schedule(ventilation[:min_oa_frac_sch_name]))
         end
-        if ventilation[:controller_mv_name] || ventilation[:sys_oa_method] || !ventilation[:dcv].nil?
+        if %i[controller_mv_name controller_mv_sch_name sys_oa_method dcv].any? { |key| !ventilation[key].nil? }
           mechanical_ventilation = controller.controllerMechanicalVentilation
           context.name_object(mechanical_ventilation, ventilation[:controller_mv_name], 'ventilation.controller_mv_name') if ventilation[:controller_mv_name]
           checked(mechanical_ventilation).setSystemOutdoorAirMethod(ventilation[:sys_oa_method]) if ventilation[:sys_oa_method]
           checked(mechanical_ventilation).setDemandControlledVentilation(ventilation[:dcv]) unless ventilation[:dcv].nil?
+          if ventilation[:controller_mv_sch_name]
+            checked(mechanical_ventilation, 'ventilation.controller_mv_sch_name').setAvailabilitySchedule(context.schedule(ventilation[:controller_mv_sch_name]))
+          end
         end
 
         economizer = oa_control[:economizer] || {}

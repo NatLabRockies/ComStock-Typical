@@ -386,7 +386,8 @@
         "sys_oa_method": { "type": "string", "enum": ["ZoneSum", "Standard62.1VentilationRateProcedure", "Standard62.1VentilationRateProcedureWithLimit", "IndoorAirQualityProcedure", "ProportionalControl", "ProportionalControlBasedOnOccupancySchedule", "ProportionalControlBasedOnDesignOccupancy"], "description": "System outdoor air method for the mechanical ventilation controller" },
         "dcv": { "type": "boolean", "description": "Enable demand controlled ventilation" },
         "min_limit_type": { "type": "string", "enum": ["FixedMinimum", "ProportionalMinimum"], "description": "Minimum outdoor air limit type" },
-        "controller_mv_name": { "type": "string", "description": "Name for the mechanical ventilation controller" }
+        "controller_mv_name": { "type": "string", "description": "Name for the mechanical ventilation controller" },
+        "controller_mv_sch_name": { "type": "string", "description": "Availability schedule of the mechanical ventilation controller, which has to be available for dcv to have an effect. Resolves the AlwaysOn and AlwaysOff sentinels" }
       }
     },
 
@@ -429,9 +430,9 @@
       "type": "object",
       "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
       "then": {
-        "description": "An air loop already in the model takes design_info, controls and availability. The keys that build a system are for a new one.",
+        "description": "An air loop already in the model takes design_info, controls, oa_control and availability. The keys that build a system are for a new one.",
         "oneOf": [{ "required": ["name"] }, { "required": ["select"] }],
-        "not": { "anyOf": [{ "required": ["supply_components"] }, { "required": ["supply_inlet_components"] }, { "required": ["return_components"] }, { "required": ["relief_components"] }, { "required": ["oa_components"] }, { "required": ["oa_control"] }, { "required": ["zone_group"] }] }
+        "not": { "anyOf": [{ "required": ["supply_components"] }, { "required": ["supply_inlet_components"] }, { "required": ["return_components"] }, { "required": ["relief_components"] }, { "required": ["oa_components"] }, { "required": ["zone_group"] }] }
       },
       "else": { "required": ["name", "supply_components"], "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }] } },
       "unevaluatedProperties": false,
@@ -454,7 +455,7 @@
         "availability": { "$ref": "#/$defs/availability" },
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
         "design_info": { "$ref": "#/$defs/airLoopDesignInfo" },
-        "oa_control": { "$ref": "#/$defs/oaControl" },
+        "oa_control": { "$ref": "#/$defs/oaControl", "description": "With existing: true, changes what it states of the outdoor air control the loop has, and leaves the rest" },
         "oa_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Components on the outdoor air stream, ordered outboard to mixed air" },
         "relief_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Relief/exhaust components, ordered inboard to outboard" },
         "return_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Components on the return air branch" },
@@ -812,6 +813,51 @@
       }
     },
 
+    "spaceSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Selects spaces the model has. A space is selected when it fits every key.",
+      "properties": {
+        "what": { "const": "space" },
+        "name": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The name, or one of several" },
+        "space_type": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The space type, or one of several, by the name of the SpaceType or by its standards space type" },
+        "metadata": { "type": "object", "minProperties": 1, "description": "Names and values the metadata of the object has. A value is met by a list that holds it: { \"tags\": \"B-2\" } selects what was built from tag B-2" },
+        "of": {
+          "type": "object",
+          "required": ["what"],
+          "oneOf": [{ "$ref": "#/$defs/airLoopSelector" }, { "$ref": "#/$defs/thermalZoneSelector" }],
+          "description": "In a zone of this selector, or in a zone that an air loop of it serves"
+        }
+      }
+    },
+
+    "spaceSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outdoor_air"],
+      "description": "Settings of a space.",
+      "properties": {
+        "outdoor_air": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "The outdoor air the space is to have, which sizing and demand controlled ventilation read. What is left out stays as it is. Spaces that share it with one that is not selected get a copy of their own.",
+          "properties": {
+            "method": { "type": "string", "enum": ["Sum", "Maximum"], "description": "Whether the space needs the sum of the rates, or the largest" },
+            "per_person_cfm": { "type": "number", "minimum": 0, "description": "Outdoor air per person (CFM)" },
+            "per_person_m3s": { "type": "number", "minimum": 0 },
+            "per_area_cfm_per_ft2": { "type": "number", "minimum": 0, "description": "Outdoor air per floor area (CFM/ft2)" },
+            "per_area_m3s_per_m2": { "type": "number", "minimum": 0 },
+            "flow_cfm": { "type": "number", "minimum": 0, "description": "Outdoor air of the space (CFM)" },
+            "flow_m3s": { "type": "number", "minimum": 0 },
+            "air_changes_per_hour": { "type": "number", "minimum": 0, "description": "Outdoor air changes per hour" },
+            "schedule_name": { "type": "string", "description": "Schedule of the fraction of the outdoor air" }
+          }
+        }
+      }
+    },
+
     "plantLoopReference": {
       "description": "A plant loop: its name, or a selector that selects one the model had before this input was applied, as { \"role\": \"hot_water\" }. A loop this input makes is referred to by its name.",
       "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/plantLoopSelector" }]
@@ -845,14 +891,14 @@
       "properties": {
         "operation": {
           "type": "string",
-          "enum": ["remove", "replace", "add_to"],
-          "description": "remove: take out air loops, plant loops or components. replace: put with in the place of components. add_to: add components to air loops, plant loops or zones."
+          "enum": ["remove", "replace", "add_to", "change"],
+          "description": "remove: take out air loops, plant loops or components. replace: put with in the place of components. add_to: add components to air loops, plant loops or zones. change: give components or spaces the settings of set and leave the rest of them as it is."
         },
         "select": {
           "type": "object",
           "required": ["what"],
-          "oneOf": [{ "$ref": "#/$defs/airLoopSelector" }, { "$ref": "#/$defs/plantLoopSelector" }, { "$ref": "#/$defs/thermalZoneSelector" }, { "$ref": "#/$defs/componentSelector" }],
-          "description": "What the operation is on. what says the kind: air_loop, plant_loop, zone or component."
+          "oneOf": [{ "$ref": "#/$defs/airLoopSelector" }, { "$ref": "#/$defs/plantLoopSelector" }, { "$ref": "#/$defs/thermalZoneSelector" }, { "$ref": "#/$defs/spaceSelector" }, { "$ref": "#/$defs/componentSelector" }],
+          "description": "What the operation is on. what says the kind: air_loop, plant_loop, zone, space or component."
         },
         "optional": { "type": "boolean", "default": false, "description": "Do nothing when nothing is selected. Without it that is an error." },
         "metadata": { "$ref": "#/$defs/metadata" },
@@ -868,6 +914,12 @@
           }
         },
         "one_per": { "type": "string", "enum": ["component", "loop"], "default": "component", "description": "replace: component: with takes the place of each component selected. loop: it takes the place of all of those selected on a loop, as one unit for the coils and the fan of an air handler, or one plant for three boilers." },
+        "set": {
+          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a chiller, a pump or a cooling tower. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
+          "if": { "required": ["obj_type"] },
+          "then": { "$ref": "#/$defs/hvacComponent" },
+          "else": { "$ref": "#/$defs/spaceSettings" }
+        },
         "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
         "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
         "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },
@@ -901,6 +953,26 @@
           "if": { "properties": { "operation": { "const": "replace" } } },
           "then": { "required": ["with"], "properties": { "select": { "properties": { "what": { "const": "component" } } } } },
           "else": { "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }] } }
+        },
+        {
+          "if": { "properties": { "operation": { "const": "change" } } },
+          "then": {
+            "required": ["set"],
+            "properties": { "select": { "properties": { "what": { "enum": ["component", "space"] } } } },
+            "if": { "properties": { "select": { "properties": { "what": { "const": "component" } } } } },
+            "then": {
+              "properties": {
+                "set": {
+                  "required": ["obj_type"],
+                  "minProperties": 2,
+                  "properties": { "obj_type": { "enum": ["ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed"] } },
+                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }] }
+                }
+              }
+            },
+            "else": { "properties": { "set": { "required": ["outdoor_air"] } } }
+          },
+          "else": { "not": { "required": ["set"] } }
         },
         {
           "if": { "properties": { "operation": { "const": "add_to" } } },
@@ -2154,7 +2226,10 @@
         "min_unloading_ratio": { "type": "number", "description": "Minimum unloading ratio" },
         "flow_mode": { "type": "string", "enum": ["ConstantFlow", "LeavingSetpointModulated", "NotModulated"], "description": "Chiller flow mode" },
         "sizing_factor": { "type": "number", "description": "Sizing factor" },
-        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. Packaged, by compressor and condenser: AirScroll, AirScrew, AirRecip, WaterPosDispA" }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. Packaged, by compressor and condenser: AirScroll, AirScrew, AirRecip, WaterPosDispA" },
+        "cap_ft": { "$ref": "#/$defs/curveRef", "description": "Capacity as a function of the leaving chilled water and the entering condenser fluid temperature (C)" },
+        "eir_ft": { "$ref": "#/$defs/curveRef", "description": "Electric input to cooling output ratio as a function of the leaving chilled water and the entering condenser fluid temperature (C)" },
+        "eir_fplr": { "$ref": "#/$defs/curveRef", "description": "Electric input to cooling output ratio as a function of part load ratio" }
       }
     },
 
@@ -2166,6 +2241,8 @@
         "air_flow_cfm": { "type": "number" },
         "air_flow_m3s": { "type": "number" },
         "fan_power_w": { "type": "number" },
+        "design_wet_bulb_temp_f": { "type": "number", "description": "Design entering air wet bulb temperature (F), from 68 F to 80 F" },
+        "design_wet_bulb_temp_c": { "type": "number" },
         "design_range_temp_r": { "type": "number", "description": "Design range: loop supply-return temperature difference (delta F)" },
         "design_range_temp_k": { "type": "number" },
         "design_approach_temp_r": { "type": "number", "description": "Design approach: leaving water above entering air wet bulb (delta F)" },

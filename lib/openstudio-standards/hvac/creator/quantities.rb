@@ -17,6 +17,7 @@ module OpenstudioStandards
         temperature: { ip: ['_f', 'F'], si: ['_c', 'C'] },
         temperature_difference: { ip: ['_r', 'R'], si: ['_k', 'K'] },
         air_flow: { ip: ['_cfm', 'cfm'], si: ['_m3s', 'm^3/s'] },
+        air_flow_per_area: { ip: ['_cfm_per_ft2', 'cfm/ft^2'], si: ['_m3s_per_m2', 'm^3/s*m^2'] },
         water_flow: { ip: ['_gpm', 'gal/min'], si: ['_m3s', 'm^3/s'] },
         pressure: { ip: ['_inh2o', 'inH_{2}O'], si: ['_pa', 'Pa'] },
         pump_head: { ip: ['_fth2o', 'ftH_{2}O'], si: ['_pa', 'Pa'] },

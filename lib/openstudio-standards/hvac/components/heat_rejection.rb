@@ -7,7 +7,15 @@ module OpenstudioStandards
     module ComponentFactory
       # @return [OpenStudio::Model::CoolingTowerSingleSpeed] the cooling tower
       def self.build_cooling_tower_single_speed(spec, context)
-        tower = OpenStudio::Model::CoolingTowerSingleSpeed.new(context.model)
+        apply_cooling_tower_single_speed(OpenStudio::Model::CoolingTowerSingleSpeed.new(context.model), spec)
+      end
+
+      # Apply what a spec states of a single speed cooling tower, and nothing it leaves out.
+      #
+      # @param tower [OpenStudio::Model::CoolingTowerSingleSpeed] the cooling tower, new or already in the model
+      # @param spec [Hash] a CoolingTowerSingleSpeed spec
+      # @return [OpenStudio::Model::CoolingTowerSingleSpeed] the cooling tower
+      def self.apply_cooling_tower_single_speed(tower, spec)
         checked(tower, 'capacity_control').setCapacityControl(spec[:capacity_control]) if spec[:capacity_control]
         checked(tower, 'cell_control').setCellControl(spec[:cell_control]) if spec[:cell_control]
         checked(tower).setSizingFactor(spec[:sizing_factor]) if spec[:sizing_factor]
@@ -17,7 +25,15 @@ module OpenstudioStandards
 
       # @return [OpenStudio::Model::CoolingTowerTwoSpeed] the cooling tower
       def self.build_cooling_tower_two_speed(spec, context)
-        tower = OpenStudio::Model::CoolingTowerTwoSpeed.new(context.model)
+        apply_cooling_tower_two_speed(OpenStudio::Model::CoolingTowerTwoSpeed.new(context.model), spec)
+      end
+
+      # Apply what a spec states of a two speed cooling tower, and nothing it leaves out.
+      #
+      # @param tower [OpenStudio::Model::CoolingTowerTwoSpeed] the cooling tower, new or already in the model
+      # @param spec [Hash] a CoolingTowerTwoSpeed spec
+      # @return [OpenStudio::Model::CoolingTowerTwoSpeed] the cooling tower
+      def self.apply_cooling_tower_two_speed(tower, spec)
         checked(tower).setSizingFactor(spec[:sizing_factor]) if spec[:sizing_factor]
         checked(tower).setNumberofCells(spec[:num_cells]) if spec[:num_cells]
         tower
@@ -63,13 +79,24 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::CoolingTowerVariableSpeed] the cooling tower
       def self.build_cooling_tower_variable_speed(spec, context)
-        tower = OpenStudio::Model::CoolingTowerVariableSpeed.new(context.model)
+        apply_cooling_tower_variable_speed(OpenStudio::Model::CoolingTowerVariableSpeed.new(context.model), spec, context)
+      end
+
+      # Apply what a spec states of a variable speed cooling tower, and nothing it leaves out.
+      #
+      # @param tower [OpenStudio::Model::CoolingTowerVariableSpeed] the cooling tower, new or already in the model
+      # @param spec [Hash] a CoolingTowerVariableSpeed spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoolingTowerVariableSpeed] the cooling tower
+      def self.apply_cooling_tower_variable_speed(tower, spec, context)
         water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
         checked(tower).setDesignWaterFlowRate(water_flow) unless water_flow.nil?
         air_flow = Quantities.resolve(spec, 'air_flow', :air_flow)
         checked(tower).setDesignAirFlowRate(air_flow) unless air_flow.nil?
         checked(tower).setDesignFanPower(spec[:fan_power_w]) if spec[:fan_power_w]
         # Only the variable-speed tower exposes its design temperatures and part-load fan power.
+        wet_bulb = Quantities.resolve(spec, 'design_wet_bulb_temp', :temperature)
+        checked(tower).setDesignInletAirWetBulbTemperature(wet_bulb) unless wet_bulb.nil?
         range = Quantities.resolve(spec, 'design_range_temp', :temperature_difference)
         checked(tower).setDesignRangeTemperature(range) unless range.nil?
         approach = Quantities.resolve(spec, 'design_approach_temp', :temperature_difference)

@@ -1,0 +1,57 @@
+module OpenstudioStandards
+  # The HVAC module provides methods create, modify, and get information about HVAC systems in the model
+  module HVAC
+    # @!group Creator:ComponentFactory
+    module ComponentFactory
+      # The components that can be changed in place, each with what applies the keys of its spec.
+      #
+      # What a changer calls is what the builder of the component calls once it has made the object,
+      # and it applies only what the spec states. So a component that is changed keeps its capacity,
+      # its flows, its name and its connections, which a new one in its place would not have.
+      COMPONENT_CHANGERS = {
+        'ChillerElectricEIR' => ->(chiller, spec, context) { ComponentFactory.apply_chiller_electric_eir(chiller, spec, context) },
+        'PumpVariableSpeed' => ->(pump, spec, _context) { ComponentFactory.apply_pump_variable_speed(pump, spec) },
+        'PumpConstantSpeed' => ->(pump, spec, _context) { ComponentFactory.apply_pump_constant_speed(pump, spec) },
+        'HeaderedPumpsVariableSpeed' => ->(pumps, spec, _context) { ComponentFactory.apply_headered_pumps(pumps, spec) },
+        'HeaderedPumpsConstantSpeed' => ->(pumps, spec, _context) { ComponentFactory.apply_headered_pumps(pumps, spec) },
+        'CoolingTowerVariableSpeed' => ->(tower, spec, context) { ComponentFactory.apply_cooling_tower_variable_speed(tower, spec, context) },
+        'CoolingTowerSingleSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_single_speed(tower, spec) },
+        'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) }
+      }.freeze
+
+      # The keys of a component spec that only a new component has: what it is called and where it is.
+      NEW_COMPONENT_KEYS = %w[name metadata schedule_name preset role branch equipment_list_position
+                              present_but_off condenser_type condenser_loop_name].freeze
+
+      # The keys a component of the model can be changed with.
+      #
+      # @param obj_type [String] the OpenStudio class name
+      # @return [Array<String>] empty when a component of the type cannot be changed in place
+      def self.changeable_keys(obj_type)
+        return [] unless COMPONENT_CHANGERS.key?(obj_type.to_s)
+
+        (allowed_keys_for(obj_type.to_s) || []) - NEW_COMPONENT_KEYS - ['obj_type']
+      end
+
+      # Change a component the model has as a spec says, leaving what the spec does not state.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the component, as its own class
+      # @param spec [Hash] a component spec, with +obj_type+
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::ModelObject] the component
+      # @raise [ArgumentError] when a component of the type cannot be changed in place, or is of another type
+      def self.change(object, spec, context)
+        spec = symbolize(spec)
+        obj_type = spec[:obj_type].to_s
+        changer = COMPONENT_CHANGERS[obj_type]
+        raise ArgumentError, "a #{obj_type} cannot be changed in place (#{COMPONENT_CHANGERS.keys.join(', ')} can); replace it" if changer.nil?
+
+        type = SystemRoles.type(object)
+        raise ArgumentError, "'#{object.nameString}' is a #{type}, and set is for a #{obj_type}; select with type '#{obj_type}'" unless type == obj_type
+
+        SpecError.at(spec) { changer.call(object, spec, context) }
+        object
+      end
+    end
+  end
+end

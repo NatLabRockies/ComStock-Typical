@@ -276,7 +276,7 @@ class TestHVACCreatorAirSystemPerZone < Minitest::Test
   # Keys ending in name that refer to something the entry does not make.
   REFERENCES = %w[
     availability_sch_name balanced_exhaust_fraction_sch_name chilled_water_loop_name condenser_loop_name control_zone_name
-    cool_avail_sch_name cooling_control_temp_sch_name cu_name design_oa_name flow_fraction_sch_name heat_avail_sch_name
+    controller_mv_sch_name cool_avail_sch_name cooling_control_temp_sch_name cu_name design_oa_name flow_fraction_sch_name heat_avail_sch_name
     heating_control_temp_sch_name heating_setpoint_sch_name hot_water_loop_name max_oa_frac_sch_name min_oa_frac_sch_name
     min_oa_sch_name op_mode_sch_name plant_loop_name schedule_name source_temp_schedule_name spm_hi_sch_name spm_lo_sch_name
     spm_sch_name steam_loop_name
