@@ -1,0 +1,627 @@
+require 'json'
+require 'set'
+require_relative '../../../helpers/minitest_helper'
+
+# The retrofit_info section: remove, replace and add_to on the systems a model has, which a selector
+# selects by role, type or metadata (see Selector, SystemRoles and RetrofitBuilder).
+#
+# The fixture is four zones of two zone groups on one story, with a typical system on them.
+class TestHVACCreatorRetrofit < Minitest::Test
+  HVAC = OpenstudioStandards::HVAC
+  ROLES = HVAC::SystemRoles
+
+  HOT_WATER = { what: 'plant_loop', role: 'hot_water' }.freeze
+  CHILLED_WATER = { what: 'plant_loop', role: 'chilled_water' }.freeze
+  BOILERS = { what: 'component', role: 'boiler', of: HOT_WATER }.freeze
+
+  def zones_model
+    model = OpenStudio::Model::Model.new
+    story = OpenStudio::Model::BuildingStory.new(model)
+    story.setName('Story 1')
+    %w[Office Office Retail Retail].each_with_index do |group, index|
+      zone = OpenStudio::Model::ThermalZone.new(model)
+      zone.setName("Zone #{index + 1}")
+      zone.additionalProperties.setFeature('zone_group', group)
+      points = OpenStudio::Point3dVector.new
+      [[0.0, 10.0], [10.0, 10.0], [10.0, 0.0], [0.0, 0.0]].each { |x, y| points << OpenStudio::Point3d.new(x + (10.0 * index), y, 0.0) }
+      space = OpenStudio::Model::Space.fromFloorPrint(points, 3.0, model).get
+      space.setBuildingStory(story)
+      space.setThermalZone(zone)
+      zone.setThermostatSetpointDualSetpoint(thermostat(model))
+      outdoor_air = OpenStudio::Model::DesignSpecificationOutdoorAir.new(model)
+      outdoor_air.setOutdoorAirFlowperFloorArea(0.0005)
+      space.setDesignSpecificationOutdoorAir(outdoor_air)
+    end
+    model
+  end
+
+  def thermostat(model)
+    thermostat = OpenStudio::Model::ThermostatSetpointDualSetpoint.new(model)
+    { Heating: 21.0, Cooling: 24.0 }.each do |mode, value|
+      schedule = OpenStudio::Model::ScheduleRuleset.new(model, value)
+      schedule.setName("#{mode} Setpoint")
+      thermostat.public_send("set#{mode}SetpointTemperatureSchedule", schedule)
+    end
+    thermostat
+  end
+
+  def model_with(type, heating = 'NaturalGas', zone_heating = nil, zones: nil)
+    @model = zones_model
+    served = @model.getThermalZones.sort_by(&:nameString)
+    served = served.first(zones) if zones
+    HVAC.model_add_hvac_system(@model, type, heating, zone_heating, 'Electricity', served)
+    @model
+  end
+
+  def vav
+    model_with('VAV Reheat', 'NaturalGas', 'NaturalGas')
+  end
+
+  def retrofit(*operations, strict: true, **sections)
+    HVAC.apply_hvac(@model, { **sections, retrofit_info: operations }, strict: strict)
+  end
+
+  def names(objects)
+    objects.map(&:nameString).sort
+  end
+
+  def select(selector)
+    HVAC.select_hvac(@model, selector)
+  end
+
+  def plant(role)
+    found = select({ what: 'plant_loop', role: role })
+    assert_equal(1, found.size, "plant loops of role #{role}: #{names(found)}")
+    found.first
+  end
+
+  def supply(loop)
+    loop.supplyComponents.map { |component| ROLES.type(component) }.reject { |type| type.match?(/\A(?:Node|Connector|Pipe|AirLoopHVACOutdoorAirSystem)/) }
+  end
+
+  def air_loop
+    assert_equal(1, @model.getAirLoopHVACs.size)
+    @model.getAirLoopHVACs.first
+  end
+
+  def refused(*operations, strict: true, **sections)
+    before = @model.to_s
+    error = assert_raises(ArgumentError) { retrofit(*operations, strict: strict, **sections) }
+    assert_equal(before, @model.to_s, 'a retrofit that is refused leaves the model as it was')
+    error.message
+  end
+
+  # ---- roles ----
+
+  # every kind of system the composers build is told by its equipment, whatever its name
+  def test_role_of_each_typical_air_system
+    {
+      ['PSZ-AC', 'NaturalGas', nil] => 'single_zone_packaged',
+      ['PSZ-HP', nil, nil] => 'single_zone_packaged',
+      ['PSZ-VAV', 'NaturalGas', nil] => 'single_zone_packaged',
+      ['VAV Reheat', 'NaturalGas', 'NaturalGas'] => 'multizone_central_vav',
+      ['VAV PFP Boxes', 'NaturalGas', 'NaturalGas'] => 'multizone_central_vav',
+      ['PVAV Reheat', 'NaturalGas', 'NaturalGas'] => 'multizone_packaged_vav',
+      ['PVAV PFP Boxes', 'Electricity', 'Electricity'] => 'multizone_packaged_vav',
+      ['VAV No Reheat', 'NaturalGas', nil] => 'multizone_central_vav',
+      ['Fan Coil with DOAS', 'NaturalGas', nil] => 'doas',
+      ['Residential AC', nil, nil] => 'recirculating',
+      ['Evaporative Cooler', 'NaturalGas', nil] => 'evaporative_cooler'
+    }.each do |(type, heating, zone_heating), role|
+      model_with(type, heating, zone_heating)
+      loops = @model.getAirLoopHVACs
+      refute_empty(loops, type)
+      loops.each { |loop| loop.setName('System') }
+      assert_equal([role], loops.map { |loop| HVAC.air_loop_role(loop) }.uniq, type)
+    end
+  end
+
+  # A model from an older version of OpenStudio has connections with the port numbers of that version.
+  def shift_ports(component, by)
+    connections = @model.getObjectsByType('OS:Connection'.to_IddObjectType)
+    ends = connections.flat_map { |connection| [[1, 2], [3, 4]].map { |object, port| [connection, object, port] } }
+    ends = ends.select { |connection, object, _| connection.getTarget(object).is_initialized && connection.getTarget(object).get.handle == component.handle }
+    ends.each { |connection, _, port| assert(connection.setInt(port, connection.getInt(port).get + by)) }
+    ends.size
+  end
+
+  def test_replace_in_a_model_with_port_numbers_of_an_older_version
+    model_with('VAV Reheat', 'NaturalGas')
+    boiler = @model.getBoilerHotWaters.first
+    loop = boiler.plantLoop.get
+    assert_equal(2, shift_ports(boiler, 1))
+    HVAC.apply_hvac(@model, { retrofit_info: [{ operation: 'replace', select: { what: 'component', role: 'boiler' },
+                                                with: { obj_type: 'DistrictHeatingWater', name: 'District Heat' } }] }, strict: true)
+    assert_empty(@model.getBoilerHotWaters)
+    assert_equal(['District Heat'], loop.supplyComponents.map(&:nameString).grep(/District/))
+    assert_equal(loop.handle, @model.getDistrictHeatingWaters.first.plantLoop.get.handle)
+  end
+
+  def test_port_numbers_that_are_right_are_left_alone
+    model_with('VAV Reheat', 'NaturalGas')
+    assert_equal(0, HVAC::ConnectionPorts.correct(@model))
+    count = shift_ports(@model.getBoilerHotWaters.first, 1)
+    assert_equal(count, HVAC::ConnectionPorts.correct(@model))
+    assert_equal(0, HVAC::ConnectionPorts.correct(@model))
+  end
+
+  # a furnace is sized on outdoor air, as a dedicated outdoor air system is, and heats the zone
+  def test_furnace_beside_window_air_conditioners_is_not_a_doas
+    model_with('Forced Air Furnace', 'NaturalGas')
+    HVAC.model_add_hvac_system(@model, 'Window AC', nil, nil, 'Electricity', @model.getThermalZones.sort_by(&:nameString))
+    refute_empty(@model.getAirLoopHVACs)
+    refute_empty(@model.getZoneHVACPackagedTerminalAirConditioners)
+    assert_equal(['single_zone_packaged'], @model.getAirLoopHVACs.map { |loop| HVAC.air_loop_role(loop) }.uniq)
+  end
+
+  def test_role_of_each_plant_loop
+    vav
+    @model.getPlantLoops.each { |loop| loop.setName('Loop') }
+    assert_equal(%w[chilled_water condenser_water hot_water], @model.getPlantLoops.map { |loop| HVAC.plant_loop_role(loop) }.sort)
+    model_with('Water Source Heat Pumps')
+    assert_equal(['heat_pump'], @model.getPlantLoops.map { |loop| HVAC.plant_loop_role(loop) })
+    model_with('Ground Source Heat Pumps', 'Electricity')
+    assert_includes(%w[heat_pump ground], HVAC.plant_loop_role(@model.getPlantLoops.first))
+  end
+
+  def test_stated_role_wins_and_is_checked
+    vav
+    HVAC.apply_hvac(@model, { plant_loop_info: [{ existing: true, select: { role: 'hot_water' }, role: 'intermediate' }] }, strict: true)
+    assert_equal(['Hot Water Loop'], names(select({ what: 'plant_loop', role: 'intermediate' })))
+    assert_empty(select(HOT_WATER))
+    check = HVAC.check_hvac_spec(@model, { plant_loop_info: [{ existing: true, name: 'Hot Water Loop', role: 'boiler' }] }, strict: false)
+    assert_includes(check[:errors].join, "role 'boiler' is not one of")
+  end
+
+  # ---- selectors ----
+
+  def test_select_components
+    vav
+    assert_equal(['BoilerHotWater'], select(BOILERS).map { |object| ROLES.type(object) })
+    heating = select({ what: 'component', role: 'heating_coil', of: { what: 'air_loop', role: 'multizone_central_vav' } })
+    assert_equal(5, heating.size, 'the main coil and the reheat coils in the terminals')
+    assert_equal(1, select({ what: 'component', role: 'heating_coil', of: { what: 'zone', name: 'Zone 1' } }).size)
+    chw_pumps = select({ what: 'component', role: 'pump', of: CHILLED_WATER })
+    assert_equal(1, select({ what: 'component', role: 'pump', of: CHILLED_WATER, side: 'supply' }).size)
+    assert_operator(chw_pumps.size, :>=, 1)
+    assert_equal(4, select({ what: 'component', type: %w[AirTerminalSingleDuctVAVReheat CoilHeatingGas] }).size)
+    # a selected object is of its own class
+    assert_respond_to(select(BOILERS).first, :nominalThermalEfficiency)
+  end
+
+  def test_select_supplemental_coil_apart_from_the_main_one
+    model_with('PSZ-HP', nil)
+    assert_equal(4, select({ what: 'component', role: 'supplemental_heating_coil' }).size)
+    assert_equal(['CoilHeatingDXSingleSpeed'], select({ what: 'component', role: 'heating_coil' }).map { |coil| ROLES.type(coil) }.uniq)
+  end
+
+  def test_select_by_zone_and_by_metadata
+    model_with('PSZ-AC')
+    assert_equal(2, select({ what: 'air_loop', serves: { zone_group: 'Retail' } }).size)
+    first = select({ what: 'air_loop' }).first
+    HVAC.apply_hvac(@model, { air_system_info: [{ existing: true, name: first.nameString, metadata: { tags: %w[RTU-1 A], year: 1998 } }] })
+    assert_equal([first.nameString], names(select({ what: 'air_loop', metadata: { tags: 'RTU-1' } })))
+    assert_equal([first.nameString], names(select({ what: 'air_loop', metadata: { tags: 'A', year: 1998 } })))
+    assert_empty(select({ what: 'air_loop', metadata: { tags: 'RTU-1', year: 2000 } }))
+    zone = first.thermalZones.first.nameString
+    assert_equal([zone], names(select({ what: 'zone', of: { what: 'air_loop', name: first.nameString } })))
+  end
+
+  def test_selector_errors
+    vav
+    { { what: 'boiler' } => 'is not one of air_loop, plant_loop, zone, component',
+      { what: 'component' } => 'give one of name, role, type, metadata',
+      { what: 'component', role: 'boilers' } => "role 'boilers' is not one of",
+      { what: 'plant_loop', type: 'x' } => "'type' is not one of its keys",
+      { what: 'component', role: 'pump', side: 'supply' } => 'side needs an of',
+      { what: 'air_loop', serves: { stories: ['1'] } } => 'stories needs a zone_group',
+      { what: 'component', role: 'pump', of: { role: 'hot_water' } } => 'of: what nil is not one of' }.each do |selector, message|
+      error = assert_raises(ArgumentError) { select(selector) }
+      assert_includes(error.message, message)
+    end
+  end
+
+  # ---- remove ----
+
+  def test_remove_air_loops_and_the_plant_they_leave_unused
+    vav
+    zones = @model.getThermalZones.size
+    context = retrofit({ operation: 'remove', select: { what: 'air_loop', role: 'multizone_central_vav' } },
+                       { operation: 'remove', select: { what: 'plant_loop', role: %w[hot_water chilled_water condenser_water] }, only_unused: true },
+                       zone_info: [{ zone_group: 'Office', zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveElectric', name: 'Baseboard' }] },
+                                   { zone_group: 'Retail', zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveElectric', name: 'Baseboard' }] }])
+    assert_empty(@model.getAirLoopHVACs)
+    assert_empty(@model.getPlantLoops)
+    assert_empty(@model.getCoilCoolingWaters)
+    assert_empty(@model.getCoilHeatingWaters)
+    assert_empty(@model.getChillerElectricEIRs)
+    assert_empty(@model.getAvailabilityManagerNightCycles)
+    assert_equal(zones, @model.getThermalZones.size)
+    assert_equal(4, @model.getZoneHVACBaseboardConvectiveElectrics.size)
+    assert_equal(3, context.retrofits.last[:removed].size)
+  end
+
+  def test_only_unused_leaves_a_loop_in_use_and_a_plain_remove_refuses
+    vav
+    retrofit({ operation: 'remove', select: { what: 'plant_loop' }, only_unused: true })
+    assert_equal(3, @model.getPlantLoops.size)
+    message = refused({ operation: 'remove', select: HOT_WATER })
+    assert_includes(message, "'Hot Water Loop' serves")
+    assert_includes(message, 'only_unused')
+  end
+
+  def test_remove_dedicated_outdoor_air_leaves_the_fan_coils
+    model_with('Fan Coil with DOAS')
+    assert(@model.getThermalZones.first.sizingZone.accountforDedicatedOutdoorAirSystem)
+    coils = @model.getCoilCoolingWaters.size
+    retrofit({ operation: 'remove', select: { what: 'air_loop', role: 'doas' } })
+    assert_equal(4, @model.getZoneHVACFourPipeFanCoils.size)
+    assert_equal(4, @model.getCoilCoolingWaters.size)
+    assert_equal(5, coils)
+    refute(@model.getThermalZones.any? { |zone| zone.sizingZone.accountforDedicatedOutdoorAirSystem })
+  end
+
+  def test_remove_components
+    model_with('PSZ-HP', nil)
+    retrofit({ operation: 'remove', select: { what: 'component', role: 'supplemental_heating_coil' } })
+    assert_empty(@model.getCoilHeatingElectrics)
+    refute(@model.getAirLoopHVACUnitarySystems.any? { |unit| unit.supplementalHeatingCoil.is_initialized })
+    @model.getAirLoopHVACUnitarySystems.each { |unit| assert(unit.heatingCoil.is_initialized) }
+
+    model_with('PTAC', 'NaturalGas')
+    message = refused({ operation: 'remove', select: { what: 'component', role: 'cooling_coil' } })
+    assert_includes(message, 'replace it, or the whole unit')
+  end
+
+  def test_what_a_retrofit_leaves_behind_is_reported
+    vav
+    assert_includes(refused({ operation: 'remove', select: BOILERS }), "plant loop 'Hot Water Loop' is left with nothing that heats or cools it")
+    model_with('PTAC', 'NaturalGas')
+    assert_includes(refused({ operation: 'remove', select: { what: 'component', role: 'zone_equipment' } }), 'left without HVAC equipment: Zone 1, Zone 2, Zone 3, Zone 4')
+    # a build that is not strict does it and logs it
+    context = retrofit({ operation: 'remove', select: { what: 'component', role: 'zone_equipment' } }, strict: false)
+    assert_equal(1, context.messages.count { |entry| entry[:message].include?('left without HVAC equipment') })
+  end
+
+  def test_programs_of_removed_objects_go_with_them
+    vav
+    fan = @model.getFanVariableVolumes.first
+    pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
+    { 'Fan_Act' => fan, 'Pump_Act' => pump }.each do |name, object|
+      actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(object, name.start_with?('Fan') ? 'Fan' : 'Pump', "#{name[0..2]} Mass Flow Rate")
+      actuator.setName(name)
+    end
+    { 'Fan_Sensor' => fan.handle.to_s, 'Outdoor_Sensor' => '' }.each do |name, key|
+      sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Fan Electricity Rate')
+      sensor.setName(name)
+      sensor.setKeyName(key)
+    end
+    { 'Fan_Program' => 'SET Fan_Act = Fan_Sensor', 'Pump_Program' => 'SET Pump_Act = Outdoor_Sensor' }.each do |name, body|
+      program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+      program.setName(name)
+      program.setBody(body)
+      manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(@model)
+      manager.setName("#{name}_Manager")
+      manager.addProgram(program)
+    end
+    fan_swap = { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+    retrofit(fan_swap)
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Pump_Program_Manager'], names(@model.getEnergyManagementSystemProgramCallingManagers))
+    assert_equal(['Pump_Act'], names(@model.getEnergyManagementSystemActuators))
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+
+    # a program that acts on what is left too is for its author to mend
+    @model.getEnergyManagementSystemPrograms.first.setBody("SET Pump_Act = Fan_Speed\nSET Fan_Speed = 1")
+    actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
+    actuator.setName('Fan_Speed')
+    assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  # ---- replace ----
+
+  def test_replace_a_boiler_in_place
+    vav
+    old = select(BOILERS).first.nameString
+    context = retrofit({ operation: 'replace', select: BOILERS, with: { obj_type: 'DistrictHeatingWater' } })
+    loop = plant('hot_water')
+    assert_empty(@model.getBoilerHotWaters)
+    assert_equal(%w[PumpVariableSpeed DistrictHeatingWater], supply(loop))
+    assert_equal([old], context.retrofits.first[:removed])
+    assert_equal([old], context.retrofits.first[:added], 'it has the name of the one it replaces')
+  end
+
+  def test_a_list_goes_beside_on_a_plant_loop
+    vav
+    retrofit({ operation: 'replace', select: BOILERS, with: [{ obj_type: 'BoilerHotWater', name: 'Lead' }, { obj_type: 'BoilerHotWater', name: 'Lag' }] })
+    assert_equal(%w[Lag Lead], names(@model.getBoilerHotWaters))
+    loop = plant('hot_water')
+    inlets = @model.getBoilerHotWaters.map { |boiler| boiler.inletModelObject.get.handle.to_s }
+    assert_equal(2, inlets.uniq.size)
+    assert_equal(%w[BoilerHotWater BoilerHotWater PumpVariableSpeed], supply(loop).sort)
+    # and one in the place of both
+    retrofit({ operation: 'replace', select: BOILERS, one_per: 'loop', with: { obj_type: 'BoilerHotWater', name: 'Only' } })
+    assert_equal(['Only'], names(@model.getBoilerHotWaters))
+    assert_equal(3, loop.supplyComponents(loop.supplySplitter, loop.supplyMixer).count { |component| component.to_BoilerHotWater.is_initialized || component.to_PipeAdiabatic.is_initialized || component.to_ConnectorSplitter.is_initialized })
+  end
+
+  def test_replace_a_chiller_frees_its_condenser_loop
+    vav
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'chiller' }, with: { obj_type: 'ChillerElectricEIR', name: 'Air Cooled Chiller', condenser_type: 'AirCooled' } },
+             { operation: 'remove', select: { what: 'plant_loop', role: 'condenser_water' } })
+    assert_equal(['Air Cooled Chiller'], names(@model.getChillerElectricEIRs))
+    assert_equal('AirCooled', @model.getChillerElectricEIRs.first.condenserType)
+    assert_equal(['Chilled Water Loop', 'Hot Water Loop'], names(@model.getPlantLoops))
+  end
+
+  def test_replace_pump_keeps_its_place
+    vav
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'pump', of: HOT_WATER }, with: { obj_type: 'PumpVariableSpeed', motor_efficiency: 0.95 } })
+    loop = plant('hot_water')
+    assert_equal(%w[PumpVariableSpeed BoilerHotWater], supply(loop))
+    assert_equal(loop.supplyInletNode.handle, @model.getPumpVariableSpeeds.find { |pump| pump.plantLoop.get.handle == loop.handle }.inletModelObject.get.handle)
+  end
+
+  def test_replace_in_the_air_stream
+    vav
+    order = supply(air_loop)
+    fan = @model.getFanVariableVolumes.first
+    managers = air_loop.supplyOutletNode.setpointManagers.size
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'cooling_coil', of: { what: 'air_loop' } }, with: { obj_type: 'CoilCoolingDXTwoSpeed', name: 'DX' } },
+             { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume' } },
+             { operation: 'remove', select: { what: 'plant_loop', role: %w[chilled_water condenser_water] } })
+    assert_equal(order.map { |type| type == 'CoilCoolingWater' ? 'CoilCoolingDXTwoSpeed' : type }, supply(air_loop))
+    assert_equal(managers, air_loop.supplyOutletNode.setpointManagers.size)
+    refute_equal(fan.handle, @model.getFanVariableVolumes.first.handle)
+    assert_equal(['Hot Water Loop'], names(@model.getPlantLoops))
+  end
+
+  # a manager on the outlet of what is replaced would be lost with the node it is on
+  def test_setpoint_manager_on_the_outlet_of_a_replaced_coil
+    vav
+    coil = select({ what: 'component', role: 'cooling_coil', of: { what: 'air_loop' } }).first
+    manager = OpenStudio::Model::SetpointManagerScheduled.new(@model, OpenStudio::Model::ScheduleRuleset.new(@model, 13.0))
+    manager.setName('Coil Leaving')
+    manager.addToNode(coil.airOutletModelObject.get.to_Node.get)
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'cooling_coil', of: { what: 'air_loop' } }, with: { obj_type: 'CoilCoolingWater', name: 'New', plant_loop_name: { role: 'chilled_water' } } })
+    node = @model.getSetpointManagerScheduledByName('Coil Leaving').get.setpointNode.get
+    assert_equal(node.handle, @model.getCoilCoolingWaterByName('New').get.airOutletModelObject.get.handle)
+    assert_equal(1, @model.getSetpointManagerScheduleds.count { |spm| spm.nameString.start_with?('Coil Leaving') })
+  end
+
+  def test_replace_the_coil_in_each_unit_by_role_of_the_loop
+    model_with('PSZ-AC', 'Electricity')
+    spec = { plant_loop_info: [{ name: 'New HW', role: 'hot_water', design_info: { loop_type: 'Heating', supply_temp_f: 120.0, temp_delta_r: 20.0 },
+                                 supply_inlet_components: [{ obj_type: 'PumpVariableSpeed', name: 'New HW Pump' }],
+                                 supply_branches: [[{ obj_type: 'DistrictHeatingWater', name: 'New HW Source' }]] }] }
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'heating_coil', of: { what: 'air_loop', role: 'single_zone_packaged' } },
+               with: { obj_type: 'CoilHeatingWater', name: 'HW Coil', plant_loop_name: 'New HW' } }, **spec)
+    assert_equal(4, @model.getCoilHeatingWaters.size)
+    loops = names(@model.getAirLoopHVACs)
+    assert_equal(loops.map { |name| "HW Coil - #{name}" }.sort, names(@model.getCoilHeatingWaters))
+    @model.getAirLoopHVACUnitarySystems.each { |unit| assert(unit.heatingCoil.get.to_CoilHeatingWater.is_initialized) }
+    assert_equal(4, HVAC::RetrofitBuilder.loads(plant('hot_water')).size)
+  end
+
+  # a whole packaged unit: what is on the supply side of each loop, for one heat pump unit
+  def test_replace_each_rooftop_unit
+    model_with('PSZ-AC')
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'unitary_system', of: { what: 'air_loop', role: 'single_zone_packaged' } },
+               with: { obj_type: 'AirLoopHVACUnitarySystem', name: 'Heat Pump',
+                       components: [{ obj_type: 'FanOnOff', name: 'HP Fan' }, { obj_type: 'CoilCoolingDXSingleSpeed', name: 'HP Clg' },
+                                    { obj_type: 'CoilHeatingDXSingleSpeed', name: 'HP Htg' }, { obj_type: 'CoilHeatingElectric', name: 'HP Sup' }] } })
+    units = @model.getAirLoopHVACUnitarySystems
+    assert_equal(4, units.size)
+    assert_empty(@model.getCoilHeatingGass)
+    units.each do |unit|
+      air_loop = unit.airLoopHVAC.get
+      assert_equal("Heat Pump - #{air_loop.nameString}", unit.nameString)
+      assert_equal(air_loop.thermalZones.first.handle, unit.controllingZoneorThermostatLocation.get.handle)
+      assert(unit.supplementalHeatingCoil.get.to_CoilHeatingElectric.is_initialized)
+    end
+  end
+
+  def test_replace_all_on_a_loop_with_one_unit
+    @model = zones_model
+    context = HVAC.apply_hvac(@model, {
+                                air_system_info: [{ name: 'RTU', zone_group: 'Office', oa_control: { ventilation: { min_oa_flow_cfm: 100.0 } },
+                                                    supply_components: [{ obj_type: 'CoilCoolingDXSingleSpeed', name: 'DX' }, { obj_type: 'CoilHeatingGas', name: 'Gas' }, { obj_type: 'FanConstantVolume', name: 'Fan' }],
+                                                    controls: [{ spm_type: 'SingleZoneReheat', control_zone_name: { zone_group: 'Office' } }] }],
+                                zone_info: [{ zone_group: 'Office', air_loop_name: 'RTU', air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat', name: 'Diffuser' } }]
+                              })
+    refute_nil(context)
+    retrofit({ operation: 'replace', select: { what: 'component', role: %w[fan heating_coil cooling_coil], of: { what: 'air_loop', role: 'single_zone_packaged' } }, one_per: 'loop',
+               with: { obj_type: 'AirLoopHVACUnitarySystem', name: 'Heat Pump',
+                       components: [{ obj_type: 'FanOnOff', name: 'HP Fan' }, { obj_type: 'CoilCoolingDXSingleSpeed', name: 'HP Clg' }, { obj_type: 'CoilHeatingDXSingleSpeed', name: 'HP Htg' }] } })
+    assert_equal(2, @model.getAirLoopHVACUnitarySystems.size)
+    @model.getAirLoopHVACs.each do |loop|
+      assert_equal(['AirLoopHVACUnitarySystem'], supply(loop))
+      unit = loop.supplyComponents.find { |component| component.to_AirLoopHVACUnitarySystem.is_initialized }.to_AirLoopHVACUnitarySystem.get
+      assert_equal(loop.thermalZones.first.handle, unit.controllingZoneorThermostatLocation.get.handle, 'each is controlled from its own zone')
+      assert_equal("Heat Pump - #{loop.nameString}", unit.nameString)
+    end
+    assert_empty(@model.getCoilHeatingGass)
+  end
+
+  def test_replace_terminals_and_the_coils_in_them
+    vav
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'heating_coil', of: { what: 'zone', zone_group: 'Retail' } }, with: { obj_type: 'CoilHeatingElectric', name: 'Electric Reheat' } })
+    assert_equal(['Electric Reheat - Zone 3', 'Electric Reheat - Zone 4'], names(@model.getCoilHeatingElectrics))
+    assert_equal(3, @model.getCoilHeatingWaters.size)
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'air_terminal', of: { what: 'zone', zone_group: 'Retail' } }, with: { air_terminal_type: 'AirTerminalSingleDuctVAVNoReheat', name: 'Cooling Only' } })
+    assert_equal(['Cooling Only - Zone 3', 'Cooling Only - Zone 4'], names(@model.getAirTerminalSingleDuctVAVNoReheats))
+    assert_empty(@model.getCoilHeatingElectrics)
+    assert_equal(4, air_loop.thermalZones.size)
+    @model.getThermalZones.each { |zone| assert_equal(1, zone.equipment.size) }
+  end
+
+  def test_replace_zone_equipment_keeps_its_rank
+    model_with('Fan Coil with DOAS')
+    retrofit({ operation: 'replace', select: { what: 'component', role: 'zone_equipment' },
+               with: { obj_type: 'ZoneHVACFourPipeFanCoil', name: 'New FCU', hot_water_loop_name: { role: 'hot_water' }, chilled_water_loop_name: { role: 'chilled_water' } } })
+    @model.getThermalZones.each do |zone|
+      assert_equal(["New FCU - #{zone.nameString}"], names(zone.equipmentInCoolingOrder.select { |equipment| equipment.to_ZoneHVACFourPipeFanCoil.is_initialized }))
+      assert_equal([true, false], zone.equipmentInCoolingOrder.map { |equipment| ROLES.type(equipment).start_with?('AirTerminal') })
+      assert_equal([true, false], zone.equipmentInHeatingOrder.map { |equipment| ROLES.type(equipment).start_with?('AirTerminal') })
+    end
+    assert_equal(5, HVAC::RetrofitBuilder.loads(plant('hot_water')).size)
+  end
+
+  # what a loop's operation scheme does not list never runs
+  def test_replacement_is_offered_where_the_old_one_was
+    @model = zones_model
+    HVAC.apply_hvac(@model, { plant_loop_info: [{ name: 'HW', design_info: { loop_type: 'Heating', supply_temp_f: 180.0, temp_delta_r: 20.0 },
+                                                  supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'B-1' }], [{ obj_type: 'BoilerHotWater', name: 'B-2' }]],
+                                                  operation_schemes: [{ type: 'heating_load', ranges: [{ upper_limit_btuh: 100_000.0, equipment: ['B-1'] }, { equipment: %w[B-1 B-2] }] }] }] })
+    retrofit({ operation: 'replace', select: { what: 'component', name: 'B-1' }, with: { obj_type: 'DistrictHeatingWater', name: 'DH' } })
+    scheme = @model.getPlantLoops.first.plantEquipmentOperationHeatingLoad.get
+    assert_equal([%w[DH], %w[B-2 DH]], scheme.loadRangeUpperLimits.sort.map { |limit| names(scheme.equipment(limit)) })
+  end
+
+  # ---- add_to ----
+
+  def test_add_to_an_air_loop
+    vav
+    retrofit({ operation: 'add_to', select: { what: 'air_loop', role: 'multizone_central_vav' }, oa_components: [{ obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: 'ERV' }] },
+             { operation: 'add_to', select: { what: 'air_loop' }, before: { role: 'cooling_coil' }, supply_components: [{ obj_type: 'CoilHeatingElectric', name: 'Preheat 1' }, { obj_type: 'CoilHeatingElectric', name: 'Preheat 2' }] },
+             { operation: 'add_to', select: { what: 'air_loop' }, after: { role: 'cooling_coil' }, supply_components: [{ obj_type: 'CoilHeatingElectric', name: 'Reheat 1' }, { obj_type: 'CoilHeatingElectric', name: 'Reheat 2' }] })
+    assert(HVAC.air_loop_hvac_energy_recovery?(air_loop))
+    order = air_loop.supplyComponents.map(&:nameString)
+    placed = ['Preheat 1', 'Preheat 2', @model.getCoilCoolingWaters.first.nameString, 'Reheat 1', 'Reheat 2']
+    assert_equal(placed, order & placed)
+  end
+
+  def test_add_to_a_plant_loop_and_a_zone
+    vav
+    context = retrofit({ operation: 'add_to', select: HOT_WATER, supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Standby' }]] },
+                       { operation: 'add_to', select: { what: 'zone', zone_group: 'Office' }, zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'Perimeter', hot_water_loop_name: { role: 'hot_water' } }] })
+    assert_equal(2, @model.getBoilerHotWaters.size)
+    assert_equal(['Perimeter - Zone 1', 'Perimeter - Zone 2'], names(@model.getZoneHVACBaseboardConvectiveWaters))
+    assert_equal(['Perimeter - Zone 1', 'Perimeter - Zone 2'], context.retrofits.last[:added].grep(/\APerimeter - Zone \d\z/))
+    assert_equal(['Standby'], context.retrofits.first[:added])
+  end
+
+  # ---- existing loops by selector ----
+
+  def test_change_the_loops_a_selector_selects
+    model_with('PSZ-AC')
+    HVAC.apply_hvac(@model, { air_system_info: [{ existing: true, select: { role: 'single_zone_packaged' }, design_info: { des_heat_sat_f: 105.0 } },
+                                                { existing: true, select: { role: 'doas' }, optional: true, design_info: { des_heat_sat_f: 70.0 } }] }, strict: true)
+    assert_equal([40.56], @model.getAirLoopHVACs.map { |loop| loop.sizingSystem.centralHeatingDesignSupplyAirTemperature.round(2) }.uniq)
+
+    vav
+    pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
+    pump.setRatedFlowRate(0.01)
+    coil = select({ what: 'component', role: 'heating_coil', of: { what: 'zone', name: 'Zone 1' } }).first
+    coil.setMaximumWaterFlowRate(0.001)
+    coil.setUFactorTimesAreaValue(100.0)
+    boiler = select(BOILERS).first
+    boiler.setNominalCapacity(50_000.0)
+    HVAC.apply_hvac(@model, { schedules: [{ name: 'Low HW', value_f: 120.0, type_limits: 'Temperature' }],
+                              plant_loop_info: [{ existing: true, select: { role: 'hot_water' }, autosize_flows: true, design_info: { supply_temp_f: 120.0 },
+                                                  controls: [{ spm_type: 'Scheduled', name: 'Low HW Setpoint', spm_sch_name: 'Low HW' }] }] }, strict: true)
+    assert_equal(['Low HW Setpoint'], names(plant('hot_water').supplyOutletNode.setpointManagers))
+    assert_in_delta(48.89, plant('hot_water').sizingPlant.designLoopExitTemperature, 0.01)
+    assert(pump.isRatedFlowRateAutosized)
+    assert(coil.isMaximumWaterFlowRateAutosized)
+    assert(coil.isUFactorTimesAreaValueAutosized)
+    refute(boiler.isNominalCapacityAutosized)
+    assert(plant('hot_water').isPlantLoopVolumeAutocalculated)
+  end
+
+  # ---- the hydronic ground source heat pump example ----
+
+  EXAMPLE = File.expand_path('../../../../lib/openstudio-standards/hvac/creator/examples/retrofit/hydronic_gshp.json', __dir__).freeze
+
+  def assert_joined(exchanger, source, load)
+    exchanger = @model.getHeatExchangerFluidToFluidByName(exchanger).get
+    assert_equal(load, exchanger.plantLoop.get.nameString)
+    assert_equal(source, exchanger.secondaryPlantLoop.get.nameString)
+  end
+
+  # by role, whatever the loops are called, and whichever kind of chiller there is
+  def test_hydronic_gshp_example
+    vav
+    plant('hot_water').setName('HHW')
+    plant('chilled_water').setName('CHW')
+    plant('condenser_water').setName('Tower Water')
+    context = HVAC.apply_hvac(@model, JSON.parse(File.read(EXAMPLE)), strict: true)
+    assert_empty(@model.getBoilerHotWaters)
+    assert_empty(@model.getChillerElectricEIRs)
+    assert_equal(['CHW', 'Ground Loop', 'HHW', 'Heat Pump Cooling Loop', 'Heat Pump Heating Loop', 'Heat Pump Source Loop'], names(@model.getPlantLoops))
+    assert_equal('CHW', plant('chilled_water').nameString)
+    assert_equal('HHW', plant('hot_water').nameString)
+    assert_joined('Ground Loop Heat Exchanger', 'Ground Loop', 'Heat Pump Source Loop')
+    assert_joined('Heating Heat Exchanger', 'Heat Pump Heating Loop', 'HHW')
+    assert_joined('Cooling Heat Exchanger', 'Heat Pump Cooling Loop', 'CHW')
+    heat_pumps = @model.getHeatPumpPlantLoopEIRHeatings.to_a + @model.getHeatPumpPlantLoopEIRCoolings.to_a
+    assert_equal(['WaterSource'], heat_pumps.map(&:condenserType).uniq)
+    assert_equal(['Heat Pump Source Loop'], heat_pumps.map { |heat_pump| heat_pump.secondaryPlantLoop.get.nameString }.uniq)
+    # every source that nothing controls has the whole flow of its loop
+    assert_empty(@model.getPlantLoopByName('Ground Loop').get.supplyComponents.select { |component| component.to_PipeAdiabatic.is_initialized })
+    assert_equal(%w[replace replace remove], context.retrofits.map { |record| record[:operation] })
+    assert_equal(['Tower Water'], context.retrofits.last[:removed])
+  end
+
+  def test_hydronic_gshp_example_without_a_chiller
+    model_with('PVAV Reheat', 'NaturalGas', 'NaturalGas')
+    context = HVAC.apply_hvac(@model, JSON.parse(File.read(EXAMPLE)), strict: true)
+    assert_empty(@model.getBoilerHotWaters)
+    assert_equal([1, 0, 0], context.retrofits.map { |record| record[:removed].size })
+  end
+
+  # ---- errors ----
+
+  def test_entries_that_are_refused
+    vav
+    with = { obj_type: 'BoilerHotWater', name: 'New' }
+    { { operation: 'swap', select: BOILERS } => 'operation "swap" is not one of',
+      { operation: 'remove' } => "missing required key 'select'",
+      { operation: 'remove', select: { what: 'zone' } } => 'select components of the zone',
+      { operation: 'replace', select: BOILERS } => "missing required key 'with'",
+      { operation: 'replace', select: HOT_WATER, with: with } => 'remove it and give the new one in its own section',
+      { operation: 'add_to', select: HOT_WATER } => 'adds nothing',
+      { operation: 'add_to', select: HOT_WATER, zone_equipment: [with] } => "'zone_equipment' is not a key of add_to on a plant loop",
+      { operation: 'remove', select: { what: 'air_loop', role: 'doas' } } => 'selects nothing: the model\'s air loops are 4 Zone VAV (multizone_central_vav)',
+      { operation: 'replace', select: BOILERS, with: { obj_type: 'CoilCoolingDXSingleSpeed', name: 'Wrong' } } => 'retrofit_info[0]' }.each do |entry, message|
+      assert_includes(refused(entry, strict: false), message)
+    end
+  end
+
+  def test_optional_operation_that_selects_nothing
+    vav
+    context = retrofit({ operation: 'remove', select: { what: 'air_loop', role: 'doas' }, optional: true },
+                       { operation: 'replace', select: { what: 'component', role: 'heat_rejection' }, optional: true, with: { obj_type: 'CoolingTowerSingleSpeed', name: 'T' } })
+    assert_equal([[], ['Propeller or Axial Variable Speed Fan Open Cooling Tower']], context.retrofits.map { |entry| entry[:selected] })
+  end
+
+  # the first operation takes the boiler, the second still means what it said when it was read
+  def test_selection_is_of_the_model_before_the_retrofit
+    vav
+    message = refused({ operation: 'replace', select: BOILERS, with: { obj_type: 'BoilerHotWater', name: 'A' } }, { operation: 'replace', select: BOILERS, with: { obj_type: 'BoilerHotWater', name: 'B' } })
+    assert_includes(message, 'an earlier operation removed all it selects')
+    retrofit({ operation: 'add_to', select: HOT_WATER, supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Added' }]] },
+             { operation: 'replace', select: BOILERS, with: { obj_type: 'DistrictHeatingWater', name: 'DH' } })
+    assert_equal(['Added'], names(@model.getBoilerHotWaters))
+  end
+
+  def test_loop_reference_by_role
+    vav
+    spec = { zone_info: [{ zone_name: 'Zone 1', zone_equipment: [{ obj_type: 'ZoneHVACBaseboardConvectiveWater', name: 'BB', hot_water_loop_name: { role: 'hot_water' } }] }] }
+    HVAC.apply_hvac(@model, spec, strict: true)
+    assert_equal(6, HVAC::RetrofitBuilder.loads(plant('hot_water')).size)
+    spec[:zone_info][0][:zone_equipment][0][:hot_water_loop_name] = { role: 'steam' }
+    error = assert_raises(ArgumentError) { HVAC.apply_hvac(@model, spec, strict: true) }
+    assert_includes(error.message, 'zone_info[0].zone_equipment[0].hot_water_loop_name')
+    assert_includes(error.message, 'Hot Water Loop (hot_water)')
+  end
+
+  def test_check_says_what_a_retrofit_would_do
+    vav
+    before = @model.to_s
+    check = HVAC.check_hvac_spec(@model, { retrofit_info: [{ operation: 'replace', select: BOILERS, with: { obj_type: 'DistrictHeatingWater', name: 'DH' } }] })
+    assert(check[:valid], check[:errors].join("\n"))
+    assert_equal([{ operation: 'replace', what: 'component', selected: ['Boiler'], removed: ['Boiler'], added: ['DH'] }], check[:retrofits])
+    assert_equal(before, @model.to_s)
+  end
+end

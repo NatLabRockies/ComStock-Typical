@@ -51,6 +51,12 @@ module OpenstudioStandards
       # deep inside a builder with an OpenStudio-level message.
       Validation.check(spec, model: model, allow_name_reuse: allow_name_reuse).each { |warning| context.warn(warning) }
 
+      # What a retrofit removes cannot be put back, so one that would fail is found out in a copy.
+      if RetrofitBuilder.retrofit?(spec)
+        trial = try_spec(model, ZoneGroups.plain(spec), strict: strict, allow_name_reuse: allow_name_reuse)
+        raise ArgumentError, "the retrofit does not build, and the model is unchanged:\n  #{trial[:errors].join("\n  ")}" unless trial[:valid]
+      end
+
       keep_stated &&= spec[:apply_standard_sizing_and_controls] != true
       starting_values = keep_stated && spec.peek(:starting_point) ? SpecComposer.starting_values(model, spec) : {}
       BuildCleanup.on_failure(model) do
@@ -80,12 +86,21 @@ module OpenstudioStandards
     # @return [Hash] +:valid+, whether apply_hvac would build the spec; +:errors+ and +:warnings+,
     #   each an Array of messages that start with the spec path they are at; and +:schema_checked+,
     #   false when the spec was not checked against the JSON Schema: a check that is not strict, or
-    #   the json_schemer gem is not installed
+    #   the json_schemer gem is not installed. +:retrofits+ says what each retrofit_info entry
+    #   selects, removes and adds (see {BuildContext#retrofits})
     def self.check_hvac_spec(model, spec, strict: true)
-      context = TrialContext.new(model.clone(true).to_Model, strict: strict)
+      try_spec(model, spec, strict: strict)
+    end
+
+    # Build a spec in a copy of the model and report its errors (see {check_hvac_spec}).
+    #
+    # @param allow_name_reuse [Boolean] as for {apply_hvac}
+    # @return [Hash] as for {check_hvac_spec}
+    def self.try_spec(model, spec, strict: true, allow_name_reuse: false)
+      context = TrialContext.new(model.clone(true).to_Model, strict: strict, allow_name_reuse: allow_name_reuse)
       spec = SpecHash.wrap(spec, context.audit)
       schema_errors = strict ? Validation.schema_errors(spec) : nil
-      errors, warnings = Validation.problems(spec, model: context.model)
+      errors, warnings = Validation.problems(spec, model: context.model, allow_name_reuse: allow_name_reuse)
       warnings.each { |warning| context.warn(warning) }
       if errors.empty? && spec.peek(:starting_point)
         begin
@@ -100,8 +115,9 @@ module OpenstudioStandards
       end
 
       errors = (schema_errors || []) + errors + context.errors
-      { valid: errors.empty?, errors: errors, warnings: context.warnings, schema_checked: !schema_errors.nil? }
+      { valid: errors.empty?, errors: errors, warnings: context.warnings, schema_checked: !schema_errors.nil?, retrofits: context.retrofits }
     end
+    private_class_method :try_spec
 
     # Build every section of a spec, in dependency order, recording which keys the builders read.
     #
@@ -111,6 +127,10 @@ module OpenstudioStandards
     def self.build_systems(spec, context)
       model = context.model
       context.audit.recording do
+        # Everything selected from the model is selected before the build changes it.
+        RetrofitBuilder.prepare(spec, context)
+        before = RetrofitBuilder.retrofit?(spec) ? RetrofitBuilder.state(model) : nil
+
         # Schedules first: any section may name one, including the loop-level setpoint managers that
         # are placed before their loop's equipment exists.
         build_section(spec, :schedules, context) { |schedule_spec| build_schedule(schedule_spec, context) }
@@ -119,7 +139,10 @@ module OpenstudioStandards
         build_section(spec, :vrf_info, context) { |vrf_spec| VrfBuilder.build(vrf_spec, context) }
         build_section(spec, :air_system_info, context) { |air_spec| AirLoopBuilder.build(air_spec, context) }
         build_section(spec, :doas_info, context) { |doas_spec| DoasBuilder.build(doas_spec, context) }
+        # The changes to the systems the model had, which may use the loops built above.
+        build_section(spec, :retrofit_info, context) { |entry| RetrofitBuilder.build(entry, context) }
         build_section(spec, :zone_info, context) { |zone_spec| ZoneBuilder.build(zone_spec, context) }
+        RetrofitBuilder.finish(context, before) unless before.nil?
 
         # Deferred cross-loop passes declared on plant loops, applied after all loops and zones exist.
         PostSteps.apply(spec, context)

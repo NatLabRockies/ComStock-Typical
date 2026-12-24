@@ -24,6 +24,7 @@ module OpenstudioStandards
         loop = OpenStudio::Model::PlantLoop.new(context.model)
         context.name_object(loop, spec[:name], system: true) if spec[:name]
         Metadata.record(loop, spec)
+        SystemRoles.record(loop, spec, SystemRoles::PLANT_LOOP_ROLES)
 
         apply_sizing(loop, spec[:design_info] || {})
         apply_loop_settings(loop, spec)
@@ -62,15 +63,53 @@ module OpenstudioStandards
       #
       # @param spec [Hash] a plantLoop spec with +existing: true+
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [OpenStudio::Model::PlantLoop] the loop
+      # @return [OpenStudio::Model::PlantLoop, Array] the loop, or those the entry selects
       def self.build_existing(spec, context)
-        loop = context.plant_loop(spec[:name])
+        return RetrofitBuilder.each_selected(spec, 'plant_loop', context) { |loop, copy| change(loop, copy, context) } if spec[:select]
+
+        change(context.plant_loop(spec[:name]), spec, context)
+      end
+
+      # Change a plant loop of the model as an entry with +existing: true+ says (see {build_existing}).
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @param spec [Hash] the entry
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::PlantLoop] the loop
+      def self.change(loop, spec, context)
         Metadata.record(loop, spec)
+        SystemRoles.record(loop, spec, SystemRoles::PLANT_LOOP_ROLES)
         apply_sizing(loop, spec[:design_info]) if spec[:design_info]
+        autosize_flows(loop) if spec[:autosize_flows]
         apply_loop_settings(loop, spec)
         replace_controls(loop, spec[:controls], context) if spec[:controls]
         context.register_plant_loop(loop.name.get, loop)
         loop
+      end
+
+      # Autosize what depends on the temperatures of a loop: its flow, the flow of its pumps, and the
+      # coils it serves, with the water flow of the terminal or zone unit each is in. The capacity of
+      # what heats or cools the loop is left alone.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @return [void]
+      def self.autosize_flows(loop)
+        loop.autosizeMaximumLoopFlowRate
+        # the water in the loop follows from its flow
+        loop.autocalculatePlantLoopVolume
+        (loop.supplyComponents.to_a + loop.demandComponents.to_a).each do |component|
+          type = SystemRoles.type(component)
+          component.to_HVACComponent.get.autosize if type.start_with?('Pump', 'HeaderedPumps') || type.match?(/\ACoil(?:Cooling|Heating)(?!WaterToAirHeatPump)/)
+          next unless type.start_with?('Coil')
+
+          unit = SystemRoles.container(component)
+          next if unit.nil?
+
+          unit = SystemRoles.concrete(unit)
+          flow = type.start_with?('CoilHeating') ? /\AautosizeMaximumHotWater(?:[Oo]rSteam)?FlowRate\z/ : /\AautosizeMaximumColdWaterFlowRate\z/
+          unit.methods.grep(flow).each { |autosize| unit.public_send(autosize) }
+        end
+        nil
       end
 
       # Put setpoint managers on the nodes of a loop in place of the ones there. The old ones go

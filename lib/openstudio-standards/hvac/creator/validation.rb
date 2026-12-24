@@ -13,16 +13,18 @@ module OpenstudioStandards
       # Top-level array sections, in the order {OpenstudioStandards::HVAC.apply_hvac} builds them.
       # A name may only reference a section at or before its own rank (see the build order in the
       # schema description): a coil on an air loop may name a plant loop, never the reverse.
-      SECTION_ORDER = %i[plant_loop_info vrf_info air_system_info doas_info zone_info ems_info fault_info].freeze
+      SECTION_ORDER = %i[plant_loop_info vrf_info air_system_info doas_info retrofit_info zone_info ems_info fault_info].freeze
 
       # Keys every entry of a section must carry. An +existing+ loop is the exception: it is in the
       # model already, and its entry says only what changes. A zone entry
-      # carries zone_name or zone_group (see check_zone_selection).
+      # carries zone_name or zone_group (see check_zone_selection), and a retrofit entry what its
+      # operation needs (see {RetrofitBuilder.problems}).
       REQUIRED_KEYS = {
         plant_loop_info: %i[name design_info],
         vrf_info: %i[name],
         air_system_info: %i[name],
         doas_info: %i[name air_loops components],
+        retrofit_info: [],
         zone_info: [],
         ems_info: [],
         fault_info: %i[fault_id fault_type]
@@ -30,6 +32,9 @@ module OpenstudioStandards
 
       # The sections whose entries can change a system the model holds (+existing+).
       EXISTING_SECTIONS = %i[plant_loop_info air_system_info].freeze
+
+      # What a selector selects in place of a name, by the section the name would be of.
+      SELECTED_KINDS = { plant_loop_info: 'plant_loop', air_system_info: 'air_loop' }.freeze
 
       # Reference keys and the section whose names they may point at.
       REFERENCE_KEYS = {
@@ -114,6 +119,7 @@ module OpenstudioStandards
             end
 
             check_required_keys(section, entry, path, errors)
+            check_selection(section, entry, path, errors)
             check_name_is_free(section, entry, path, errors) unless allow_name_reuse
             check_objects(entry, path, errors)
             check_references(entry, path, [rank, index], declared, errors, warnings)
@@ -186,11 +192,26 @@ module OpenstudioStandards
         required = REQUIRED_KEYS[section] || []
         required.each do |key|
           # An existing loop is resolved from the model, so it carries a name and nothing else.
-          next if EXISTING_SECTIONS.include?(section) && entry[:existing] && key != :name
+          next if EXISTING_SECTIONS.include?(section) && entry[:existing] && (key != :name || entry[:select])
 
           errors << "#{path} is missing required key '#{key}'" if entry[key].nil?
         end
         check_zone_selection(entry, path, errors) if section == :zone_info
+        nil
+      end
+
+      # Check what an entry selects from the model: the whole of a retrofit entry, or the loops an
+      # +existing+ entry changes when it selects them rather than naming one.
+      #
+      # @return [void]
+      def self.check_selection(section, entry, path, errors)
+        if section == :retrofit_info
+          errors.concat(RetrofitBuilder.problems(entry).map { |problem| "#{path}#{problem.start_with?('is ', 'gives ', 'adds ') ? '' : ':'} #{problem}" })
+        elsif EXISTING_SECTIONS.include?(section) && !entry[:select].nil?
+          errors << "#{path} gives select, which picks loops the model has: it needs existing: true" unless entry[:existing]
+          errors << "#{path} gives both name and select; an entry names one loop or selects them" unless entry[:name].nil?
+          errors.concat(Selector.problems(entry[:select], what: SELECTED_KINDS[section]).map { |problem| "#{path}.select: #{problem}" })
+        end
         nil
       end
 
@@ -275,6 +296,11 @@ module OpenstudioStandards
             next if key == Metadata::KEY
 
             check_reference(value, "#{path}.#{key}", position, declared, errors, warnings) if REFERENCE_KEYS[key] && value.is_a?(String)
+            if REFERENCE_KEYS[key] && value.is_a?(Hash)
+              kind = SELECTED_KINDS[REFERENCE_KEYS[key]]
+              errors.concat((kind ? Selector.problems(value, what: kind) : ['takes a name']).map { |problem| "#{path}.#{key}: #{problem}" })
+              next
+            end
             sub_position = DEFERRED_PASS_KEYS.include?(key) ? DEFERRED_PASS_POSITION : position
             check_references(value, "#{path}.#{key}", sub_position, declared, errors, warnings)
           end

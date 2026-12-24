@@ -33,6 +33,7 @@ module OpenstudioStandards
         context.name_object(air_loop, spec[:name], system: true) if spec[:name]
         StatedValues.note_built(air_loop)
         Metadata.record(air_loop, spec)
+        SystemRoles.record(air_loop, spec, SystemRoles::AIR_LOOP_ROLES)
 
         apply_sizing(air_loop, spec[:design_info]) if spec[:design_info]
         place_supply_components(air_loop, spec[:supply_components] || [], context, dual_duct)
@@ -90,13 +91,25 @@ module OpenstudioStandards
       #
       # @param spec [Hash] an airLoop spec with +existing: true+
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
-      # @return [OpenStudio::Model::AirLoopHVAC] the existing air loop
+      # @return [OpenStudio::Model::AirLoopHVAC, Array] the existing air loop, or those it selects
       # @raise [ArgumentError] when the spec is DualDuct (retrofit is SingleDuct only)
       def self.build_existing(spec, context)
         raise ArgumentError, "retrofit (existing: true) is SingleDuct only; '#{spec[:name]}' is DualDuct" if spec[:ahu_type].to_s == 'DualDuct'
 
-        air_loop = context.air_loop(spec[:name])
+        return RetrofitBuilder.each_selected(spec, 'air_loop', context) { |air_loop, copy| change(air_loop, copy, context) } if spec[:select]
+
+        change(context.air_loop(spec[:name]), spec, context)
+      end
+
+      # Change an air loop of the model as an entry with +existing: true+ says (see {build_existing}).
+      #
+      # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
+      # @param spec [Hash] the entry
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::AirLoopHVAC] the air loop
+      def self.change(air_loop, spec, context)
         Metadata.record(air_loop, spec)
+        SystemRoles.record(air_loop, spec, SystemRoles::AIR_LOOP_ROLES)
         apply_sizing(air_loop, spec[:design_info], clear_nulls: true) if spec[:design_info]
         place_controls(air_loop, spec[:controls] || [], context)
         apply_availability(air_loop, spec[:availability], context) if spec[:availability]

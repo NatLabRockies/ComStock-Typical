@@ -18,7 +18,8 @@ module OpenstudioStandards
 
       # @param model [OpenStudio::Model::Model] the model to build in: a copy, which is thrown away
       # @param strict [Boolean] whether the trial is of a strict build
-      def initialize(model, strict: true)
+      # @param allow_name_reuse [Boolean] whether it is of one that may reuse the name of a system
+      def initialize(model, strict: true, allow_name_reuse: false)
         super
         @errors = []
         @warnings = []

@@ -207,11 +207,12 @@ Sections are built in a fixed order, and **a name may only reference something b
 3. `vrf_info` — variable refrigerant flow condensing units
 4. `air_system_info` — air loops
 5. `doas_info` — dedicated outdoor air systems
-6. `zone_info` — terminals, then zone equipment, then sizing, humidistat, and air paths
-7. deferred cross-loop passes declared on plant loops: waterside economizers, two-pipe changeover,
+6. `retrofit_info` — [removals, replacements and additions](#retrofits) to the systems the model had
+7. `zone_info` — terminals, then zone equipment, then sizing, humidistat, and air paths
+8. deferred cross-loop passes declared on plant loops: waterside economizers, two-pipe changeover,
    supply-water-temperature control
-8. `ems_info` — EnergyManagementSystem objects
-9. `fault_info` — [faults](#steam-and-faults), each recorded on the object it is a fault of
+9. `ems_info` — EnergyManagementSystem objects
+10. `fault_info` — [faults](#steam-and-faults), each recorded on the object it is a fault of
 
 So a cooling coil on an air loop may name the chilled water loop that serves it, but a plant loop
 may not name an air loop. Entries within a section are ordered too: a chiller may not name a
@@ -276,12 +277,14 @@ outdoor air system or condensing unit whose name is taken in the model. Applying
 otherwise build `AHU 1` beside `AHU` and move the zones to it. To change an air loop that is in the
 model, give its entry `existing: true`: it then takes `design_info`, `controls` and `availability`,
 and no `supply_components`. A plant loop's entry takes `existing: true` too, for new temperatures in
-`design_info` and setpoint managers in `controls`, which replace the ones the loop has. A caller that means to add a second system of the same name can pass
+`design_info` and setpoint managers in `controls`, which replace the ones the loop has. Either may
+select the loops by role in place of naming one (see [Retrofits](#retrofits)). A caller that means to add a second system of the same name can pass
 `allow_name_reuse: true`, as the system composers do.
 
 A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
 model, which is how a spec can extend a model that already has systems in it. A name found there
-is accepted without comment; a name found in neither place is an error naming the reference.
+is accepted without comment; a name found in neither place is an error naming the reference. A
+[selector](#selectors) may stand in place of the name of a plant loop or an air loop.
 
 ## Metadata
 
@@ -782,6 +785,115 @@ resolved = OpenstudioStandards::HVAC.resolve_zone_groups(model, spec)
 File.write('resolved_hvac_spec.json', JSON.pretty_generate(resolved))
 ```
 
+## Retrofits
+
+`retrofit_info` changes the systems a model already has. A measure that does this in Ruby finds them
+by name ("Hot Water Loop") or by searching for types of equipment. An operation here selects them
+by what they are, so that one spec fits every building that has such a system:
+
+```json
+"retrofit_info": [
+  { "operation": "replace",
+    "select": { "what": "component", "role": "boiler", "of": { "what": "plant_loop", "role": "hot_water" } },
+    "with": { "obj_type": "BoilerHotWater", "fuel_type": "NaturalGas", "type": "Condensing", "eff": 0.95 } } ]
+```
+
+| `operation` | Selects | Does |
+|---|---|---|
+| `remove` | air loops, plant loops, components | Takes them out, with what OpenStudio would leave behind: the coils of an air loop that are on a plant loop too, the availability managers of a loop, the chiller of a chilled water loop |
+| `replace` | components | Puts `with` in the place of each: at the same point of a loop, in the same unit, as the terminal of the same zone, at the same rank of a zone's equipment |
+| `add_to` | air loops, plant loops, zones | Adds components with the keys a new loop or a `zone_info` entry gives them with |
+
+### Roles
+
+A role says what a system is in the building.
+
+- Air loops: `doas`, `single_zone_packaged`, `single_zone_central`, `multizone_packaged_vav`,
+  `multizone_central_vav`, `multizone_constant_volume`, `dual_duct`, `recirculating` (no outdoor air
+  system) and `evaporative_cooler`.
+- Plant loops: `hot_water`, `chilled_water`, `condenser_water`, `heat_pump`, `ground`,
+  `service_water_heating`, `steam` and `intermediate`.
+- Components: `boiler`, `chiller`, `pump`, `fan`, `heating_coil`, `cooling_coil`, `air_terminal`,
+  `zone_equipment` and the others the schema lists.
+
+A loop has the role its equipment gives it, so models made by any version of any program have roles,
+and a loop whose cooling coil is exchanged changes role with it. A loop entry may state a `role` that
+its equipment would not show. The loop between water to water heat pumps and the hot water loop looks
+like a hot water loop, so its entry gives `"role": "intermediate"`. A role that is stated is kept on
+the loop and wins from then on.
+
+```ruby
+OpenstudioStandards::HVAC.air_loop_role(air_loop)     # => "multizone_central_vav"
+OpenstudioStandards::HVAC.plant_loop_role(plant_loop) # => "hot_water"
+```
+
+### Selectors
+
+A selector is an object with `what` (`air_loop`, `plant_loop`, `zone` or `component`) and any of:
+
+| Key | On | Selects what |
+|---|---|---|
+| `role` | loops, components | has the role |
+| `type` | components | is of the type, as `obj_type` or `air_terminal_type` gives it |
+| `metadata` | all | has the [metadata](#metadata): `{ "tags": "B-2" }` |
+| `name` | all | has the name |
+| `of` | components, zones | is on a loop, or in a zone, of another selector. The parts of a unit and of a terminal count |
+| `side` | components | is on the `supply` or the `demand` side of the plant loop in `of` |
+| `serves` | air loops | serves a zone of another selector |
+| `zone_group`, `stories`, `stories_exclude` | zones | is in the [zone group](#zone-groups) |
+
+An object has to fit every key. A key that takes a list is met by any one of its values. Ruby code
+can select in the same way, and gets the model objects:
+
+```ruby
+OpenstudioStandards::HVAC.select_hvac(model, what: 'air_loop', role: 'doas')
+```
+
+A selector can also stand for the name of a loop, as in
+`"hot_water_loop_name": { "role": "hot_water" }`, where it has to select one. An `existing: true`
+entry takes `select` in place of `name` and changes every loop it selects. With `autosize_flows: true`
+a plant loop's entry also autosizes the loop's flow, its pumps and the coils it serves, as is needed
+once it has another `supply_temp`.
+
+Selectors see the model as it was before the build, so what an operation selects does not depend on
+where it stands in the list, or on what the spec adds. What a spec adds is referred to by name.
+
+### What an operation builds
+
+- **Several at once.** When more than one object is selected, `with` or what `add_to` adds is built
+  for each, and each name gets ` - <zone or loop name>` appended. Quantities are used as written
+  and are not split.
+- **One for several.** `one_per: loop` puts `with` in the place of all the components selected on a
+  loop: one heat exchanger for three boilers, one unitary system for a fan and two coils.
+- **A list.** On the supply side of a plant loop, the first of a list goes in the old one's place and
+  each other on a branch beside it. On an air stream they follow each other in airflow order.
+- **Name.** The new component has the old one's name unless `with` gives one.
+- **Place.** The setpoint managers at the outlet of the old component stay, and an operation scheme
+  that offered it offers the new one. In an air loop `add_to` puts `supply_components` at the outlet,
+  or next to the component that `before` or `after` selects.
+- **What follows.** An EnergyManagementSystem program that used a removed object is removed with a
+  warning. A loop left with load and no source, and a zone left with no equipment, are warnings too,
+  which a strict build refuses.
+- **In use.** A plant loop that still serves something is not removed. `only_unused: true` removes
+  only the loops that serve nothing, and those that serve nothing once the others are gone.
+- **Not there.** An operation that selects nothing is an error, which lists what there is to select.
+  Give `optional: true` for one that some buildings have no use for.
+
+- **Older models.** The connections of a model from an older version of OpenStudio can hold outdated
+  port numbers, and a component inserted beside one of those ends up off the loop. This is so for
+  boilers and air loops from before 3.0, two-speed DX coils from before 3.7 and energy recovery wheels
+  from before 3.9. Every build corrects the numbers first. Ruby code that inserts components itself
+  can call `OpenstudioStandards::HVAC::ConnectionPorts.correct(model)`.
+
+What a failed build has removed cannot be put back, so a spec with `retrofit_info` is first built in
+a copy of the model. If it fails there, the model has not been touched. `context.retrofits` and
+`check_hvac_spec(model, spec)[:retrofits]` list for each operation what it selected, removed and
+added, which shows what a retrofit would do to a building before it is done.
+
+The example [`retrofit/hydronic_gshp.json`](../lib/openstudio-standards/hvac/creator/examples/retrofit/hydronic_gshp.json)
+replaces boilers and chillers with water to water heat pumps on a ground loop. It says nothing about
+the performance curves or the number of the heat pumps, which a measure would fill in.
+
 ## Topology
 
 A plant loop's supply side is described as branches:
@@ -1002,6 +1114,7 @@ or zone occupancy control in a zone with no people.
 | `doas_fpfc.json` | A zone served by an air loop *and* its own zone equipment at once. |
 | `vrf_doas.json` | Condensing units built before the terminals that name them. |
 | `wshp_ground_loop.json` | A ground heat exchanger driven by an EMS program, and a shared schedule two objects must follow. |
+| `retrofit/hydronic_gshp.json` | A [retrofit](#retrofits): boilers and chillers replaced with heat pumps on a ground loop, in any model that has them. |
 
 ## Building a typical model from a spec
 

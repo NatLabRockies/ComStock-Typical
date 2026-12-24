@@ -430,7 +430,7 @@ module OpenstudioStandards
         case node
         when Hash
           node.to_h do |key, value|
-            copied = if key == Metadata::KEY then value
+            copied = if key == Metadata::KEY || (Validation::REFERENCE_KEYS.key?(key) && value.is_a?(Hash)) then value
                      elsif own_keys.include?(key) && value.is_a?(String) then "#{value} - #{zone_name}"
                      elsif follow_keys.include?(key) && made.include?(value) then "#{value} - #{zone_name}"
                      elsif share && value.is_a?(Numeric) && split_key?(key) then value * share
@@ -443,6 +443,17 @@ module OpenstudioStandards
         end
       end
       private_class_method :zone_copy
+
+      # A copy of a spec object for one of several things it is built for, with the names of the objects
+      # it makes made that one's own: '<name> - <suffix>'. Its quantities stay as they are.
+      #
+      # @param node [Object] the spec object, or a list of them
+      # @param suffix [String] what the copy is for
+      # @return [Object] the copy, as plain hashes with symbol keys
+      def self.named_copy(node, suffix)
+        body = plain(node)
+        zone_copy(body, suffix, nil, own_keys: AIR_OWN_NAME_KEYS, follow_keys: AIR_FOLLOW_KEYS, made: own_names(body, AIR_OWN_NAME_KEYS))
+      end
 
       # @param per_zone [Hash{String => Array<String>}] air system name => the zones it is built for
       # @return [Array<Hash>] the resolved per-zone entries of one zone_info entry

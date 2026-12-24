@@ -64,6 +64,11 @@
       "description": "Dedicated outdoor air system definitions.",
       "items": { "$ref": "#/$defs/doas" }
     },
+    "retrofit_info": {
+      "type": "array",
+      "description": "Changes to the systems the model has: remove, replace or add to what a selector selects by role, type, metadata or name. Everything is selected from the model as it was before the build. The operations run in listed order, after the loops above are built, which they may use, and before zone_info. To change the temperatures or setpoints of a loop, give an entry of its own section with existing: true.",
+      "items": { "$ref": "#/$defs/retrofitOperation" }
+    },
     "zone_info": {
       "type": "array",
       "description": "Zone-level HVAC and terminal definitions, each for one zone or for the zones of a zone group.",
@@ -351,7 +356,7 @@
       "description": "Design entering/leaving conditions and flow rates shared by water heating and cooling coils. Mixed in; carries no unevaluatedProperties of its own.",
       "required": ["plant_loop_name"],
       "properties": {
-        "plant_loop_name": { "type": "string", "description": "Name of the plant loop serving the coil" },
+        "plant_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Name of the plant loop serving the coil" },
         "water_flow_gpm": { "type": "number", "description": "Design water flow rate (GPM)" },
         "water_flow_m3s": { "type": "number" },
         "air_flow_cfm": { "type": "number", "description": "Design air flow rate (CFM)" },
@@ -422,16 +427,19 @@
 
     "airLoop": {
       "type": "object",
-      "required": ["name"],
       "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
       "then": {
         "description": "An air loop already in the model takes design_info, controls and availability. The keys that build a system are for a new one.",
+        "oneOf": [{ "required": ["name"] }, { "required": ["select"] }],
         "not": { "anyOf": [{ "required": ["supply_components"] }, { "required": ["supply_inlet_components"] }, { "required": ["return_components"] }, { "required": ["relief_components"] }, { "required": ["oa_components"] }, { "required": ["oa_control"] }, { "required": ["zone_group"] }] }
       },
-      "else": { "required": ["supply_components"] },
+      "else": { "required": ["name", "supply_components"], "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }] } },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string", "description": "Name of the air loop" },
+        "select": { "$ref": "#/$defs/airLoopSelector", "description": "With existing: true, in place of name: change every loop this selects" },
+        "optional": { "type": "boolean", "default": false, "description": "With select: do nothing when no loop is selected. Without it that is an error." },
+        "role": { "$ref": "#/$defs/airLoopRole", "description": "What the loop is in the building, for later work to select it by. Leave it out unless its equipment would say otherwise: a loop without one has the role its equipment gives it." },
         "metadata": { "$ref": "#/$defs/metadata" },
         "zone_group": { "type": "string", "description": "Build this system once for each zone of a zone group, for the zone alone: single zone rooftop units, one to a zone. Every ThermalZone that carries the group as its zone_group additional property gets a system named '<name> - <zone name>'. The name of every object the entry makes gets the same ending, and its absolute quantities are split between the zones as quantities says. A control_zone_name that selects the group is the system's own zone. A zone_info entry that gives this entry's name as its air_loop_name puts each zone on its own system. Not with existing." },
         "stories": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "With zone_group: keep only the zones on these building stories, by BuildingStory name" },
@@ -494,16 +502,24 @@
 
     "plantLoop": {
       "type": "object",
-      "required": ["name"],
       "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
       "then": {
         "description": "A plant loop already in the model takes design_info, controls, its fluid and temperature limits, and the passes that join it to other loops and zones. The keys that build a loop are for a new one.",
+        "oneOf": [{ "required": ["name"] }, { "required": ["select"] }],
         "not": { "anyOf": [{ "required": ["supply_inlet_components"] }, { "required": ["supply_branches"] }, { "required": ["supply_outlet_components"] }, { "required": ["demand_components"] }, { "required": ["demand_inlet_components"] }, { "required": ["loop_pipes"] }, { "required": ["supply_bypass_name"] }, { "required": ["demand_bypass_name"] }, { "required": ["operation_schemes"] }, { "required": ["availability"] }, { "required": ["ground_hx_loop"] }, { "required": ["ems_params"] }, { "required": ["secondary_loop"] }, { "required": ["interconnection"] }] }
       },
-      "else": { "required": ["design_info"], "properties": { "design_info": { "required": ["loop_type"] } } },
+      "else": {
+        "required": ["name", "design_info"],
+        "properties": { "design_info": { "required": ["loop_type"] } },
+        "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }, { "required": ["autosize_flows"] }] }
+      },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
+        "select": { "$ref": "#/$defs/plantLoopSelector", "description": "With existing: true, in place of name: change every loop this selects" },
+        "optional": { "type": "boolean", "default": false, "description": "With select: do nothing when no loop is selected. Without it that is an error." },
+        "role": { "$ref": "#/$defs/plantLoopRole", "description": "What the loop is in the building, for later work to select it by. Leave it out unless its equipment would say otherwise: a loop without one has the role its equipment gives it." },
+        "autosize_flows": { "type": "boolean", "default": false, "description": "With existing: true: autosize what depends on the loop's temperatures, as after a change of its supply_temp: the loop's flow, the flow of its pumps, and the coils it serves with the water flow of the unit or terminal each is in. The capacities of what heats or cools the loop are left alone." },
         "metadata": { "$ref": "#/$defs/metadata" },
         "existing": { "type": "boolean", "description": "Apply this entry to a PlantLoop already in the model, found by its name: a retrofit, or a system that needs other water temperatures. Its controls take the place of the setpoint managers on the loop. No equipment is added." },
         "availability": { "$ref": "#/$defs/plantAvailability" },
@@ -514,7 +530,7 @@
         "demand_components": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" }, "description": "Components placed on the demand side of this loop (for example the load side of a fluid-to-fluid heat exchanger). Coils connect to the demand side implicitly by naming this loop, and are not listed here." },
         "demand_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" }, "description": "Series components on the demand inlet, in flow order (for example a variable-speed secondary pump in a primary-secondary common-pipe configuration)." },
         "controls": { "type": "array", "items": { "$ref": "#/$defs/setpointManager" }, "description": "Setpoint managers placed on the loop." },
-        "loop_pipes": { "type": "boolean", "description": "Whether the loop carries the conventional adiabatic bypass and outlet pipes (default true)." },
+        "loop_pipes": { "type": "boolean", "description": "Whether the loop carries the conventional adiabatic bypass and outlet pipes (default true). Give false on a loop whose source nothing controls (a temperature source or a ground heat exchanger, or a fluid to fluid heat exchanger that is UncontrolledOn): its water would go through the bypass and miss the source." },
         "additional_properties": { "type": "object", "description": "Name/value pairs recorded on the loop as OpenStudio additional properties, for downstream code that keys off them.", "additionalProperties": { "type": ["string", "number", "boolean"] } },
         "supply_bypass_name": { "type": "string", "description": "Name for the supply-equipment bypass pipe (defaults to \"<loop> Supply Equipment Bypass\")." },
         "demand_bypass_name": { "type": "string", "description": "Name for the demand (coil) bypass pipe (defaults to \"<loop> Coil Bypass\")." },
@@ -550,7 +566,7 @@
           "description": "Adds a waterside economizer heat exchanger. Declared on the chilled water loop it serves. Sets the condenser loop's setpoint to 42 F (the minimum of a FollowOutdoorAir manager, the schedule of a Scheduled one), so the tower makes water cold enough to economize with; a condenser loop spec that gives another value there is warned about.",
           "required": ["condenser_loop_name"],
           "properties": {
-            "condenser_loop_name": { "type": "string", "description": "Condenser water loop the economizer draws on" },
+            "condenser_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Condenser water loop the economizer draws on" },
             "integrated": { "type": "boolean", "default": true, "description": "true = in series with the chillers (may run simultaneously); false = parallel with the chillers, which are locked out during economizer operation." }
           }
         },
@@ -585,7 +601,7 @@
           "description": "Converts this hot water loop and its chilled water partner to two-pipe changeover operation. Declared on the hot water loop only.",
           "required": ["partner_loop_name"],
           "properties": {
-            "partner_loop_name": { "type": "string", "description": "Chilled water loop paired with this hot water loop" },
+            "partner_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Chilled water loop paired with this hot water loop" },
             "control_strategy": { "type": "string", "enum": ["outdoor_air_lockout", "zone_demand"] },
             "lockout_temperature_f": { "type": "number", "description": "Changeover temperature (F)", "default": 65 },
             "lockout_temperature_c": { "type": "number" },
@@ -711,6 +727,197 @@
       ]
     },
 
+    "airLoopRole": {
+      "type": "string",
+      "enum": ["doas", "single_zone_packaged", "single_zone_central", "multizone_packaged_vav", "multizone_central_vav", "multizone_constant_volume", "dual_duct", "recirculating", "evaporative_cooler"],
+      "description": "What an air loop is in the building. doas: a dedicated outdoor air system. single_zone_*: serves one zone; central is cooled with chilled water, packaged is not. multizone_*_vav: has variable air volume terminals. recirculating: has no outdoor air system (residential split systems, computer room units)."
+    },
+
+    "plantLoopRole": {
+      "type": "string",
+      "enum": ["hot_water", "chilled_water", "condenser_water", "heat_pump", "ground", "service_water_heating", "steam", "intermediate"],
+      "description": "What a plant loop is in the building. heat_pump: the loop of water source heat pumps. ground: the loop of a ground heat exchanger. intermediate: a loop between a source and the loop that distributes its heat, as between water to water heat pumps and the hot water loop; it is only ever stated."
+    },
+
+    "componentRole": {
+      "type": "string",
+      "enum": ["boiler", "chiller", "plant_heat_pump", "district_heating", "district_cooling", "heat_rejection", "ground_heat_exchanger", "fluid_heat_exchanger", "thermal_storage", "pump", "fan", "exhaust_fan", "heating_coil", "supplemental_heating_coil", "cooling_coil", "unitary_system", "energy_recovery", "evaporative_cooler", "humidifier", "air_terminal", "zone_equipment"],
+      "description": "What a component does. supplemental_heating_coil is the second heating coil of a unit, and heating_coil any other. zone_equipment is what a zone has apart from its air terminals and exhaust fans."
+    },
+
+    "airLoopSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Selects air loops the model has. An air loop is selected when it fits every key.",
+      "properties": {
+        "what": { "const": "air_loop" },
+        "name": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The name, or one of several" },
+        "role": { "oneOf": [{ "$ref": "#/$defs/airLoopRole" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airLoopRole" } }], "description": "The role, or one of several" },
+        "metadata": { "type": "object", "minProperties": 1, "description": "Names and values the metadata of the object has. A value is met by a list that holds it: { \"tags\": \"B-2\" } selects what was built from tag B-2" },
+        "serves": { "$ref": "#/$defs/thermalZoneSelector", "description": "Serves at least one zone of this selector" }
+      }
+    },
+
+    "plantLoopSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Selects plant loops the model has. A plant loop is selected when it fits every key.",
+      "properties": {
+        "what": { "const": "plant_loop" },
+        "name": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The name, or one of several" },
+        "role": { "oneOf": [{ "$ref": "#/$defs/plantLoopRole" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/plantLoopRole" } }], "description": "The role, or one of several" },
+        "metadata": { "type": "object", "minProperties": 1, "description": "Names and values the metadata of the object has. A value is met by a list that holds it: { \"tags\": \"B-2\" } selects what was built from tag B-2" }
+      }
+    },
+
+    "thermalZoneSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Selects thermal zones the model has. A zone is selected when it fits every key.",
+      "dependentRequired": { "stories": ["zone_group"], "stories_exclude": ["zone_group"] },
+      "properties": {
+        "what": { "const": "zone" },
+        "name": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The name, or one of several" },
+        "zone_group": { "type": "string", "description": "The zone group the geometry tagged the zone with" },
+        "stories": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Keep only the zones on these building stories, by BuildingStory name" },
+        "stories_exclude": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Drop the zones on these building stories, by BuildingStory name" },
+        "metadata": { "type": "object", "minProperties": 1, "description": "Names and values the metadata of the object has. A value is met by a list that holds it: { \"tags\": \"B-2\" } selects what was built from tag B-2" },
+        "of": { "allOf": [{ "$ref": "#/$defs/airLoopSelector" }], "required": ["what"], "description": "Served by an air loop of this selector" }
+      }
+    },
+
+    "componentSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Selects components the model has. A component is selected when it fits every key.",
+      "anyOf": [{ "required": ["name"] }, { "required": ["role"] }, { "required": ["type"] }, { "required": ["metadata"] }],
+      "if": { "required": ["side"] },
+      "then": { "required": ["of"], "properties": { "of": { "properties": { "what": { "const": "plant_loop" } } } } },
+      "properties": {
+        "what": { "const": "component" },
+        "name": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The name, or one of several" },
+        "role": { "oneOf": [{ "$ref": "#/$defs/componentRole" }, { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/componentRole" } }], "description": "The role, or one of several" },
+        "type": { "oneOf": [{ "type": "string" }, { "type": "array", "minItems": 1, "items": { "type": "string" } }], "description": "The type, or one of several, as obj_type and air_terminal_type give it (for example CoilHeatingElectric)" },
+        "metadata": { "type": "object", "minProperties": 1, "description": "Names and values the metadata of the object has. A value is met by a list that holds it: { \"tags\": \"B-2\" } selects what was built from tag B-2" },
+        "of": {
+          "type": "object",
+          "required": ["what"],
+          "oneOf": [{ "$ref": "#/$defs/airLoopSelector" }, { "$ref": "#/$defs/plantLoopSelector" }, { "$ref": "#/$defs/thermalZoneSelector" }],
+          "description": "On an air loop or a plant loop of this selector, or in a zone of it. The parts of a unit and of a terminal count: the reheat coils of an air loop are of it."
+        },
+        "side": { "type": "string", "enum": ["supply", "demand"], "description": "With a plant loop as of: only what is on its supply side, or on its demand side" }
+      }
+    },
+
+    "plantLoopReference": {
+      "description": "A plant loop: its name, or a selector that selects one the model had before this input was applied, as { \"role\": \"hot_water\" }. A loop this input makes is referred to by its name.",
+      "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/plantLoopSelector" }]
+    },
+
+    "airLoopReference": {
+      "description": "An air loop: its name, or a selector that selects one the model had before this input was applied. A loop this input makes is referred to by its name.",
+      "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/airLoopSelector" }]
+    },
+
+    "zoneAirPath": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "description": "Plenums and zone mixing.",
+      "properties": {
+        "return_plenum": { "$ref": "#/$defs/zoneReference", "description": "The return plenum ThermalZone. A zone group selector that selects several zones means the one on this zone's story" },
+        "supply_plenum": { "$ref": "#/$defs/zoneReference", "description": "The supply plenum ThermalZone. A zone group selector that selects several zones means the one on this zone's story" },
+        "mixing_source": { "$ref": "#/$defs/zoneReference", "description": "The source ThermalZone for zone mixing. A zone group selector that selects several zones means the one on this zone's story" },
+        "sch_name": { "type": "string", "description": "Schedule name for zone mixing" },
+        "flow_cfm": { "type": "number", "description": "Zone mixing design flow rate (CFM)" },
+        "flow_m3s": { "type": "number" },
+        "exhaust_from_source": { "type": "boolean", "description": "Add a dummy exhaust fan in the source zone" }
+      }
+    },
+
+    "retrofitOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation", "select"],
+      "description": "One change to what a selector selects. When it selects several, what is built is built for each, its names made that one's own ('<name> - <zone or loop>') and its quantities as written.",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": ["remove", "replace", "add_to"],
+          "description": "remove: take out air loops, plant loops or components. replace: put with in the place of components. add_to: add components to air loops, plant loops or zones."
+        },
+        "select": {
+          "type": "object",
+          "required": ["what"],
+          "oneOf": [{ "$ref": "#/$defs/airLoopSelector" }, { "$ref": "#/$defs/plantLoopSelector" }, { "$ref": "#/$defs/thermalZoneSelector" }, { "$ref": "#/$defs/componentSelector" }],
+          "description": "What the operation is on. what says the kind: air_loop, plant_loop, zone or component."
+        },
+        "optional": { "type": "boolean", "default": false, "description": "Do nothing when nothing is selected. Without it that is an error." },
+        "metadata": { "$ref": "#/$defs/metadata" },
+        "only_unused": { "type": "boolean", "default": false, "description": "remove, on plant loops: remove those that serve nothing, or nothing once the others are removed, and leave the rest. Without it a loop in use is an error." },
+        "with": {
+          "description": "replace: what goes in the place of each component selected. It takes the old one's name unless it gives one. A list is for components on a loop: on the supply side of a plant loop the first goes in the old one's place and each other on a branch of its own beside it; on an air stream they follow each other in airflow order.",
+          "if": { "type": "array" },
+          "then": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/hvacComponent" } },
+          "else": {
+            "if": { "required": ["air_terminal_type"] },
+            "then": { "$ref": "#/$defs/airTerminalInfo" },
+            "else": { "$ref": "#/$defs/hvacComponent" }
+          }
+        },
+        "one_per": { "type": "string", "enum": ["component", "loop"], "default": "component", "description": "replace: component: with takes the place of each component selected. loop: it takes the place of all of those selected on a loop, as one unit for the coils and the fan of an air handler, or one plant for three boilers." },
+        "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
+        "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
+        "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },
+        "oa_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops: on the outdoor air stream" },
+        "relief_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
+        "return_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
+        "supply_inlet_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/hvacComponent" }, "description": "add_to, on air loops and plant loops: as in the entry of a new loop" },
+        "supply_branches": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" } }, "description": "add_to, on plant loops: branches beside those there are" },
+        "supply_outlet_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/plantComponent" }, "description": "add_to, on plant loops" },
+        "demand_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/plantComponent" }, "description": "add_to, on plant loops" },
+        "demand_inlet_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/plantComponent" }, "description": "add_to, on plant loops" },
+        "air_loop_name": { "$ref": "#/$defs/airLoopReference", "description": "add_to, on zones: the air loop for air_terminal_info" },
+        "air_terminal_info": { "$ref": "#/$defs/airTerminalInfo", "description": "add_to, on zones" },
+        "zone_equipment": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/zoneEquipmentComponent" }, "description": "add_to, on zones" },
+        "load_distribution": { "type": "string", "enum": ["SequentialLoad", "UniformLoad", "UniformPLR", "SequentialUniformPLR"], "description": "add_to, on zones" },
+        "zone_sizing": { "$ref": "#/$defs/zoneSizing", "description": "add_to, on zones" },
+        "humidistat": { "$ref": "#/$defs/humidistat", "description": "add_to, on zones" },
+        "air_path": { "$ref": "#/$defs/zoneAirPath", "description": "add_to, on zones" }
+      },
+      "dependentRequired": { "air_loop_name": ["air_terminal_info"], "air_terminal_info": ["air_loop_name"] },
+      "allOf": [
+        {
+          "if": { "properties": { "operation": { "const": "remove" } } },
+          "then": {
+            "properties": { "select": { "properties": { "what": { "enum": ["air_loop", "plant_loop", "component"] } } } },
+            "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }] }
+          },
+          "else": { "not": { "required": ["only_unused"] } }
+        },
+        {
+          "if": { "properties": { "operation": { "const": "replace" } } },
+          "then": { "required": ["with"], "properties": { "select": { "properties": { "what": { "const": "component" } } } } },
+          "else": { "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }] } }
+        },
+        {
+          "if": { "properties": { "operation": { "const": "add_to" } } },
+          "then": {
+            "properties": { "select": { "properties": { "what": { "enum": ["air_loop", "plant_loop", "zone"] } } } },
+            "not": { "required": ["before", "after"] },
+            "anyOf": [
+              { "required": ["supply_components"] }, { "required": ["oa_components"] }, { "required": ["relief_components"] }, { "required": ["return_components"] },
+              { "required": ["supply_inlet_components"] }, { "required": ["supply_branches"] }, { "required": ["supply_outlet_components"] }, { "required": ["demand_components"] },
+              { "required": ["demand_inlet_components"] }, { "required": ["air_terminal_info"] }, { "required": ["zone_equipment"] }, { "required": ["load_distribution"] },
+              { "required": ["zone_sizing"] }, { "required": ["humidistat"] }, { "required": ["air_path"] }
+            ]
+          }
+        }
+      ]
+    },
+
     "zoneHvac": {
       "type": "object",
       "unevaluatedProperties": false,
@@ -726,26 +933,13 @@
           "default": "group_total",
           "description": "With zone_group: what the entry's absolute quantities are the total of. An absolute quantity is an air or water flow, a capacity or a power (a key ending _cfm, _m3s, _gpm, _btuh, _w or _bhp that is not a rate per something, such as w_per_cfm), a coil's ua_ip or ua_si, or capacity_gj. group_total: the total for the whole zone group, of which each zone gets its floor area share of the whole group, so that entries for different stories of one group that state the same total add up to it. selection_total: the total for the zones this entry selects. per_zone: the value of each zone, not split. A zone multiplier counts: the zone's floor area is counted that many times, and its objects get the share of one of the zones it stands for. Every other number (temperatures, pressures, efficiencies, fractions, rates per flow or area, counts, lengths) is given to each zone as written."
         },
-        "air_loop_name": { "type": "string", "description": "Name of the AirLoopHVAC to attach the air terminal to. When set, air_terminal_info is required and its air_terminal_type selects the terminal. The name of an air_system_info entry with zone_group is that of the zone's own system." },
+        "air_loop_name": { "$ref": "#/$defs/airLoopReference", "description": "Name of the AirLoopHVAC to attach the air terminal to. When set, air_terminal_info is required and its air_terminal_type selects the terminal. The name of an air_system_info entry with zone_group is that of the zone's own system." },
         "air_terminal_info": { "$ref": "#/$defs/airTerminalInfo" },
         "zone_equipment": { "type": "array", "items": { "$ref": "#/$defs/zoneEquipmentComponent" }, "description": "Zone-level HVAC equipment (fan coils, water-to-air heat pumps, variable refrigerant flow terminals, and so on)" },
         "load_distribution": { "type": "string", "enum": ["SequentialLoad", "UniformLoad", "UniformPLR", "SequentialUniformPLR"], "description": "Zone equipment list load distribution scheme" },
         "zone_sizing": { "$ref": "#/$defs/zoneSizing" },
         "humidistat": { "$ref": "#/$defs/humidistat" },
-        "air_path": {
-          "type": "object",
-          "unevaluatedProperties": false,
-          "description": "Plenums and zone mixing.",
-          "properties": {
-            "return_plenum": { "$ref": "#/$defs/zoneReference", "description": "The return plenum ThermalZone. A zone group selector that selects several zones means the one on this zone's story" },
-            "supply_plenum": { "$ref": "#/$defs/zoneReference", "description": "The supply plenum ThermalZone. A zone group selector that selects several zones means the one on this zone's story" },
-            "mixing_source": { "$ref": "#/$defs/zoneReference", "description": "The source ThermalZone for zone mixing. A zone group selector that selects several zones means the one on this zone's story" },
-            "sch_name": { "type": "string", "description": "Schedule name for zone mixing" },
-            "flow_cfm": { "type": "number", "description": "Zone mixing design flow rate (CFM)" },
-            "flow_m3s": { "type": "number" },
-            "exhaust_from_source": { "type": "boolean", "description": "Add a dummy exhaust fan in the source zone" }
-          }
-        }
+        "air_path": { "$ref": "#/$defs/zoneAirPath" }
       },
       "oneOf": [
         { "required": ["zone_name"] },
@@ -833,7 +1027,7 @@
           "required": ["chilled_water_loop_name"],
           "description": "Fields for the chilled-beam terminal (the cooled beam object and its coil, which goes on the chilled water loop). A quantity left out is autosized or keeps the object's default.",
           "properties": {
-            "chilled_water_loop_name": { "type": "string", "description": "Chilled water plant loop name" },
+            "chilled_water_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Chilled water plant loop name" },
             "coil_surf_area_ft2_per_ft": { "type": "number", "description": "Beam coil surface area per coil length (ft2/ft)" },
             "coil_surf_area_m2_per_m": { "type": "number" },
             "pipe_diam_in": { "type": "number", "description": "Beam leaving pipe inside diameter (in.)" },
@@ -1402,7 +1596,7 @@
       "required": ["plant_loop_name"],
       "properties": {
         "preset": { "type": "string", "description": "CoilCoolingWaterToAirHeatPump only. Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default"] },
-        "plant_loop_name": { "type": "string" },
+        "plant_loop_name": { "$ref": "#/$defs/plantLoopReference" },
         "air_flow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "air_flow_m3s": { "type": "number" },
         "water_flow_gpm": { "type": "number", "description": "Rated water flow rate (GPM)" },
@@ -1471,7 +1665,7 @@
       "description": "CoilHeatingSteam, on an air loop, in a terminal or in a zone unit, served by a steam loop (a plant loop with fluid_type Steam). Built as a hot water coil that stands in for it; the EnergyPlus input takes Coil:Heating:Steam in its place. On an air loop the coil holds the temperature its stand-in's controller would; in a terminal or a zone unit it follows the zone load.",
       "required": ["plant_loop_name"],
       "properties": {
-        "plant_loop_name": { "type": "string", "description": "Name of the steam loop serving the coil" },
+        "plant_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Name of the steam loop serving the coil" },
         "capacity_btuh": { "type": "number", "description": "Capacity (Btu/h); the steam flow is autosized when absent, and derived from the capacity otherwise" },
         "capacity_w": { "type": "number" },
         "subcooling_r": { "type": "number", "description": "How far the coil cools its condensate below the steam temperature (R; default 5 K)" },
@@ -1498,7 +1692,7 @@
       "required": ["plant_loop_name"],
       "properties": {
         "preset": { "type": "string", "description": "Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default"] },
-        "plant_loop_name": { "type": "string" },
+        "plant_loop_name": { "$ref": "#/$defs/plantLoopReference" },
         "air_flow_cfm": { "type": "number", "description": "Rated air flow rate (CFM)" },
         "air_flow_m3s": { "type": "number" },
         "water_flow_gpm": { "type": "number", "description": "Rated water flow rate (GPM)" },
@@ -1581,8 +1775,8 @@
       "description": "ZoneHVACFourPipeFanCoil. With components, the fan and coils are built from the sub-hashes; without them, typical sub-components are synthesized from the loop names.",
       "properties": {
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Fan, cooling coil, heating coil" },
-        "chilled_water_loop_name": { "type": "string", "description": "Chilled water loop for a synthesized cooling coil" },
-        "hot_water_loop_name": { "type": "string", "description": "Hot water loop for a synthesized heating coil; electric heat when absent" },
+        "chilled_water_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Chilled water loop for a synthesized cooling coil" },
+        "hot_water_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Hot water loop for a synthesized heating coil; electric heat when absent" },
         "htg_coil_lat_f": { "type": "number", "description": "Rated leaving air temperature of the synthesized hot water heating coil (F). Needs hot_water_loop_name" },
         "htg_coil_lat_c": { "type": "number" },
         "max_airflow_cfm": { "type": "number" },
@@ -1601,7 +1795,7 @@
       "properties": {
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Fan and heating coil" },
         "heating_type": { "type": "string", "enum": ["Water", "DistrictHeating", "DistrictHeatingWater", "DistrictHeatingSteam", "NaturalGas", "Gas", "Electricity", "Electric"], "description": "Synthesized heating coil fuel: Water or a district-heating type gives a hot-water coil on hot_water_loop_name; NaturalGas gives gas; anything else electric. Defaults to Water when hot_water_loop_name is given, otherwise Electricity." },
-        "hot_water_loop_name": { "type": "string", "description": "Hot water loop for a synthesized water heating coil. Selects a hot-water coil on its own when heating_type is absent." },
+        "hot_water_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Hot water loop for a synthesized water heating coil. Selects a hot-water coil on its own when heating_type is absent." },
         "fan_pressure_rise_inh2o": { "type": "number", "description": "Synthesized fan pressure rise (in. H2O)" },
         "fan_pressure_rise_pa": { "type": "number" },
         "max_airflow_cfm": { "type": "number", "description": "Maximum supply air flow rate (CFM), applied to the unit and its synthesized fan; autosized when absent" },
@@ -1615,7 +1809,7 @@
       "description": "ZoneHVACWaterToAirHeatPump. With components, the coils and fan are built from the sub-hashes; without them, typical sub-components are synthesized from the condenser loop.",
       "properties": {
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Cooling coil, heating coil, fan, and optional supplemental coil" },
-        "condenser_loop_name": { "type": "string", "description": "Condenser loop for synthesized water-to-air heat pump coils" },
+        "condenser_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Condenser loop for synthesized water-to-air heat pump coils" },
         "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates (ventilation supplied by a separate system)" },
         "schedule_name": { "type": "string" },
         "fan_operation": { "$ref": "#/$defs/fan_operation" },
@@ -1628,7 +1822,7 @@
       "properties": {
         "components": { "type": "array", "items": { "$ref": "#/$defs/subComponent" }, "description": "Explicit sub-components: fan, cooling coil, heating coil" },
         "heating_type": { "type": "string", "enum": ["Water", "DistrictHeating", "DistrictHeatingWater", "DistrictHeatingSteam", "NaturalGas", "Gas", "Electricity", "Electric"], "description": "Heating coil fuel (synthesized form). Defaults to Water when hot_water_loop_name is given, otherwise Electricity." },
-        "hot_water_loop_name": { "type": "string", "description": "Hot water loop for a Water heating coil. Selects a hot-water coil on its own when heating_type is absent." },
+        "hot_water_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Hot water loop for a Water heating coil. Selects a hot-water coil on its own when heating_type is absent." },
         "fan_type": { "type": "string", "enum": ["Cycling", "ConstantVolume"] },
         "fan_placement": { "type": "string", "enum": ["DrawThrough", "BlowThrough"] },
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
@@ -1656,7 +1850,7 @@
       "description": "ZoneHVACBaseboardRadiantConvectiveSteam: a steam radiator, served by a steam loop (a plant loop with fluid_type Steam). Built as a hot water convective baseboard that stands in for it; the EnergyPlus input takes ZoneHVAC:Baseboard:RadiantConvective:Steam in its place.",
       "required": ["steam_loop_name"],
       "properties": {
-        "steam_loop_name": { "type": "string", "description": "Name of the steam loop serving the radiator" },
+        "steam_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Name of the steam loop serving the radiator" },
         "capacity_btuh": { "type": "number", "description": "Heating capacity (Btu/h); autosized when absent" },
         "capacity_w": { "type": "number" },
         "fraction_radiant": { "type": "number", "minimum": 0, "maximum": 1, "description": "Fraction of the heat given off as radiation (default 0: all convective, as the stand-in is). What does not fall on people is spread over the surfaces of the zone by area." },
@@ -1670,7 +1864,7 @@
       "description": "ZoneHVACBaseboardConvectiveWater with a hot water baseboard coil.",
       "required": ["hot_water_loop_name"],
       "properties": {
-        "hot_water_loop_name": { "type": "string" },
+        "hot_water_loop_name": { "$ref": "#/$defs/plantLoopReference" },
         "coil_name": { "type": "string", "description": "Name for the hot water baseboard heating coil" }
       }
     },
@@ -1692,8 +1886,8 @@
       "description": "ZoneHVACLowTempRadiantVarFlow: the radiant loop and coils, the internal-source slab constructions on the zone's radiant surfaces, its availability, and its slab control strategy. Two-pipe changeover and plant supply water temperature control, with the zones that drive them, are declared on the plant loop entries, not here.",
       "required": ["hot_water_loop_name", "chilled_water_loop_name"],
       "properties": {
-        "hot_water_loop_name": { "type": "string" },
-        "chilled_water_loop_name": { "type": "string" },
+        "hot_water_loop_name": { "$ref": "#/$defs/plantLoopReference" },
+        "chilled_water_loop_name": { "$ref": "#/$defs/plantLoopReference" },
         "radiant_type": { "type": "string", "enum": ["floor", "ceiling"], "default": "floor", "description": "Which of the zone's surfaces the system heats and cools through" },
         "slab": { "$ref": "#/$defs/radiantSlab" },
         "heating_coil_name": { "type": "string", "description": "Radiant heating coil name" },
@@ -1918,7 +2112,7 @@
     "ashpObj": {
       "description": "AirSourceHeatPump, a plant-loop heating source with a coefficient of performance. Placed on the loop named by plant_loop_name, or on the enclosing plant loop when absent.",
       "properties": {
-        "plant_loop_name": { "type": "string", "description": "Loop to place the heat pump on. Defaults to the enclosing plant loop." },
+        "plant_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Loop to place the heat pump on. Defaults to the enclosing plant loop." },
         "cop": { "type": "number", "description": "Heating coefficient of performance" }
       }
     },
@@ -1940,7 +2134,7 @@
         "schedule_name": { "type": "string", "description": "When the source is available: a schedules entry, a schedule in the model, or the sentinels AlwaysOn and AlwaysOff. While the schedule is 0 the source is off and the other sources of its loop take its load." },
         "present_but_off": { "type": "boolean", "description": "The source is installed and never run: it is built, sized and connected, and its loop never dispatches it, so the other sources take the load. For standby and abandoned equipment. Not with schedule_name." },
         "condenser_type": { "type": "string", "enum": ["AirCooled", "WaterCooled", "EvaporativelyCooled"], "description": "Defaults to WaterCooled when condenser_loop_name is given, otherwise AirCooled." },
-        "condenser_loop_name": { "type": "string", "description": "Condenser loop the chiller rejects heat to (WaterCooled)" },
+        "condenser_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Condenser loop the chiller rejects heat to (WaterCooled)" },
         "cop": { "type": "number", "description": "Reference coefficient of performance" },
         "capacity_btuh": { "type": "number", "description": "Reference capacity (Btu/h)" },
         "capacity_w": { "type": "number" },
@@ -2035,8 +2229,9 @@
     },
 
     "hxFluidToFluidObj": {
-      "description": "HeatExchangerFluidToFluid.",
+      "description": "HeatExchangerFluidToFluid. It is on the supply side of the loop whose entry gives it, which it heats or cools.",
       "properties": {
+        "plant_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Plant loop the heat exchanger draws on: the one its other side is on the demand side of" },
         "hx_mode_type": { "type": "string", "enum": ["CrossFlowBothUnMixed", "CrossFlowBothMixed", "CrossFlowSupplyMixedDemandUnMixed", "CrossFlowSupplyUnMixedDemandMixed", "ParallelFlow", "CounterFlow", "Ideal"] },
         "control_type": { "type": "string", "enum": ["UncontrolledOn", "OperationSchemeModulated", "OperationSchemeOnOff", "HeatingSetpointModulated", "HeatingSetpointOnOff", "CoolingSetpointModulated", "CoolingSetpointOnOff", "DualDeadbandSetpointModulated", "DualDeadbandSetpointOnOff", "CoolingDifferentialOnOff", "CoolingSetpointOnOffWithComponentOverride"] },
         "hx_end_use": { "type": "string", "enum": ["FreeCooling", "HeatRecovery", "HeatRejection", "HeatRecoveryForCooling", "HeatRecoveryForHeating", "LoopToLoop"] },
@@ -2049,6 +2244,7 @@
       "required": ["condenser_type"],
       "properties": {
         "condenser_type": { "type": "string", "enum": ["AirSource", "WaterSource"] },
+        "condenser_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Plant loop the source side connects to (WaterSource)" },
         "cop": { "type": "number" },
         "capacity_btuh": { "type": "number", "description": "Reference capacity (Btu/h)" },
         "capacity_w": { "type": "number" },
@@ -2064,7 +2260,7 @@
     "hpWWEFObj": {
       "description": "HeatPumpWaterToWaterEquationFitCooling and HeatPumpWaterToWaterEquationFitHeating.",
       "properties": {
-        "condenser_loop_name": { "type": "string", "description": "Plant loop the heat pump's source side connects to" },
+        "condenser_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Plant loop the heat pump's source side connects to" },
         "ref_load_flow_gpm": { "type": "number", "description": "Reference load side flow rate (GPM)" },
         "ref_load_flow_m3s": { "type": "number" },
         "ref_src_flow_gpm": { "type": "number", "description": "Reference source side flow rate (GPM)" },

@@ -16,6 +16,10 @@ module OpenstudioStandards
       # OpenStudio log channel used by the creator.
       LOG_CHANNEL = 'openstudio.HVAC.Creator'.freeze
 
+      # An object of the model that a selector selected: its handle and name as well as the object,
+      # which cannot be asked for them once it is removed.
+      Selected = Struct.new(:handle, :name, :object)
+
       # @return [OpenStudio::Model::Model] the model under construction
       attr_reader :model
 
@@ -43,6 +47,12 @@ module OpenstudioStandards
       #   each { value:, by: } with the object that first stated it (see RadiantBuilder.claim_shared)
       attr_reader :shared_settings
 
+      # What each retrofit_info entry did, in the order they ran.
+      #
+      # @return [Array<Hash>] each { operation:, what:, selected:, removed:, added: }, the last three
+      #   Arrays of names
+      attr_reader :retrofits
+
       # @param model [OpenStudio::Model::Model] the model under construction
       # @param strict [Boolean] raise on the first warning: something in the spec is unrecognized or
       #   cannot take effect, so the model would not be the one the spec describes
@@ -62,6 +72,42 @@ module OpenstudioStandards
         @messages = []
         @renames = []
         @system_renames = {}
+        @retrofits = []
+        @selected = {}
+      end
+
+      # @return [OpenstudioStandards::HVAC::Selector] selects among the objects the model held when the
+      #   spec was first asked to select (see {RetrofitBuilder.prepare})
+      def selector
+        @selector ||= Selector.new(@model)
+      end
+
+      # What a selector selects, found once: what is built or removed after it is first asked for does
+      # not change it.
+      #
+      # @param reference [Hash] a selector (see {Selector})
+      # @param what [String, nil] the kind of object, for a selector whose place says it
+      # @return [Array<Selected>] in name order; empty when nothing fits
+      # @raise [ArgumentError] on a selector that is not valid
+      def selected(reference, what = nil)
+        # a copy, which also counts all of it as read
+        key = [what, Metadata.plain(reference)]
+        @selected[key] ||= selector.select(reference, what: what).map { |object| Selected.new(object.handle, object.nameString, object) }
+      end
+
+      # The one loop a selector selects, where a spec key names a loop.
+      #
+      # @param reference [Hash] a selector
+      # @param kind [String] 'plant_loop' or 'air_loop'
+      # @return [OpenStudio::Model::Loop] the loop
+      # @raise [ArgumentError] when it does not select one loop, or an operation has removed the loop
+      def selected_loop(reference, kind)
+        found = selected(reference, kind)
+        selector.one(reference, kind) unless found.size == 1
+        loop = found.first
+        return loop.object if @model.getObject(loop.handle).is_initialized
+
+        raise ArgumentError, "#{kind.tr('_', ' ')} '#{loop.name}', which #{selector.describe(reference)} selects, was removed by an operation of retrofit_info"
       end
 
       # Plant loops created during this run, keyed by name.
@@ -112,12 +158,14 @@ module OpenstudioStandards
         @vrf_units[name.to_s] = unit
       end
 
-      # Resolve a plant loop by name.
+      # Resolve a plant loop by name, or by a selector that selects one the model had.
       #
-      # @param name [String] the reference name
+      # @param name [String, Hash] the reference name, or a selector (see {Selector})
       # @return [OpenStudio::Model::PlantLoop] the loop
       # @raise [ArgumentError] when no loop of that name is defined this run or present in the model
       def plant_loop(name)
+        return selected_loop(name, 'plant_loop') if name.is_a?(Hash)
+
         resolve_reference(name, @plant_loops, 'plant loop') { |n| @model.getPlantLoopByName(n) }
       end
 
@@ -135,12 +183,14 @@ module OpenstudioStandards
       # Resolve an air loop by name. The name of an entry built once per zone of a zone group stands
       # for the loop of the zone asking.
       #
-      # @param name [String] the reference name
+      # @param name [String, Hash] the reference name, or a selector of a loop the model had
       # @param zone [OpenStudio::Model::ThermalZone, nil] the zone the loop is wanted for
       # @return [OpenStudio::Model::AirLoopHVAC] the loop
       # @raise [ArgumentError] when no loop of that name is defined this run or present in the model,
       #   or the name is that of systems built per zone and no zone of theirs asks
       def air_loop(name, zone: nil)
+        return selected_loop(name, 'air_loop') if name.is_a?(Hash)
+
         per_zone = @zone_air_loops[name.to_s]
         return resolve_reference(name, @air_loops, 'air loop') { |n| @model.getAirLoopHVACByName(n) } if per_zone.nil?
         return per_zone[zone.nameString] if zone && per_zone.key?(zone.nameString)

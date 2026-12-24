@@ -62,7 +62,7 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_waterside_economizer(loop_spec, context, loop_specs = [])
         economizer = loop_spec[:waterside_economizer]
-        chilled_water_loop = context.plant_loop(loop_spec[:name])
+        chilled_water_loop = context.plant_loop(loop_spec[:name] || loop_spec[:select])
         condenser_loop = context.plant_loop(economizer[:condenser_loop_name])
         integrated = economizer.key?(:integrated) ? economizer[:integrated] : true
         # A non-integrated economizer is interlocked with a chiller, which it locks out while it runs.
@@ -121,7 +121,7 @@ module OpenstudioStandards
       # @raise [ArgumentError] when a loop has an availability schedule and the strategy is zone_demand
       def self.apply_two_pipe(loop_spec, context)
         two_pipe = loop_spec[:two_pipe]
-        hot_water_loop = context.plant_loop(loop_spec[:name])
+        hot_water_loop = context.plant_loop(loop_spec[:name] || loop_spec[:select])
         chilled_water_loop = context.plant_loop(two_pipe[:partner_loop_name])
         lockout_c = Quantities.resolve(two_pipe, 'lockout_temperature', :temperature)
         lockout_f = lockout_c.nil? ? 65.0 : OpenStudio.convert(lockout_c, 'C', 'F').get
@@ -151,7 +151,7 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_supply_water_temperature_control(loop_spec, context)
         control = loop_spec[:supply_water_temperature_control]
-        loop = context.plant_loop(loop_spec[:name])
+        loop = context.plant_loop(loop_spec[:name] || loop_spec[:select])
         strategy = control[:strategy] || 'outdoor_air'
         reset = control[:oat_reset] || {}
         temperatures = OAT_RESET_STEMS.to_h { |stem| [stem, oat_reset_f(reset, stem)] }

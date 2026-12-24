@@ -84,6 +84,7 @@ class SchemaKeyProbe
     'vrf_info' => ['vrfSystem', %w[name]],
     'air_system_info' => ['airLoop', %w[name supply_components]],
     'doas_info' => ['doas', %w[name]],
+    'retrofit_info' => ['retrofitOperation', []],
     'zone_info' => ['zoneHvac', %w[zone_name air_loop_name]],
     'ems_info' => ['emsEntry', []]
   }.freeze
@@ -671,6 +672,64 @@ class SchemaKeyProbe
     { 'FollowSystemNode' => ->(spec) { spec['reference_node'] = 'Loop A' if spec.key?('reference_node') } }
   end
 
+  # What an operation of a retrofit replaces, put into the fixture model.
+  def retrofit_fixture(model)
+    boiler = OpenStudio::Model::BoilerHotWater.new(model)
+    boiler.setName('Boiler 1')
+    model.getPlantLoopByName('Loop A').get.addSupplyBranchForComponent(boiler)
+    fan = OpenStudio::Model::FanConstantVolume.new(model)
+    fan.setName('Fan 1')
+    fan.addToNode(model.getAirLoopHVACByName('Air Loop 1').get.supplyOutletNode)
+  end
+
+  RETROFIT_COMMON = %w[operation select optional metadata].freeze
+  RETROFIT_ADDS = {
+    'air_loop' => ['Air Loop 1', %w[supply_components oa_components relief_components return_components supply_inlet_components before after]],
+    'plant_loop' => ['Loop A', %w[supply_branches supply_outlet_components demand_components demand_inlet_components]],
+    'zone' => ['Zone 1', %w[air_loop_name air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]]
+  }.freeze
+
+  # An operation has the keys of its kind only, and selects what the fixture model has. A variant with
+  # one key of its own is of the operation that key belongs to.
+  def retrofit_fixup(spec)
+    own = spec.keys - RETROFIT_COMMON
+    adds = RETROFIT_ADDS.find { |_, (_, keys)| own.any? && (own - keys).empty? } || RETROFIT_ADDS.first
+    if own.size == 1
+      spec['operation'] = own.first == 'only_unused' ? 'remove' : (%w[with one_per].include?(own.first) ? 'replace' : 'add_to')
+    end
+    case spec['operation']
+    when 'remove'
+      spec['select'] = { 'what' => 'plant_loop', 'name' => 'Loop B' }
+      spec.delete_if { |key, _| !(RETROFIT_COMMON + ['only_unused']).include?(key) }
+    when 'replace'
+      spec['select'] = { 'what' => 'component', 'role' => 'boiler' }
+      spec['with'] = { 'obj_type' => 'BoilerHotWater' }
+      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[with one_per]).include?(key) }
+    else
+      kind, (name, keys) = adds
+      spec['select'] = { 'what' => kind, 'name' => name }
+      spec.delete_if { |key, _| !(RETROFIT_COMMON + keys).include?(key) }
+      %w[before after].select { |key| spec.key?(key) }.each { |key| spec[key] = { 'name' => 'Fan 1' } }
+      spec.delete('after') if spec.key?('before')
+      spec['supply_components'] ||= [{ 'obj_type' => 'CoilHeatingElectric', 'name' => 'Probe Coil' }] if spec.key?('before') || spec.key?('after')
+      if spec.key?('air_terminal_info') || spec.key?('air_loop_name')
+        spec['air_loop_name'] = 'Air Loop 1'
+        spec['air_terminal_info'] = { 'air_terminal_type' => 'AirTerminalSingleDuctVAVReheat',
+                                      'reheat' => { 'coil_info' => { 'obj_type' => 'CoilHeatingWater', 'name' => 'Probe Reheat', 'plant_loop_name' => 'Loop A' } } }
+      end
+    end
+  end
+
+  # An entry selects loops the model holds only when it changes them.
+  def selected_loops(spec, name)
+    unless spec.key?('select') && (spec['existing'] || !spec.key?('existing'))
+      %w[select optional].each { |key| spec.delete(key) }
+      return
+    end
+    spec['existing'] = true
+    spec['select'] = { 'name' => name }
+  end
+
   def section_fixups
     {
       # a Schedule:Constant takes no hours or season
@@ -679,19 +738,28 @@ class SchemaKeyProbe
         # the story filters and quantities belong to an entry built for each zone of a zone group,
         # which is not one for an existing loop
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
-        spec.delete('existing') if spec.key?('zone_group')
-        # a retrofit air loop entry must name a loop the model holds
-        spec['name'] = 'Air Loop 1' if spec['existing']
+        if spec.key?('zone_group')
+          %w[existing select optional].each { |key| spec.delete(key) }
+          next
+        end
+        selected_loops(spec, 'Air Loop 1')
+        # a retrofit air loop entry must name a loop the model holds, or select it
+        next unless spec['existing']
+
+        spec.key?('select') ? spec.delete('name') : spec['name'] = 'Air Loop 1'
       end,
       # a ground heat exchanger loop is driven through the temperature source on its supply side
       'plant_loop_info' => lambda do |spec|
         # an entry for a loop the model holds changes it, and builds no equipment
+        spec['existing'] = true if spec.key?('autosize_flows') && !spec.key?('existing')
+        selected_loops(spec, 'Loop A')
         if spec['existing']
-          spec['name'] = 'Loop A'
-          spec.select! { |key, _| %w[name existing design_info controls metadata].include?(key) }
+          spec.key?('select') ? spec.delete('name') : spec['name'] = 'Loop A'
+          spec.select! { |key, _| %w[name existing select optional role autosize_flows design_info controls metadata].include?(key) }
           spec['design_info']&.delete('size_for_design_wet_bulb') # of a new condenser loop
           next
         end
+        spec.delete('autosize_flows')
         # sizing for the design wet bulb is for a condenser loop that states no temperature of its own
         [spec, spec['secondary_loop']].each do |loop|
           design = loop.is_a?(Hash) ? loop['design_info'] : nil
@@ -735,6 +803,7 @@ class SchemaKeyProbe
 
         spec['supply_branches'] << [{ 'obj_type' => 'PlantComponentTemperatureSource', 'name' => 'Probe Ground Source' }]
       end,
+      'retrofit_info' => ->(spec) { retrofit_fixup(spec) },
       'zone_info' => lambda do |spec|
         # the story filters and quantities belong to a zone group entry, which names no zone
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
@@ -859,6 +928,7 @@ class SchemaKeyProbe
       'vrf_info' => ->(entry, context) { HVAC::VrfBuilder.build(entry, context) },
       'air_system_info' => ->(entry, context) { HVAC::AirLoopBuilder.build(entry, context) },
       'doas_info' => ->(entry, context) { HVAC::DoasBuilder.build(entry, context) },
+      'retrofit_info' => ->(entry, context) { HVAC::RetrofitBuilder.build(entry, context) },
       'zone_info' => ->(entry, context) { HVAC::ZoneBuilder.build(entry, context) },
       'ems_info' => ->(entry, context) { HVAC::EmsBuilder.build(entry, context) }
     }
@@ -872,6 +942,9 @@ class SchemaKeyProbe
       node = @defs.fetch(definition)
       builder = section_builders.fetch(key)
       build = lambda do |root, context|
+        retrofit_fixture(context.model) if key == 'retrofit_info'
+        # what the selectors of a retrofit select is found before anything is built
+        HVAC::RetrofitBuilder.prepare(root, context)
         root[key.to_sym].each { |entry| builder.call(entry, context) }
         # the post steps read keys of the plant loops
         HVAC::PostSteps.apply(root, context) if key == 'plant_loop_info'
