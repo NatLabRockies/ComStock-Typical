@@ -74,6 +74,7 @@ module LegacyReference
       @component_creators = sources.reject { |path, _| path == SYSTEM_SOURCE_PATH }
                                    .flat_map { |_, source| source.scan(/def self\.(create_\w+)/).flatten }
                                    .uniq
+      @system_creators = sources.assoc(SYSTEM_SOURCE_PATH).last.scan(/def self\.(model_\w+)/).flatten.uniq
       begin
         sources.each do |path, source|
           # Evaluated under the live file's absolute path, so a creator that finds its packaged data
@@ -119,10 +120,11 @@ module LegacyReference
     end
 
     # Rehome the module, and with it every call between the pinned methods, so a legacy system
-    # creator that builds on a legacy component creator stays entirely within the reference.
+    # creator that builds on a legacy component creator stays entirely within the reference. A method
+    # the pinned files do not define, such as a radiant control, is the live module's.
     def namespaced(source)
       rehomed = source.sub(/^module OpenstudioStandards\b/, 'module LegacyHvacReference')
-                      .gsub('OpenstudioStandards::HVAC.model_', 'LegacyHvacReference::HVAC.model_')
+                      .gsub(/OpenstudioStandards::HVAC\.(#{@system_creators.join('|')})\b/, 'LegacyHvacReference::HVAC.\1')
       return rehomed if @component_creators.empty?
 
       rehomed.gsub(/OpenstudioStandards::HVAC\.(#{@component_creators.join('|')})\b/, 'LegacyHvacReference::HVAC.\1')

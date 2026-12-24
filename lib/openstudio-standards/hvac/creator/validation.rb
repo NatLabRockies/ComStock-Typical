@@ -15,8 +15,8 @@ module OpenstudioStandards
       # schema description): a coil on an air loop may name a plant loop, never the reverse.
       SECTION_ORDER = %i[plant_loop_info vrf_info air_system_info doas_info zone_info ems_info fault_info].freeze
 
-      # Keys every entry of a section must carry. An air system is the exception: an +existing+
-      # retrofit entry resolves a loop already in the model and supplies no components. A zone entry
+      # Keys every entry of a section must carry. An +existing+ loop is the exception: it is in the
+      # model already, and its entry says only what changes. A zone entry
       # carries zone_name or zone_group (see check_zone_selection).
       REQUIRED_KEYS = {
         plant_loop_info: %i[name design_info],
@@ -27,6 +27,9 @@ module OpenstudioStandards
         ems_info: [],
         fault_info: %i[fault_id fault_type]
       }.freeze
+
+      # The sections whose entries can change a system the model holds (+existing+).
+      EXISTING_SECTIONS = %i[plant_loop_info air_system_info].freeze
 
       # Reference keys and the section whose names they may point at.
       REFERENCE_KEYS = {
@@ -182,8 +185,8 @@ module OpenstudioStandards
       def self.check_required_keys(section, entry, path, errors)
         required = REQUIRED_KEYS[section] || []
         required.each do |key|
-          # An existing air loop is resolved from the model, so it carries a name and nothing else.
-          next if section == :air_system_info && entry[:existing] && key != :name
+          # An existing loop is resolved from the model, so it carries a name and nothing else.
+          next if EXISTING_SECTIONS.include?(section) && entry[:existing] && key != :name
 
           errors << "#{path} is missing required key '#{key}'" if entry[key].nil?
         end
@@ -206,7 +209,7 @@ module OpenstudioStandards
 
         name = entry[:name]
         if name && named_in_model?(section, name.to_s)
-          instead = section == :air_system_info ? 'give it another name, or existing: true to change the one in the model' : 'give it another name'
+          instead = EXISTING_SECTIONS.include?(section) ? 'give it another name, or existing: true to change the one in the model' : 'give it another name'
           errors << "#{path}.name '#{name}' is the name of #{kind} already in the model; #{instead}"
         end
         secondary = entry[:secondary_loop]

@@ -2423,6 +2423,138 @@ module OpenstudioStandards
         end
       end
 
+      # The hot water design temperature of a radiant system (F), by ASHRAE climate zone number.
+      RADIANT_HOT_WATER_F = { 0 => 90.0, 1 => 90.0, 2 => 100.0, 3 => 100.0, 4 => 100.0, 5 => 110.0, 6 => 120.0, 7 => 120.0, 8 => 120.0 }.freeze
+      DEFAULT_RADIANT_HOT_WATER_F = 100.0
+      RADIANT_CHILLED_WATER_F = 55.0
+
+      # Compose low temperature radiant systems (one per zone), equivalent to
+      # +model_add_low_temp_radiant+.
+      #
+      # A ZoneHVACLowTempRadiantVarFlow per zone in a new slab in place of the zone's floors or
+      # ceilings, with the slab control and the availability asked for. Both plant loops are changed to
+      # the water temperatures of a radiant system. What depends on the climate zone (the insulation
+      # of the slab and the hot water temperature) is written in the spec as numbers.
+      #
+      # @param (see OpenstudioStandards::HVAC.model_add_low_temp_radiant)
+      # @return [Array<OpenStudio::Model::ZoneHVACLowTempRadiantVarFlow>] the created radiant systems
+      def self.low_temp_radiant(model, thermal_zones, hot_water_loop, chilled_water_loop,
+                                two_pipe_system: false, two_pipe_control_strategy: 'outdoor_air_lockout', two_pipe_lockout_temperature: 65.0,
+                                plant_supply_water_temperature_control: false, plant_supply_water_temperature_control_strategy: 'outdoor_air',
+                                hwsp_at_oat_low: 120.0, hw_oat_low: 55.0, hwsp_at_oat_high: 80.0, hw_oat_high: 70.0,
+                                chwsp_at_oat_low: 70.0, chw_oat_low: 65.0, chwsp_at_oat_high: 55.0, chw_oat_high: 75.0,
+                                radiant_type: 'floor', radiant_temperature_control_type: 'SurfaceFaceTemperature',
+                                radiant_setpoint_control_type: 'ZeroFlowPower', include_carpet: true, carpet_thickness_in: 0.25,
+                                control_strategy: 'proportional_control', use_zone_occupancy_for_control: true, occupied_percentage_threshold: 0.10,
+                                model_occ_hr_start: 6.0, model_occ_hr_end: 18.0, proportional_gain: 0.3, switch_over_time: 24.0,
+                                slab_sp_at_oat_low: 73, slab_oat_low: 65, slab_sp_at_oat_high: 68, slab_oat_high: 80,
+                                radiant_availability_type: 'precool', radiant_lockout: false,
+                                radiant_lockout_start_time: 12.0, radiant_lockout_end_time: 20.0)
+        raise ArgumentError, 'low_temp_radiant composer requires a hot water loop and a chilled water loop' if hot_water_loop.nil? || chilled_water_loop.nil?
+
+        climate_zone = OpenstudioStandards::Weather.model_get_ashrae_climate_zone_number(model)
+        hot_water_f = RADIANT_HOT_WATER_F.fetch(climate_zone, DEFAULT_RADIANT_HOT_WATER_F)
+        ground_insulation_in = RadiantSlab.default_ground_insulation_in(model)
+        exposed_insulation_in = RadiantSlab.exposed_insulation_in(ground_insulation_in, radiant_type == 'ceiling')
+        OpenStudio.logFree(OpenStudio::Warn, 'openstudio.Model.Model',
+                           "Replacing #{radiant_type} constructions with new radiant slab constructions. For #{climate_zone ? "climate zone #{climate_zone}" : 'an unknown climate zone'} " \
+                           "they have #{ground_insulation_in} in. of insulation on the ground and #{exposed_insulation_in} in. outdoors, and the heating design supply water temperature is #{hot_water_f}F.")
+
+        zone_names = thermal_zones.map(&:nameString)
+        hot_water = radiant_loop_spec(model, hot_water_loop, hot_water_f, 10.0, reset: plant_supply_water_temperature_control)
+        chilled_water = radiant_loop_spec(model, chilled_water_loop, RADIANT_CHILLED_WATER_F, 5.0, reset: plant_supply_water_temperature_control)
+        if two_pipe_system
+          hot_water[:two_pipe] = { partner_loop_name: chilled_water[:name], control_strategy: two_pipe_control_strategy,
+                                   lockout_temperature_f: two_pipe_lockout_temperature }
+          hot_water[:two_pipe][:zone_names] = zone_names unless two_pipe_control_strategy == 'outdoor_air_lockout'
+        end
+        if plant_supply_water_temperature_control
+          strategy = plant_supply_water_temperature_control_strategy
+          { hot_water => [hwsp_at_oat_low, hw_oat_low, hwsp_at_oat_high, hw_oat_high],
+            chilled_water => [chwsp_at_oat_low, chw_oat_low, chwsp_at_oat_high, chw_oat_high] }.each do |loop_spec, temperatures|
+            reset = %i[setpoint_at_oat_low_f oat_low_f setpoint_at_oat_high_f oat_high_f].zip(temperatures).to_h
+            loop_spec[:supply_water_temperature_control] = { strategy: strategy, oat_reset: reset }
+            loop_spec[:supply_water_temperature_control][:zone_names] = zone_names unless strategy == 'outdoor_air'
+          end
+        end
+
+        system = {
+          obj_type: 'ZoneHVACLowTempRadiantVarFlow', hot_water_loop_name: hot_water[:name], chilled_water_loop_name: chilled_water[:name],
+          radiant_type: radiant_type, slab: { ground_insulation_in: ground_insulation_in, exposed_insulation_in: exposed_insulation_in, tube_depth_in: 1.5, tube_spacing_in: 9.0 },
+          include_carpet: include_carpet, carpet_thickness_in: include_carpet ? carpet_thickness_in : nil,
+          heating_control_temp_sch_name: radiant_threshold_schedule(model, 'Heating', 68.0), cooling_control_temp_sch_name: radiant_threshold_schedule(model, 'Cooling', 74.0),
+          # 5/8 in. tubes in circuits of 350 ft
+          tubing_inside_diameter_m: 0.015875, number_of_circuits: 'CalculateFromCircuitLength', circuit_length_m: 106.7,
+          temperature_control_type: radiant_temperature_control_type, setpoint_control_type: radiant_setpoint_control_type
+        }.merge(radiant_availability(radiant_availability_type, radiant_lockout, radiant_lockout_start_time, radiant_lockout_end_time))
+        control = { control_strategy: control_strategy.downcase }
+        control[:switch_over_time_hr] = switch_over_time unless control[:control_strategy] == 'none'
+        case control[:control_strategy]
+        when 'proportional_control' then control[:proportional_gain] = proportional_gain
+        when 'oa_based_control'
+          control[:slab_setpoint_reset] = { setpoint_at_oat_low_f: slab_sp_at_oat_low, oat_low_f: slab_oat_low, setpoint_at_oat_high_f: slab_sp_at_oat_high, oat_high_f: slab_oat_high }
+        end
+        occupied_hours = { model_occ_hr_start: model_occ_hr_start, model_occ_hr_end: model_occ_hr_end }
+
+        zone_specs = thermal_zones.map do |zone|
+          name = "#{zone.name} Radiant Loop"
+          entry = { name: name, heating_coil_name: "#{name} Heating Coil", cooling_coil_name: "#{name} Cooling Coil" }.merge(system, control)
+          by_zone = use_zone_occupancy_for_control
+          if control[:control_strategy] == 'proportional_control'
+            if by_zone && !RadiantBuilder.people?(zone)
+              OpenStudio.logFree(OpenStudio::Warn, 'openstudio.Model.Model', "Zone '#{zone.name}' has no people whose schedule its radiant slab control could follow, so it follows the hours #{model_occ_hr_start} to #{model_occ_hr_end}.")
+              by_zone = false
+            end
+            entry[:use_zone_occupancy_for_control] = by_zone
+            entry[:occupied_percentage_threshold] = occupied_percentage_threshold if by_zone
+          end
+          hours = (control[:control_strategy] == 'proportional_control' && !by_zone) || system[:radiant_availability_type] == 'occupancy'
+          { zone_name: zone.nameString, zone_equipment: [hours ? entry.merge(occupied_hours) : entry] }
+        end
+
+        OpenstudioStandards::HVAC.apply_hvac(model, { plant_loop_info: [hot_water, chilled_water], zone_info: zone_specs }, allow_name_reuse: true, keep_stated: false)
+        thermal_zones.map do |zone|
+          zone.equipment.map(&:to_ZoneHVACLowTempRadiantVarFlow).select(&:is_initialized).last.get
+        end
+      end
+
+      # A plant loop with the water temperatures of a radiant system. A loop that follows a schedule
+      # follows one at the new temperature; another setpoint manager is kept.
+      #
+      # @param reset [Boolean] the loop is given a supply water temperature reset, which replaces its
+      #   setpoint manager
+      # @return [Hash] an +existing+ plant_loop_info entry
+      def self.radiant_loop_spec(model, loop, supply_temp_f, temp_delta_r, reset:)
+        spec = { name: loop.nameString, existing: true, design_info: { supply_temp_f: supply_temp_f, temp_delta_r: temp_delta_r } }
+        scheduled = loop.supplyOutletNode.setpointManagers.map(&:to_SetpointManagerScheduled).find(&:is_initialized)
+        return spec if scheduled.nil? || reset
+
+        schedule = "#{loop.name} Temp - #{supply_temp_f.round(0)}F"
+        OpenstudioStandards::Schedules.create_constant_schedule_ruleset(model, OpenStudio.convert(supply_temp_f, 'F', 'C').get,
+                                                                        name: schedule, schedule_type_limit: 'Temperature')
+        spec.merge(controls: [{ spm_type: 'Scheduled', name: scheduled.get.nameString, spm_sch_name: schedule }])
+      end
+
+      # @return [String] the name of the schedule of a radiant system's control temperature
+      def self.radiant_threshold_schedule(model, mode, temperature_f)
+        name = "Zone Radiant Loop #{mode} Threshold Temperature Schedule - #{temperature_f.round(0)}F"
+        OpenstudioStandards::Schedules.create_constant_schedule_ruleset(model, OpenStudio.convert(temperature_f, 'F', 'C').get,
+                                                                        name: name, schedule_type_limit: 'Temperature')
+        name
+      end
+
+      # @return [Hash] the availability keys of a radiant system
+      def self.radiant_availability(type, lockout, lockout_start, lockout_end)
+        return { radiant_lockout: true, radiant_lockout_start_time: lockout_start, radiant_lockout_end_time: lockout_end } if lockout
+
+        preset = type.downcase
+        unless (ComponentFactory::RADIANT_AVAILABILITY_OFF_HOURS.keys + ['occupancy']).include?(preset)
+          OpenStudio.logFree(OpenStudio::Warn, 'openstudio.Model.Model', "Unsupported radiant availability preset '#{type}'. Defaulting to all day operation.")
+          preset = 'all_day'
+        end
+        { radiant_availability_type: preset }
+      end
+
       # Compose four-pipe fan coil units (one per zone), equivalent to +model_add_four_pipe_fan_coil+.
       #
       # A ZoneHVACFourPipeFanCoil per zone with a constant- or variable-speed fan, a chilled-water

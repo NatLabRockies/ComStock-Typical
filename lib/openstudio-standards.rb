@@ -142,6 +142,7 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/creator/vrf_builder'
   require_relative 'openstudio-standards/hvac/creator/air_loop_builder'
   require_relative 'openstudio-standards/hvac/creator/doas_builder'
+  require_relative 'openstudio-standards/hvac/creator/radiant_slab'
   require_relative 'openstudio-standards/hvac/creator/radiant_builder'
   require_relative 'openstudio-standards/hvac/creator/zone_builder'
   require_relative 'openstudio-standards/hvac/creator/post_steps'

@@ -94,6 +94,7 @@ modules/hvac/creator/test_post_steps.rb
 modules/hvac/creator/test_presets.rb
 modules/hvac/creator/test_profile_schedule.rb
 modules/hvac/creator/test_quantities.rb
+modules/hvac/creator/test_low_temp_radiant.rb
 modules/hvac/creator/test_radiant_strategy.rb
 modules/hvac/creator/test_schema.rb
 modules/hvac/creator/test_schema_choices.rb

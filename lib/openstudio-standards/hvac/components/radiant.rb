@@ -64,7 +64,8 @@ module OpenstudioStandards
         checked(context.plant_loop(spec[:chilled_water_loop_name])).addDemandBranchForComponent(cooling_coil) if spec[:chilled_water_loop_name]
 
         radiant = OpenStudio::Model::ZoneHVACLowTempRadiantVarFlow.new(context.model, radiant_availability_schedule(spec, context), heating_coil, cooling_coil)
-        checked(radiant).setRadiantSurfaceType(spec[:radiant_type] == 'ceiling' ? 'Ceilings' : 'Floors') if spec[:radiant_type]
+        # OpenStudio's own default is the ceiling, and the slab goes on the floor when the spec does not say
+        checked(radiant, stated: !spec[:radiant_type].nil?).setRadiantSurfaceType(choice(spec, :radiant_type, %w[floor ceiling]) == 'ceiling' ? 'Ceilings' : 'Floors')
         checked(radiant).setHydronicTubingInsideDiameter(spec[:tubing_inside_diameter_m]) if spec[:tubing_inside_diameter_m]
         checked(radiant).setNumberofCircuits(spec[:number_of_circuits]) if spec[:number_of_circuits]
         checked(radiant).setCircuitLength(spec[:circuit_length_m]) if spec[:circuit_length_m]

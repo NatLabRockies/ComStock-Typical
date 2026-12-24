@@ -3,8 +3,8 @@ module OpenstudioStandards
   module HVAC
     # @!group Creator:RadiantBuilder
     # Applies what a variable-flow low temperature radiant system needs from the zone it serves:
-    # internal-source slab constructions on the zone's radiant surfaces, and the slab control
-    # strategy.
+    # internal-source slab constructions on the zone's radiant surfaces ({RadiantSlab}), and the slab
+    # control strategy.
     #
     # System layer: the component factory builds the radiant loop and its coils; the zone builder
     # adds it to the zone and then calls {apply}, since both the surfaces and the control strategy
@@ -18,9 +18,6 @@ module OpenstudioStandards
       # The slab temperatures the control strategies can control to.
       SLAB_CONTROL_TYPES = %w[SurfaceFaceTemperature SurfaceInteriorTemperature].freeze
 
-      # Carpet tile over a radiant slab when +include_carpet+ gives no thickness: 1/4 in.
-      DEFAULT_CARPET_THICKNESS_MM = 6.35
-
       # The outdoor air reset of the slab setpoint when +slab_setpoint_reset+ leaves a point out (F).
       DEFAULT_SLAB_RESET_F = { setpoint_at_oat_low: 73.0, oat_low: 65.0, setpoint_at_oat_high: 68.0, oat_high: 80.0 }.freeze
 
@@ -32,113 +29,25 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.apply(zone, radiant, spec, context)
-        apply_surfaces(zone, spec, context.model)
+        RadiantSlab.apply(zone, radiant, spec, context)
+        name_water_nodes(radiant)
         apply_control_strategy(zone, radiant, spec, context)
         nil
       end
 
-      # Assign internal-source slab constructions to the zone's radiant surfaces (its floors, or its
-      # ceilings for +radiant_type+ 'ceiling') and to the surfaces adjacent to them, so the radiant
-      # system has surfaces to condition through.
+      # Name the water nodes of the radiant system's coils as {HVAC.rename_plant_loop_nodes} names them.
+      # A control program reads the water flow by the node's name, which that method would change later.
       #
-      # With +include_carpet+ a carpet tile lies on the floor side of the slab: on top of a radiant
-      # floor, and on the floor above a radiant ceiling. A roof has no floor above it and takes the
-      # slab without carpet.
-      #
-      # @param zone [OpenStudio::Model::ThermalZone] the zone
-      # @param spec [Hash] the radiant spec (radiant_type, include_carpet, carpet_thickness_in/_mm)
-      # @param model [OpenStudio::Model::Model] the model
+      # @param radiant [OpenStudio::Model::ZoneHVACLowTempRadiantVarFlow] the radiant system
       # @return [void]
-      def self.apply_surfaces(zone, spec, model)
-        ceiling = spec[:radiant_type] == 'ceiling'
-        carpet_mm = carpet_thickness_mm(spec)
-        zone.spaces.each do |space|
-          space.surfaces.each do |surface|
-            next unless surface.surfaceType == (ceiling ? 'RoofCeiling' : 'Floor')
-
-            adjacent = surface.adjacentSurface
-            if carpet_mm.nil? || (ceiling && !adjacent.is_initialized)
-              # symmetric, so the same construction serves both sides of an interior slab
-              plain = slab_construction(model)
-              checked(surface).setConstruction(plain)
-              checked(adjacent.get).setConstruction(plain) if adjacent.is_initialized
-            else
-              # a construction lists its layers from outside to inside: the carpet is the inside layer
-              # of a floor and the outside layer of the ceiling below it
-              floor_side = slab_construction(model, carpet_mm: carpet_mm, carpet_inside: true)
-              ceiling_side = slab_construction(model, carpet_mm: carpet_mm, carpet_inside: false)
-              checked(surface).setConstruction(ceiling ? ceiling_side : floor_side)
-              checked(adjacent.get).setConstruction(ceiling ? floor_side : ceiling_side) if adjacent.is_initialized
-            end
+      def self.name_water_nodes(radiant)
+        [radiant.heatingCoil, radiant.coolingCoil].select(&:is_initialized).each do |optional|
+          coil = optional.get.to_StraightComponent.get
+          { 'Inlet' => coil.inletModelObject, 'Outlet' => coil.outletModelObject }.each do |side, object|
+            object.get.setName("#{coil.name} #{side} Water Node") if object.is_initialized
           end
         end
         nil
-      end
-
-      # @param spec [Hash] the radiant spec
-      # @return [Double, nil] the carpet thickness (mm), or nil when the slab has no carpet
-      def self.carpet_thickness_mm(spec)
-        return nil unless spec[:include_carpet]
-
-        Quantities.resolve(spec, 'carpet_thickness', :thickness, default: DEFAULT_CARPET_THICKNESS_MM)
-      end
-
-      # An internal-source slab construction, created once per model and reused: two 4 in. concrete
-      # layers with the tubing between them, and optionally a carpet tile on one side.
-      #
-      # @param model [OpenStudio::Model::Model] the model
-      # @param carpet_mm [Double, nil] carpet tile thickness (mm), or nil for a bare slab
-      # @param carpet_inside [Boolean] whether the carpet is the inside (last) layer, as on a floor,
-      #   or the outside (first) layer, as on the ceiling below that floor
-      # @return [OpenStudio::Model::ConstructionWithInternalSource] the construction
-      def self.slab_construction(model, carpet_mm: nil, carpet_inside: true)
-        name = 'Creator Radiant Floor Slab'
-        name = "Creator Radiant Slab with #{carpet_mm.round(2)} mm Carpet #{carpet_inside ? 'Inside' : 'Outside'}" unless carpet_mm.nil?
-        existing = model.getConstructionWithInternalSourceByName(name)
-        return existing.get if existing.is_initialized
-
-        concrete = model.getStandardOpaqueMaterialByName('Creator Radiant Concrete 4in')
-        if concrete.is_initialized
-          concrete = concrete.get
-        else
-          concrete = OpenStudio::Model::StandardOpaqueMaterial.new(model, 'MediumRough', 0.1016, 2.31, 2322.0, 832.0)
-          concrete.setName('Creator Radiant Concrete 4in')
-        end
-        layers = [concrete, concrete]
-        source_after = 1
-        unless carpet_mm.nil?
-          carpet = carpet_material(model, carpet_mm)
-          if carpet_inside
-            layers << carpet
-          else
-            layers.unshift(carpet)
-            source_after = 2
-          end
-        end
-        construction = OpenStudio::Model::ConstructionWithInternalSource.new(layers)
-        construction.setName(name)
-        checked(construction).setSourcePresentAfterLayerNumber(source_after)
-        checked(construction).setTemperatureCalculationRequestedAfterLayerNumber(source_after)
-        checked(construction).setTubeSpacing(0.2286)
-        construction
-      end
-
-      # A thin carpet tile, created once per model and thickness.
-      #
-      # @param model [OpenStudio::Model::Model] the model
-      # @param thickness_mm [Double] the tile thickness (mm)
-      # @return [OpenStudio::Model::StandardOpaqueMaterial] the carpet material
-      def self.carpet_material(model, thickness_mm)
-        name = "Creator Radiant Carpet Tile #{thickness_mm.round(2)} mm"
-        existing = model.getStandardOpaqueMaterialByName(name)
-        return existing.get if existing.is_initialized
-
-        carpet = OpenStudio::Model::StandardOpaqueMaterial.new(model, 'MediumRough', thickness_mm / 1000.0, 0.06, 288.0, 1380.0)
-        carpet.setName(name)
-        checked(carpet).setThermalAbsorptance(0.9)
-        checked(carpet).setSolarAbsorptance(0.7)
-        checked(carpet).setVisibleAbsorptance(0.8)
-        carpet
       end
 
       # Apply the slab control strategy +control_strategy+ names, through the shared radiant control
@@ -202,6 +111,12 @@ module OpenstudioStandards
         nil
       end
 
+      # @param zone [OpenStudio::Model::ThermalZone] the zone
+      # @return [Boolean] whether the zone has people, whose schedule its control can follow
+      def self.people?(zone)
+        zone.spaces.any? { |space| !space.people.empty? || (space.spaceType.is_initialized && !space.spaceType.get.people.empty?) }
+      end
+
       # @return [void]
       def self.apply_proportional_control(zone, radiant, spec, context, control_type, switch_over, label)
         gain = spec.fetch(:proportional_gain, 0.3)
@@ -210,7 +125,7 @@ module OpenstudioStandards
         options = { radiant_temperature_control_type: control_type, use_zone_occupancy_for_control: use_zone_occupancy,
                     proportional_gain: gain, switch_over_time: switch_over }
         if use_zone_occupancy
-          if zone.spaces.all? { |space| space.people.empty? && (space.spaceType.empty? || space.spaceType.get.people.empty?) }
+          unless people?(zone)
             raise ArgumentError, "#{label}: use_zone_occupancy_for_control needs people in zone '#{zone.name}', which has none; " \
                                  'set it to false to use model_occ_hr_start and model_occ_hr_end'
           end

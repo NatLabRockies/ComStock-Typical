@@ -84,47 +84,59 @@ class TestHVACCreatorRadiantStrategy < Minitest::Test
 
   # --- slab constructions ---
 
+  OUTER = 'Creator Radiant Concrete 3.5in'.freeze
+  INNER = 'Creator Radiant Concrete 1.5in'.freeze
+  INSULATION = 'Creator Radiant Insulation 4in'.freeze
+
   def test_bare_slab_goes_on_the_floor_and_the_ceiling_below_it
     build(radiant_entry('Upper', radiant_type: 'floor'))
-    concrete = 'Creator Radiant Concrete 4in'
-    assert_equal([[concrete, concrete], 1], slab(surface(@upper_space, 'Floor')))
-    assert_equal([[concrete, concrete], 1], slab(surface(@lower_space, 'RoofCeiling')))
+    # layers run from outside to inside, and the tubes are 1.5 in. from the room above
+    assert_equal([[OUTER, INNER], 1], slab(surface(@upper_space, 'Floor')))
+    assert_equal([[INNER, OUTER], 1], slab(surface(@lower_space, 'RoofCeiling')))
     refute(surface(@lower_space, 'Floor').construction.is_initialized, 'the zone below keeps its own floor')
+  end
+
+  def test_a_slab_on_the_ground_is_insulated
+    build(radiant_entry('Lower', radiant_type: 'floor', include_carpet: true))
+    assert_equal([[INSULATION, OUTER, INNER, 'Creator Radiant Carpet Tile 0.25in'], 2], slab(surface(@lower_space, 'Floor')))
   end
 
   def test_carpet_lies_on_top_of_a_radiant_floor
     build(radiant_entry('Upper', radiant_type: 'floor', include_carpet: true, carpet_thickness_in: 0.5))
-    concrete = 'Creator Radiant Concrete 4in'
-    carpet = 'Creator Radiant Carpet Tile 12.7 mm'
-    # layers run from outside to inside: the carpet faces the room above, and the tubing sits between
-    # the concrete layers on both sides
-    assert_equal([[concrete, concrete, carpet], 1], slab(surface(@upper_space, 'Floor')))
-    assert_equal([[carpet, concrete, concrete], 2], slab(surface(@lower_space, 'RoofCeiling')))
+    carpet = 'Creator Radiant Carpet Tile 0.5in'
+    assert_equal([[OUTER, INNER, carpet], 1], slab(surface(@upper_space, 'Floor')))
+    assert_equal([[carpet, INNER, OUTER], 2], slab(surface(@lower_space, 'RoofCeiling')))
     assert_in_delta(0.0127, @model.getStandardOpaqueMaterialByName(carpet).get.thickness, 1e-9)
   end
 
   def test_carpet_thickness_defaults_to_a_quarter_inch_and_takes_millimetres
     build(radiant_entry('Upper', include_carpet: true))
-    assert(@model.getStandardOpaqueMaterialByName('Creator Radiant Carpet Tile 6.35 mm').is_initialized)
+    assert(@model.getStandardOpaqueMaterialByName('Creator Radiant Carpet Tile 0.25in').is_initialized)
     build(radiant_entry('Lower', include_carpet: true, carpet_thickness_mm: 10.0))
-    assert_in_delta(0.010, @model.getStandardOpaqueMaterialByName('Creator Radiant Carpet Tile 10.0 mm').get.thickness, 1e-9)
+    assert_in_delta(0.010, @model.getStandardOpaqueMaterialByName('Creator Radiant Carpet Tile 0.39in').get.thickness, 1e-9)
+  end
+
+  # OpenStudio's own default is the ceiling, so a system with no radiant_type had its slab on the floor
+  # and no surface to work through.
+  def test_a_system_with_no_radiant_type_works_through_the_floor_its_slab_is_on
+    build(radiant_entry('Upper'))
+    assert_equal('Floors', radiant('Upper').radiantSurfaceType.get)
   end
 
   # A radiant ceiling used to put the slab on the zone's floor. The carpet is on the floor above.
   def test_a_radiant_ceiling_takes_the_slab_with_the_carpet_on_the_floor_above
     build(radiant_entry('Lower', radiant_type: 'ceiling', include_carpet: true))
-    concrete = 'Creator Radiant Concrete 4in'
-    carpet = 'Creator Radiant Carpet Tile 6.35 mm'
+    carpet = 'Creator Radiant Carpet Tile 0.25in'
     assert_equal('Ceilings', radiant('Lower').radiantSurfaceType.get)
-    assert_equal([[carpet, concrete, concrete], 2], slab(surface(@lower_space, 'RoofCeiling')))
-    assert_equal([[concrete, concrete, carpet], 1], slab(surface(@upper_space, 'Floor')))
+    assert_equal([[carpet, OUTER, INNER], 2], slab(surface(@lower_space, 'RoofCeiling')))
+    assert_equal([[INNER, OUTER, carpet], 1], slab(surface(@upper_space, 'Floor')))
     refute(surface(@lower_space, 'Floor').construction.is_initialized)
   end
 
-  def test_a_radiant_roof_has_no_carpet_over_it
+  # A radiant roof used to be bare concrete, whatever insulation the roof had.
+  def test_a_radiant_roof_is_insulated_and_has_no_carpet_over_it
     build(radiant_entry('Upper', radiant_type: 'ceiling', include_carpet: true))
-    concrete = 'Creator Radiant Concrete 4in'
-    assert_equal([[concrete, concrete], 1], slab(surface(@upper_space, 'RoofCeiling')))
+    assert_equal([['Roof Membrane - Highly Reflective', 'Creator Radiant Insulation 10in', OUTER, INNER], 3], slab(surface(@upper_space, 'RoofCeiling')))
   end
 
   # --- availability ---

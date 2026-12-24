@@ -18,6 +18,7 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::PlantLoop] the connected loop
       def self.build(spec, context)
         spec = ComponentFactory.deep_symbolize(spec)
+        return build_existing(spec, context) if spec[:existing]
         return SteamLoopBuilder.build(spec, context) if SteamLoopBuilder.steam?(spec)
 
         loop = OpenStudio::Model::PlantLoop.new(context.model)
@@ -52,6 +53,37 @@ module OpenstudioStandards
         context.register_plant_loop(loop.name.get, loop)
         build_secondary_loop(loop, spec[:secondary_loop], context) if spec[:secondary_loop]
         loop
+      end
+
+      # Change a plant loop the model holds already, found by its name: its design temperatures, its
+      # fluid and temperature limits, and its setpoint managers, which take the place of the ones it
+      # has. The passes that run after the zones ({PostSteps}) take such an entry as they take any
+      # other. No equipment is added, and a key that would is left unread, so the build reports it.
+      #
+      # @param spec [Hash] a plantLoop spec with +existing: true+
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::PlantLoop] the loop
+      def self.build_existing(spec, context)
+        loop = context.plant_loop(spec[:name])
+        Metadata.record(loop, spec)
+        apply_sizing(loop, spec[:design_info]) if spec[:design_info]
+        apply_loop_settings(loop, spec)
+        replace_controls(loop, spec[:controls], context) if spec[:controls]
+        context.register_plant_loop(loop.name.get, loop)
+        loop
+      end
+
+      # Put setpoint managers on the nodes of a loop in place of the ones there. The old ones go
+      # first, so that a new one can have the name of the one it replaces.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @param specs [Array<Hash>] the controls specs
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.replace_controls(loop, specs, context)
+        nodes = specs.map { |spec| SetpointManagerFactory.target_node(spec[:spm_node], loop, loop.supplyOutletNode, context) }
+        nodes.uniq(&:handle).flat_map { |node| node.setpointManagers.to_a }.each(&:remove)
+        place_controls(loop, specs, context)
       end
 
       # Apply SizingPlant fields from the design_info.

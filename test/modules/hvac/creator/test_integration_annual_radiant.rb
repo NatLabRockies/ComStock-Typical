@@ -33,10 +33,9 @@ class TestHVACCreatorIntegrationAnnualRadiant < Minitest::Test
     assert(total_energy.is_initialized && total_energy.get > 0.0, 'model used no site energy')
 
     # the radiant internal-source construction was created and applied to floor surfaces
-    construction = model.getConstructionWithInternalSourceByName('Creator Radiant Floor Slab')
-    assert(construction.is_initialized, 'radiant internal-source construction missing')
-    used = model.getSurfaces.count { |s| s.construction.is_initialized && s.construction.get.handle.to_s == construction.get.handle.to_s }
-    assert(used.positive?, 'radiant construction not assigned to any surface')
+    floors = zones(model).flat_map(&:spaces).flat_map(&:surfaces).select { |surface| surface.surfaceType == 'Floor' }
+    refute_empty(floors)
+    assert(floors.all? { |floor| floor.construction.get.to_ConstructionWithInternalSource.is_initialized }, 'a floor of a radiant zone has no tubes in it')
   end
 
   def build_model(standard)
@@ -47,16 +46,18 @@ class TestHVACCreatorIntegrationAnnualRadiant < Minitest::Test
     model
   end
 
+  def zones(model)
+    model.getThermalZones.select do |zone|
+      OpenstudioStandards::ThermalZone.thermal_zone_heated?(zone) && OpenstudioStandards::ThermalZone.thermal_zone_cooled?(zone)
+    end
+  end
+
   # Build a radiant floor + DOAS creator spec for the model's conditioned zones.
   #
   # @param model [OpenStudio::Model::Model] the model
   # @return [Hash] the creator spec
   def factory_spec(model)
-    zones = model.getThermalZones.select do |zone|
-      OpenstudioStandards::ThermalZone.thermal_zone_heated?(zone) && OpenstudioStandards::ThermalZone.thermal_zone_cooled?(zone)
-    end
-
-    zone_info = zones.map do |zone|
+    zone_info = zones(model).map do |zone|
       { zone_name: zone.name.get, air_loop_name: 'DOAS',
         air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat' },
         zone_equipment: [

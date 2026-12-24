@@ -494,11 +494,18 @@
 
     "plantLoop": {
       "type": "object",
-      "required": ["name", "design_info"],
+      "required": ["name"],
+      "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
+      "then": {
+        "description": "A plant loop already in the model takes design_info, controls, its fluid and temperature limits, and the passes that join it to other loops and zones. The keys that build a loop are for a new one.",
+        "not": { "anyOf": [{ "required": ["supply_inlet_components"] }, { "required": ["supply_branches"] }, { "required": ["supply_outlet_components"] }, { "required": ["demand_components"] }, { "required": ["demand_inlet_components"] }, { "required": ["loop_pipes"] }, { "required": ["supply_bypass_name"] }, { "required": ["demand_bypass_name"] }, { "required": ["operation_schemes"] }, { "required": ["availability"] }, { "required": ["ground_hx_loop"] }, { "required": ["ems_params"] }, { "required": ["secondary_loop"] }, { "required": ["interconnection"] }] }
+      },
+      "else": { "required": ["design_info"], "properties": { "design_info": { "required": ["loop_type"] } } },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
         "metadata": { "$ref": "#/$defs/metadata" },
+        "existing": { "type": "boolean", "description": "Apply this entry to a PlantLoop already in the model, found by its name: a retrofit, or a system that needs other water temperatures. Its controls take the place of the setpoint managers on the loop. No equipment is added." },
         "availability": { "$ref": "#/$defs/plantAvailability" },
         "design_info": { "$ref": "#/$defs/plantLoopDesignInfo" },
         "supply_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" }, "description": "Series components from the loop supply inlet to the supply splitter, in flow order (for example the loop pump)." },
@@ -621,8 +628,7 @@
     "plantLoopDesignInfo": {
       "type": "object",
       "unevaluatedProperties": false,
-      "required": ["loop_type"],
-      "description": "Plant loop sizing inputs mapping to SizingPlant.",
+      "description": "Plant loop sizing inputs mapping to SizingPlant. A new loop needs loop_type.",
       "properties": {
         "loop_type": { "type": "string", "enum": ["Heating", "Cooling", "Condenser", "Steam"] },
         "supply_temp_f": { "type": "number", "description": "Design loop exit temperature (F)" },
@@ -1688,7 +1694,8 @@
       "properties": {
         "hot_water_loop_name": { "type": "string" },
         "chilled_water_loop_name": { "type": "string" },
-        "radiant_type": { "type": "string", "enum": ["floor", "ceiling"], "description": "Which of the zone's surfaces take the internal-source slab construction. Default floor" },
+        "radiant_type": { "type": "string", "enum": ["floor", "ceiling"], "default": "floor", "description": "Which of the zone's surfaces the system heats and cools through" },
+        "slab": { "$ref": "#/$defs/radiantSlab" },
         "heating_coil_name": { "type": "string", "description": "Radiant heating coil name" },
         "cooling_coil_name": { "type": "string", "description": "Radiant cooling coil name" },
         "heating_control_temp_sch_name": { "type": "string", "description": "Heating control temperature schedule name" },
@@ -1701,7 +1708,7 @@
         "circuit_length_m": { "type": "number", "description": "Hydronic circuit length (m)" },
         "temperature_control_type": { "type": "string", "enum": ["MeanAirTemperature", "MeanRadiantTemperature", "OperativeTemperature", "OutdoorDryBulbTemperature", "OutdoorWetBulbTemperature", "SurfaceFaceTemperature", "SurfaceInteriorTemperature"] },
         "setpoint_control_type": { "type": "string", "enum": ["ZeroFlowPower", "HalfFlowPower"], "description": "Whether the system reaches zero flow or half flow at its setpoint. With a control_strategy it is ZeroFlowPower (the default then); HalfFlowPower is refused, because EnergyPlus does not run a strategy's single slab setpoint with it" },
-        "include_carpet": { "type": "boolean", "description": "Add a carpet tile to the floor side of the slab: on a radiant floor, or on the floor above a radiant ceiling" },
+        "include_carpet": { "type": "boolean", "description": "Add a carpet tile to the floor side of a new slab: on a radiant floor, or on the floor above a radiant ceiling" },
         "carpet_thickness_in": { "type": "number", "description": "Carpet tile thickness (in.), with include_carpet. Default 0.25" },
         "carpet_thickness_mm": { "type": "number" },
         "control_strategy": { "type": "string", "enum": ["proportional_control", "oa_based_control", "constant_control", "none"], "description": "Slab setpoint control. proportional_control: the setpoint follows the previous day's zone temperatures (energy management system programs; the zone thermostat is given 20 C heating and 26 C cooling schedules). oa_based_control: the setpoint follows the rolling mean outdoor temperature of the model's weather file along slab_setpoint_reset. constant_control: a constant 22 C setpoint. none or absent: the control temperature schedules apply. A strategy controls a slab temperature, so temperature_control_type must be SurfaceFaceTemperature (the default with a strategy) or SurfaceInteriorTemperature" },
@@ -1716,6 +1723,25 @@
         "radiant_lockout": { "type": "boolean", "description": "Switch the system off daily from radiant_lockout_start_time to radiant_lockout_end_time; takes the place of radiant_availability_type" },
         "radiant_lockout_start_time": { "type": "number", "description": "Decimal hour the lockout starts. Default 12" },
         "radiant_lockout_end_time": { "type": "number", "description": "Decimal hour the lockout ends. Default 20" }
+      }
+    },
+
+    "radiantSlab": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "description": "The constructions the tubes of a radiant system are in, by what is on the other side of the zone's floor or ceiling. new: replace the surface's construction with 5 in. of concrete, insulated outside when it is on the ground or outdoors. existing: keep the surface's construction and put the tubes in its concrete, which leaves its thermal resistance as it is; refused when it has no concrete 2 in. thick. none: leave the surface alone, so the system does not work through it. The surface on the other side gets the same construction reversed. A floor with an F-factor construction is changed to one on the ground.",
+      "properties": {
+        "ground": { "type": "string", "enum": ["new", "existing", "none"], "default": "new", "description": "Surfaces on the ground" },
+        "exposed": { "type": "string", "enum": ["new", "existing", "none"], "default": "new", "description": "Surfaces outdoors: roofs, and floors over outdoor air" },
+        "interior": { "type": "string", "enum": ["new", "existing", "none"], "default": "new", "description": "Surfaces between two spaces, and adiabatic ones. A new one has no insulation. EnergyPlus loses part of the heat of a slab in an adiabatic surface through its back" },
+        "tube_depth_in": { "type": "number", "exclusiveMinimum": 0, "description": "Concrete between the tubes and the side of the slab the zone is on (in.). Default 1.5, or half of an existing layer of concrete thinner than 3 in." },
+        "tube_depth_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "tube_spacing_in": { "type": "number", "exclusiveMinimum": 0, "description": "Distance between the tubes (in.). Default 9" },
+        "tube_spacing_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "ground_insulation_in": { "type": "number", "minimum": 0, "description": "Insulation under a new slab on the ground (in., R-7 per inch). Default by climate zone: 2 in 0 to 2, 3 in 3, 4 in 4 to 6, 5 in 7 and 8, and 4 when the model has none. 0 for no insulation" },
+        "ground_insulation_mm": { "type": "number", "minimum": 0 },
+        "exposed_insulation_in": { "type": "number", "minimum": 0, "description": "Insulation outside a new slab outdoors (in.). Default 1 in. more than under a slab on the ground, and twice that on a roof" },
+        "exposed_insulation_mm": { "type": "number", "minimum": 0 }
       }
     },
 

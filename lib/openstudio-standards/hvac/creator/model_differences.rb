@@ -12,6 +12,9 @@ module OpenstudioStandards
       # is no different from none.
       MADE_WHEN_ASKED_FOR = %w[OS_ClimateZones OS_Facility OS_Site OS_SimulationControl OS_Sizing_Parameters].freeze
 
+      # The field of an EnergyManagementSystem sensor that names what it reads.
+      KEY_NAME = 'Output Variable or Output Meter Index Key Name'.freeze
+
       HANDLE = /\{[0-9a-f-]{36}\}/i.freeze
 
       # What one model has that the other does not.
@@ -124,17 +127,35 @@ module OpenstudioStandards
       def self.ems_word(object)
         sensor = object.to_EnergyManagementSystemSensor
         actuator = object.to_EnergyManagementSystemActuator
-        if sensor.is_initialized then "{#{sensor.get.outputVariableOrMeterName} of #{normal(sensor.get.keyName, object.model)}}"
+        if sensor.is_initialized then "{#{sensor.get.outputVariableOrMeterName} of #{sensed(sensor.get.keyName, object.model)}}"
         elsif actuator.is_initialized then "{#{actuator.get.actuatedComponentType} #{actuator.get.actuatedComponentControlType}}"
         else kind(object)
         end
       end
       private_class_method :ems_word
 
-      # The additional properties of an object, without the record of its stated values: that is about
-      # the spec, not the system.
+      # What a sensor reads. A node is named for the component beside it, so it reads as what it is
+      # between, with the zone when that is a part of the zone's equipment.
+      def self.sensed(name, model)
+        node = model.getNodeByName(name)
+        return normal(name, model) if node.empty?
+
+        sides = [node.get.inletModelObject, node.get.outletModelObject].map do |side|
+          next '{none}' if side.empty?
+
+          component = side.get.to_HVACComponent
+          unit = component.is_initialized ? component.get.containingZoneHVACComponent : component
+          zone = unit.is_initialized ? unit.get.thermalZone : unit
+          zone.is_initialized ? "#{kind(side.get)} in #{zone.get.nameString}" : kind(side.get)
+        end
+        "node from #{sides.join(' to ')}"
+      end
+      private_class_method :sensed
+
+      # The additional properties of an object, without the record of its stated values, which is about
+      # the spec and not the system, and without when a schedule was made.
       def self.features(properties)
-        names = properties.featureNames.reject { |name| name == StatedValues::FEATURE }.sort
+        names = properties.featureNames.reject { |name| name == StatedValues::FEATURE || name.start_with?('date_parent_object_') }.sort
         return nil if names.empty?
 
         names.map do |name|
@@ -151,6 +172,7 @@ module OpenstudioStandards
         program = object.to_EnergyManagementSystemProgram
         return [['Program', program_text(program.get)]] if program.is_initialized
 
+        sensor = object.to_EnergyManagementSystemSensor.is_initialized
         idd = object.iddObject
         # the name of each field, which is slow to ask for and the same for every object of a type
         labels = (@labels ||= {})[idd.type.valueName] ||= []
@@ -161,7 +183,8 @@ module OpenstudioStandards
           # a reference reads as the name of the object it is to, which is not compared
           target = object.getTarget(index)
           value = object.getString(index, true)
-          text = if target.is_initialized then kind(object.model.getModelObject(target.get.handle).get)
+          text = if sensor && name == KEY_NAME then sensed(object.getString(index, true).get, object.model)
+                 elsif target.is_initialized then kind(object.model.getModelObject(target.get.handle).get)
                  elsif value.is_initialized then normal(value.get, object.model)
                  else ''
                  end
@@ -194,6 +217,9 @@ module OpenstudioStandards
       # there for the program and named for what it controls, so its name says nothing.
       def self.kind(object)
         type = object.iddObject.type.valueName
+        # OpenStudio numbers the days of a schedule in the order they are made
+        day = object.to_ScheduleDay
+        return "{#{type} #{day.get.times.map(&:totalHours).zip(day.get.values).inspect}}" if day.is_initialized
         return "{#{type}}" if object.to_ScheduleConstant.is_initialized && object.sources.any? { |source| source.iddObject.type.valueName == 'OS_EnergyManagementSystem_Actuator' }
 
         type.match?(/Schedule(?!TypeLimits)|Construction|Material|ThermalZone|\AOS_Space/) && object.name.is_initialized ? object.name.get : "{#{type}}"

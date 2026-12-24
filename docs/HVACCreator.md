@@ -275,7 +275,8 @@ The name of a system is held to more than that. Any build, strict or not, refuse
 outdoor air system or condensing unit whose name is taken in the model. Applying a spec twice would
 otherwise build `AHU 1` beside `AHU` and move the zones to it. To change an air loop that is in the
 model, give its entry `existing: true`: it then takes `design_info`, `controls` and `availability`,
-and no `supply_components`. A caller that means to add a second system of the same name can pass
+and no `supply_components`. A plant loop's entry takes `existing: true` too, for new temperatures in
+`design_info` and setpoint managers in `controls`, which replace the ones the loop has. A caller that means to add a second system of the same name can pass
 `allow_name_reuse: true`, as the system composers do.
 
 A plant loop, air loop or condensing unit the spec names without declaring is looked up in the
@@ -935,11 +936,26 @@ for cooling, as on a variable speed heat pump rooftop unit. Of the `vav` block i
 A `ZoneHVACLowTempRadiantVarFlow` in a zone's `zone_equipment` declares more than its loop and
 coils, because a radiant system works through the building:
 
-- **The slab.** The zone's floors (or its ceilings, for `radiant_type: "ceiling"`) and the surfaces
-  adjacent to them take an internal-source construction: two 4 in. concrete layers with the tubing
-  between them. `include_carpet` adds a carpet tile to the floor side, `carpet_thickness_*` thick
-  (1/4 in. when absent): on top of a radiant floor, or on the floor above a radiant ceiling. The
-  creator does not add insulation; a slab on grade or an exposed slab needs it in the model.
+- **The slab.** The zone's floors, or its ceilings for `radiant_type: "ceiling"`, take an
+  internal-source construction with the tubes in its concrete, and a surface adjacent to one takes
+  the same construction reversed. `slab` says how, for the surfaces on the ground (`ground`), those
+  outdoors (`exposed`: roofs, and floors over outdoor air) and those between spaces (`interior`,
+  adiabatic ones included):
+
+  | Value | The surface |
+  | --- | --- |
+  | `new` (the default) | Gets a new construction: 5 in. of concrete, insulated outside when it is on the ground or outdoors |
+  | `existing` | Keeps its construction, with the tubes in its concrete, so its thermal resistance stays. Refused when it has no concrete 2 in. thick |
+  | `none` | Is left alone, and the system does not work through it |
+
+  `tube_depth_*` is the concrete between the tubes and the zone's side (1.5 in.), and `tube_spacing_*`
+  the distance between tubes (9 in.). `ground_insulation_*` and `exposed_insulation_*` are for new
+  slabs, by climate zone when absent. `include_carpet` adds a carpet tile to the floor side of a new
+  slab, `carpet_thickness_*` thick (1/4 in. when absent): on a radiant floor, or on the floor above a
+  radiant ceiling.
+
+  A slab carries one radiant system. A second one that needs the same slab from its other side is
+  refused: give one of the two `interior: "none"`.
 - **Availability.** `schedule_name` names a schedule, or a preset builds one:
   `radiant_availability_type` (`all_day`, `precool`, `afternoon_shutoff`, `occupancy`), or
   `radiant_lockout` with its start and end times, which takes the preset's place.
@@ -951,6 +967,17 @@ coils, because a radiant system works through the building:
 | `oa_based_control` | Follows the rolling mean outdoor temperature of the model's weather file | `slab_setpoint_reset` |
 | `constant_control` | A constant 22 C | |
 | `none`, or absent | The coils' control temperature schedules apply | |
+
+Three things about the building decide what a slab loses:
+
+- **An F-factor floor** is changed to a floor on the ground, because EnergyPlus stops at an internal
+  source in one.
+- **Ground temperatures.** Without a `Site:GroundTemperature:BuildingSurface`, EnergyPlus keeps the
+  ground under the slab at 18 C all year. The creator logs that and does not set one.
+- **Adiabatic surfaces.** EnergyPlus gives the back of an adiabatic surface the temperature of its
+  front, so part of the heat from the tubes leaves the building there. In a room with a floor of that
+  kind the loss was 30% of the heat for a bare new slab, and 75% with carpet over it. The typical
+  buildings have such floors between stories. The creator logs it; matched surfaces do not have it.
 
 Every strategy also reads `switch_over_time_hr` and controls a slab temperature, so
 `temperature_control_type` must be `SurfaceFaceTemperature` (the default with a strategy) or
@@ -1077,7 +1104,9 @@ end
 
 The block gets a copy of the model and has to take its zones from it. The spec has no
 `starting_point`, so its values are stated. What the block changes without a spec, such as a value
-set on an object directly or a system from `model_add_low_temp_radiant`, is refused.
+set on an object directly, is refused. So is `model_add_low_temp_radiant` on a hot water loop with a
+central air source heat pump: the heat pump's program keeps the water temperature the loop had before
+the method lowered it, which a loop built at the lower one does not.
 
 ## Values the spec states, and the standard
 
@@ -1144,8 +1173,13 @@ a call that gives none builds the same fan as before.
 `model_add_unitheater` is otherwise unchanged: its default `fan_control_type: 'ConstantVolume'` is not an
 OpenStudio fan control type and always built `OnOff`, which the composer now sets explicitly.
 
-One method is not a translation at all: `model_add_low_temp_radiant` still builds everything
-itself, including climate-zone-dependent insulation and plant loop temperatures the creator has
-no key for. A spec can describe the same radiant loop, slab, availability and control strategy
-(see Low temperature radiant systems); the control strategies are the same shared methods either
-way.
+`model_add_low_temp_radiant` builds the same slabs, loops, availability and controls as before, except:
+
+- A zone without people, under proportional control, follows the stated occupied hours. Its slab
+  setpoint used to stay at 20 C all year.
+- A floor with an F-factor construction is changed to one on the ground. EnergyPlus used to stop.
+- A slab two radiant systems would share is refused, and so are `HalfFlowPower` with a control
+  strategy and outdoor air control without a weather file.
+- The zone demand controls of the plant compare the zone with the thermostat it has. They used to read
+  the schedules the slab control had just replaced.
+- Only the nodes at the radiant coils are renamed. It used to rename every node of both plant loops.

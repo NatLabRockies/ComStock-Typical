@@ -17,6 +17,9 @@ module OpenstudioStandards
       # The sections a joined spec has, in the order apply_hvac builds them.
       SECTIONS = Validation::SECTION_ORDER
 
+      # The schedule OpenStudio makes when it is first asked for.
+      ALWAYS_ON = 'Always On Discrete'.freeze
+
       # The keys a composed entry leads with, so that it says first what it is.
       LEADING_KEYS = %i[name zone_group stories quantities].freeze
 
@@ -58,8 +61,11 @@ module OpenstudioStandards
       # @raise [ArgumentError] when the block adds something the spec cannot hold
       def self.compose(model, zone_groups: true, &block)
         built = model.clone(true).to_Model
-        spec = join(collect(built, &block))
+        specs = collect(built, &block)
+        spec = join(specs)
         raise ArgumentError, 'nothing was built, so there is no HVAC creator spec to write' if spec.empty?
+
+        remove_replaced_schedules(model, built, strings(specs) - strings(spec))
 
         schedules = schedule_entries(model, built, spec)
         spec = { schedules: schedules }.merge(spec) unless schedules.empty?
@@ -157,10 +163,48 @@ module OpenstudioStandards
       def self.join(specs)
         SECTIONS.each_with_object({}) do |section, joined|
           entries = specs.flat_map { |spec| spec[section] || [] }.map { |entry| compact(entry) }
+          entries = with_changes(entries) if section == :plant_loop_info
           joined[section] = entries unless entries.empty?
         end
       end
       private_class_method :join
+
+      # Plant loop entries with every change to a loop (+existing+) written into the entry that makes
+      # it. A change to a loop the model has already stays an entry of its own.
+      def self.with_changes(entries)
+        entries.each_with_object([]) do |entry, kept|
+          target = entry[:existing] ? find_loop(kept, entry[:name]) : nil
+          target.nil? ? kept << entry : change_loop(target, entry)
+        end
+      end
+      private_class_method :with_changes
+
+      # The entry of a plant loop among others and their secondary loops.
+      def self.find_loop(entries, name)
+        entries.each do |entry|
+          return entry if entry[:name] == name
+
+          found = entry[:secondary_loop] && find_loop([entry[:secondary_loop]], name)
+          return found if found
+        end
+        nil
+      end
+      private_class_method :find_loop
+
+      def self.change_loop(entry, change)
+        design = change.fetch(:design_info, {})
+        # a temperature may be in F in one entry and in C in the other
+        stems = design.keys.map { |key| key.to_s.sub(/_[fcrk]\z/, '') }
+        kept = (entry[:design_info] || {}).reject { |key, _| stems.include?(key.to_s.sub(/_[fcrk]\z/, '')) }
+        entry[:design_info] = kept.merge(design) unless design.empty?
+        if change[:controls]
+          nodes = change[:controls].map { |control| control[:spm_node] }
+          entry[:controls] = (entry[:controls] || []).reject { |control| nodes.include?(control[:spm_node]) } + change[:controls]
+        end
+        entry.merge!(change.reject { |key, _| %i[name existing design_info controls].include?(key) })
+        nil
+      end
+      private_class_method :change_loop
 
       # A copy without the keys that hold nothing, which a builder reads as left out.
       def self.compact(node)
@@ -183,6 +227,19 @@ module OpenstudioStandards
       end
       private_class_method :rebuild
 
+      # Remove from the built model the setpoint schedules of a loop that was changed before the end,
+      # which the joined spec does not name and nothing uses.
+      def self.remove_replaced_schedules(model, built, names)
+        names.uniq.each do |name|
+          schedule = built.getScheduleRulesetByName(name)
+          next if schedule.empty? || model.getScheduleByName(name).is_initialized || schedule.get.directUseCount.positive?
+
+          schedule.get.remove
+        end
+        nil
+      end
+      private_class_method :remove_replaced_schedules
+
       # Entries for the schedules a system method made for the spec to name.
       #
       # @param model [OpenStudio::Model::Model] the model before
@@ -194,7 +251,7 @@ module OpenstudioStandards
         named = strings(spec).uniq
         named.filter_map do |name|
           schedule = built.getScheduleByName(name)
-          next if !schedule.is_initialized || model.getScheduleByName(name).is_initialized || name == built.alwaysOnDiscreteSchedule.nameString
+          next if !schedule.is_initialized || model.getScheduleByName(name).is_initialized || name == ALWAYS_ON
 
           schedule_entry(schedule.get, model)
         end

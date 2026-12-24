@@ -80,7 +80,7 @@ class SchemaKeyProbe
   # Spec section => [the definition of its entries, the keys every variant keeps].
   SECTIONS = {
     'schedules' => ['scheduleDef', %w[name]],
-    'plant_loop_info' => ['plantLoop', %w[name]],
+    'plant_loop_info' => ['plantLoop', %w[name design_info]],
     'vrf_info' => ['vrfSystem', %w[name]],
     'air_system_info' => ['airLoop', %w[name supply_components]],
     'doas_info' => ['doas', %w[name]],
@@ -620,6 +620,12 @@ class SchemaKeyProbe
         if strategy && strategy != 'none' && spec.key?('temperature_control_type') && spec['temperature_control_type'] !~ /\ASurface/
           spec['temperature_control_type'] = 'SurfaceFaceTemperature'
         end
+        # insulation and carpet are of a new slab
+        slab = spec['slab'] || {}
+        %w[ground exposed].each do |boundary|
+          %w[in mm].each { |unit| slab.delete("#{boundary}_insulation_#{unit}") } unless slab.fetch(boundary, 'new') == 'new'
+        end
+        spec.delete('include_carpet') if %w[ground exposed interior].none? { |boundary| slab.fetch(boundary, 'new') == 'new' }
       end,
       'ChillerElectricEIR' => lambda do |spec|
         water_cooled('WaterCooled', 'AirCooled').call(spec)
@@ -679,6 +685,13 @@ class SchemaKeyProbe
       end,
       # a ground heat exchanger loop is driven through the temperature source on its supply side
       'plant_loop_info' => lambda do |spec|
+        # an entry for a loop the model holds changes it, and builds no equipment
+        if spec['existing']
+          spec['name'] = 'Loop A'
+          spec.select! { |key, _| %w[name existing design_info controls metadata].include?(key) }
+          spec['design_info']&.delete('size_for_design_wet_bulb') # of a new condenser loop
+          next
+        end
         # sizing for the design wet bulb is for a condenser loop that states no temperature of its own
         [spec, spec['secondary_loop']].each do |loop|
           design = loop.is_a?(Hash) ? loop['design_info'] : nil
