@@ -44,6 +44,11 @@
       "description": "Schedules this input needs: constant ones, and ones with a profile of hours by day and a season (the hours an air handler or an exhaust fan runs, the months a plant is on). Created before anything else, so any later section may name one. Use a constant one when two objects must follow the same schedule - a setpoint manager and the temperature source an EMS program actuates, for example - which naming a value on each object separately could not express.",
       "items": { "$ref": "#/$defs/scheduleDef" }
     },
+    "curves": {
+      "type": "array",
+      "description": "Performance curves for the components of the later sections to give by name, so that many units have one curve between them. A curve of the same name and type the model has already is used as it is.",
+      "items": { "$ref": "#/$defs/namedCurve" }
+    },
     "plant_loop_info": {
       "type": "array",
       "description": "Plant loop definitions. Created first, in listed order, so downstream air and zone equipment may reference them by name.",
@@ -191,6 +196,20 @@
       }
     },
 
+    "defrost": {
+      "type": "object",
+      "unevaluatedProperties": false,
+      "description": "Defrost of the outdoor coil of a DX heating coil.",
+      "properties": {
+        "max_oat_defrost_f": { "type": "number", "description": "Maximum outdoor dry-bulb for defrost operation (F)" },
+        "max_oat_defrost_c": { "type": "number" },
+        "strategy": { "type": "string", "enum": ["ReverseCycle", "Resistive"] },
+        "control": { "type": "string", "enum": ["Timed", "OnDemand"] },
+        "time_period_fraction": { "type": "number", "description": "Defrost time as a fraction of the time the compressor runs" },
+        "eir_curve": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio of defrost as a function of temperature" }
+      }
+    },
+
     "equipment_list_position": {
       "type": "object",
       "unevaluatedProperties": false,
@@ -230,7 +249,7 @@
     },
 
     "curveRef": {
-      "description": "Performance-curve reference: a named curve (a [source, key] pair into the packaged curve library, or a bare key string), or a user-entered curve object giving the curve type and coefficients directly.",
+      "description": "Performance-curve reference: a named curve (an entry of the curves section or a curve in the model by its name, or a [source, key] pair into the packaged curve library), or a user-entered curve object giving the curve type and coefficients, or the points of a table, directly.",
       "oneOf": [
         { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
         { "type": "string" },
@@ -303,10 +322,19 @@
     "userCurve": {
       "type": "object",
       "unevaluatedProperties": false,
-      "required": ["type", "coefficients"],
-      "description": "A performance curve given directly by type and coefficients.",
+      "required": ["type"],
+      "description": "A performance curve given directly by type and coefficients, or with the type TableLookup by the points of a table.",
+      "if": { "properties": { "type": { "const": "TableLookup" } } },
+      "then": {
+        "required": ["independent_variables", "output_values"],
+        "not": { "anyOf": [{ "required": ["coefficients"] }, { "required": ["min_x"] }, { "required": ["max_x"] }, { "required": ["min_y"] }, { "required": ["max_y"] }] }
+      },
+      "else": {
+        "required": ["coefficients"],
+        "not": { "anyOf": [{ "required": ["independent_variables"] }, { "required": ["output_values"] }, { "required": ["normalization_divisor"] }, { "required": ["output_unit_type"] }] }
+      },
       "properties": {
-        "type": { "type": "string", "enum": ["Biquadratic", "Bicubic", "Quadratic", "Cubic", "Exponent"] },
+        "type": { "type": "string", "enum": ["Linear", "Quadratic", "Cubic", "Quartic", "Biquadratic", "Bicubic", "Exponent", "TableLookup"] },
         "coefficients": { "type": "array", "items": { "type": "number" }, "description": "Coefficients in order (count depends on type)" },
         "name": { "type": "string" },
         "min_x": { "type": "number" },
@@ -314,8 +342,36 @@
         "min_y": { "type": "number", "description": "Biquadratic/Bicubic only" },
         "max_y": { "type": "number", "description": "Biquadratic/Bicubic only" },
         "min_out": { "type": "number" },
-        "max_out": { "type": "number" }
+        "max_out": { "type": "number" },
+        "independent_variables": {
+          "type": "array",
+          "minItems": 1,
+          "description": "TableLookup only: what the table is a function of, in the order the component gives them (for a function of temperature, indoor then outdoor)",
+          "items": {
+            "type": "object",
+            "unevaluatedProperties": false,
+            "required": ["values"],
+            "properties": {
+              "values": { "type": "array", "minItems": 1, "items": { "type": "number" }, "description": "The values the table has outputs for, in ascending order" },
+              "name": { "type": "string", "description": "The name of the curve with _ind_1, _ind_2 when not given" },
+              "min": { "type": "number", "description": "Lowest value the table is read at; below it the output is that at this value" },
+              "max": { "type": "number", "description": "Highest value the table is read at; above it the output is that at this value" },
+              "unit_type": { "type": "string", "enum": ["Dimensionless", "Temperature", "VolumetricFlow", "MassFlow", "Power", "Distance", "Angle"] },
+              "interpolation": { "type": "string", "enum": ["Linear", "Cubic"] },
+              "extrapolation": { "type": "string", "enum": ["Constant", "Linear"] }
+            }
+          }
+        },
+        "output_values": { "type": "array", "minItems": 1, "items": { "type": "number" }, "description": "TableLookup only: an output for every combination of the values of the independent variables, the last variable changing fastest" },
+        "normalization_divisor": { "type": "number", "description": "TableLookup only: what every output is divided by" },
+        "output_unit_type": { "type": "string", "enum": ["Dimensionless", "Capacity", "Power"], "description": "TableLookup only" }
       }
+    },
+
+    "namedCurve": {
+      "description": "An entry of the curves section: a curve, and the name later sections give for it.",
+      "allOf": [ { "$ref": "#/$defs/userCurve" } ],
+      "required": ["name"]
     },
 
     "fanCommon": {
@@ -456,7 +512,7 @@
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
         "design_info": { "$ref": "#/$defs/airLoopDesignInfo" },
         "oa_control": { "$ref": "#/$defs/oaControl", "description": "With existing: true, changes what it states of the outdoor air control the loop has, and leaves the rest" },
-        "oa_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Components on the outdoor air stream, ordered outboard to mixed air" },
+        "oa_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponentOrSpm" }, "description": "Components on the outdoor air stream, ordered outboard to mixed air. A setpoint manager goes on the outlet of the component listed before it, as an OAPretreat one that controls a heat exchanger" },
         "relief_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Relief/exhaust components, ordered inboard to outboard" },
         "return_components": { "type": "array", "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "Components on the return air branch" },
         "supply_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/airSupplyComponent" }, "description": "Components placed in series at the supply inlet, upstream of the outdoor air system (for example a return or exhaust fan), in airflow order" },
@@ -923,7 +979,7 @@
         "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
         "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
         "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },
-        "oa_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops: on the outdoor air stream" },
+        "oa_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponentOrSpm" }, "description": "add_to, on air loops: on the outdoor air stream, as in the entry of a new loop" },
         "relief_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
         "return_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
         "supply_inlet_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/hvacComponent" }, "description": "add_to, on air loops and plant loops: as in the entry of a new loop" },
@@ -1420,7 +1476,9 @@
       "description": "FanConstantVolume, FanOnOff, FanVariableVolume.",
       "allOf": [ { "$ref": "#/$defs/fanCommon" } ],
       "properties": {
-        "curve_type": { "type": "string", "description": "FanVariableVolume only: the named fan power curve (components/data/fans.json) whose coefficients and minimum flow fraction the fan takes", "enum": ["Single Zone VAV", "Multi Zone VAV with Fixed Static Pressure Setpoint", "Multi Zone VAV with Static Pressure Setpoint Reset", "Multi Zone VAV with Discharge Dampers", "Multi Zone VAV with Airfoil or Backward Incline riding the curve", "Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes", "Multi Zone VAV with Forward Curved fans riding the curve", "Multi Zone VAV with Forward Curved with Inlet Vanes", "Multi Zone VAV with Vane-axial with Variable Pitch Blades", "AForBI", "AForBIvanes", "FC", "FCVanes", "VaneAxVp", "VSD", "VSD901", "VSDGoodSpReset", "VSDPerfSpReset", "Equest VSD", "advanced_rtu_vfd"] }
+        "curve_type": { "type": "string", "description": "FanVariableVolume only: the named fan power curve (components/data/fans.json) whose coefficients and minimum flow fraction the fan takes", "enum": ["Single Zone VAV", "Multi Zone VAV with Fixed Static Pressure Setpoint", "Multi Zone VAV with Static Pressure Setpoint Reset", "Multi Zone VAV with Discharge Dampers", "Multi Zone VAV with Airfoil or Backward Incline riding the curve", "Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes", "Multi Zone VAV with Forward Curved fans riding the curve", "Multi Zone VAV with Forward Curved with Inlet Vanes", "Multi Zone VAV with Vane-axial with Variable Pitch Blades", "AForBI", "AForBIvanes", "FC", "FCVanes", "VaneAxVp", "VSD", "VSD901", "VSDGoodSpReset", "VSDPerfSpReset", "Equest VSD", "advanced_rtu_vfd"] },
+        "fan_power_coefficients": { "type": "array", "items": { "type": "number" }, "minItems": 5, "maxItems": 5, "description": "FanVariableVolume only: the fan's power as a function of its flow fraction, as the coefficients of a polynomial from the constant up. Replaces that of curve_type" },
+        "fan_power_min_flow_frac": { "type": "number", "minimum": 0, "maximum": 1, "description": "FanVariableVolume only: the flow fraction below which the fan's power stops falling. Replaces that of curve_type" }
       }
     },
 
@@ -1472,14 +1530,19 @@
     },
 
     "coilDXSSObj": {
-      "description": "CoilCoolingDXSingleSpeed. Default performance curves are supplied by the SDK; cap_ft overrides the total cooling capacity as a function of temperature.",
+      "description": "CoilCoolingDXSingleSpeed. Default performance curves are supplied by the SDK; each of the curve keys overrides one.",
       "allOf": [ { "$ref": "#/$defs/dx_rated_performance" } ],
       "properties": {
         "preset": { "type": "string", "description": "Packaged curve set and rated values, by application; a value or curve stated beside it replaces the packaged one", "enum": ["OS default", "default", "Heat Pump", "PSZ-AC", "Window AC", "Residential Central AC", "Residential Central ASHP", "Split AC", "PTAC"] },
         "sens_heat_ratio": { "type": "number", "description": "Rated sensible heat ratio. Default 0.69." },
         "cap_ft": { "$ref": "#/$defs/curveRef", "description": "Total cooling capacity as a function of temperature curve override" },
+        "cap_ff": { "$ref": "#/$defs/curveRef", "description": "Total cooling capacity as a function of air flow fraction" },
+        "eir_ft": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio as a function of temperature" },
+        "eir_ff": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio as a function of air flow fraction" },
+        "plf_fplr": { "$ref": "#/$defs/curveRef", "description": "Part-load fraction as a function of part-load ratio" },
         "condenser_type": { "type": "string", "enum": ["AirCooled", "EvaporativelyCooled"], "description": "Condenser type" },
         "evap_fan_power_w_per_m3s": { "type": "number", "description": "Rated evaporator fan power per volume flow rate (W/(m3/s))" },
+        "evap_fan_power_2017_w_per_m3s": { "type": "number", "description": "Rated evaporator fan power per volume flow rate, 2017 rating (W/(m3/s))" },
         "condensate_removal_time_s": { "type": "number", "description": "Nominal time for condensate removal to begin (s)" },
         "moisture_evap_ratio": { "type": "number", "description": "Ratio of initial moisture evaporation rate and steady-state latent capacity" },
         "max_cycling_rate": { "type": "number", "description": "Maximum cycling rate (cycles/hr)" },
@@ -1593,19 +1656,7 @@
         "min_oadb_temp_c": { "type": "number" },
         "apply_plf_to_speeds_above_1": { "type": "boolean" },
         "crankcase": { "$ref": "#/$defs/crankcase" },
-        "defrost": {
-          "type": "object",
-          "unevaluatedProperties": false,
-          "description": "Defrost configuration.",
-          "properties": {
-            "max_oat_defrost_f": { "type": "number" },
-            "max_oat_defrost_c": { "type": "number" },
-            "strategy": { "type": "string", "enum": ["ReverseCycle", "Resistive"] },
-            "control": { "type": "string", "enum": ["Timed", "OnDemand"] },
-            "time_period_fraction": { "type": "number" },
-            "eir_curve": { "$ref": "#/$defs/curveRef" }
-          }
-        },
+        "defrost": { "$ref": "#/$defs/defrost" },
         "stages": {
           "type": "array",
           "description": "Per-stage data, lowest to highest speed.",
@@ -1695,6 +1746,9 @@
       "description": "CoilHeatingGas.",
       "properties": {
         "eff_percent": { "type": "number", "description": "Gas burner efficiency (percent)" },
+        "capacity_btuh": { "type": "number", "description": "Nominal capacity (Btu/h)" },
+        "capacity_w": { "type": "number" },
+        "fuel_type": { "type": "string", "enum": ["NaturalGas", "Propane", "Diesel", "Gasoline", "Coal", "FuelOilNo1", "FuelOilNo2", "OtherFuel1", "OtherFuel2"], "description": "What it burns (NaturalGas when not given)" },
         "plf_curve_coeffs": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "Part-load fraction correlation cubic curve coefficients" },
         "plf_curve_min_x": { "type": "number", "description": "Part-load fraction curve minimum x (default 0)" },
         "plf_curve_max_x": { "type": "number", "description": "Part-load fraction curve maximum x (default 1)" }
@@ -1729,7 +1783,13 @@
         "crankcase_max_oat_f": { "type": "number", "description": "Maximum outdoor dry-bulb for crankcase heater operation (F)" },
         "crankcase_max_oat_c": { "type": "number" },
         "supply_fan_power_w_per_m3s": { "type": "number", "description": "Rated supply fan power per volume flow rate, 2017 rating (W/(m3/s))" },
-        "reset_defrost_time": { "type": "boolean", "description": "Reset the defrost time period fraction to its default" }
+        "reset_defrost_time": { "type": "boolean", "description": "Reset the defrost time period fraction to its default" },
+        "defrost": { "$ref": "#/$defs/defrost" },
+        "cap_ft": { "$ref": "#/$defs/curveRef", "description": "Total heating capacity as a function of temperature" },
+        "cap_ff": { "$ref": "#/$defs/curveRef", "description": "Total heating capacity as a function of air flow fraction" },
+        "eir_ft": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio as a function of temperature" },
+        "eir_ff": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio as a function of air flow fraction" },
+        "plf_fplr": { "$ref": "#/$defs/curveRef", "description": "Part-load fraction as a function of part-load ratio" }
       }
     },
 
@@ -1790,7 +1850,31 @@
         "max_supply_air_temp_f": { "type": "number", "description": "Maximum supply air temperature (F)" },
         "max_supply_air_temp_c": { "type": "number" },
         "supplemental_max_oat_f": { "type": "number", "description": "Maximum outdoor dry-bulb temperature for supplemental heater operation (F)" },
-        "supplemental_max_oat_c": { "type": "number" }
+        "supplemental_max_oat_c": { "type": "number" },
+        "dx_heating_sizing_ratio": { "type": "number", "description": "What the heating load is multiplied by to size the DX heating coil (1 when not given)" },
+        "multispeed_performance": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "description": "For a unit with a multispeed DX coil, whose air flow without a load EnergyPlus takes from here and not from operating_airflows: without this it is the full air flow. An empty object is enough when the stages and operating_airflows give their air flows, as the ratios are then those of the air flows.",
+          "properties": {
+            "name": { "type": "string", "description": "The name of the unit with Unitary System Performance when not given" },
+            "single_mode_operation": { "type": "boolean", "description": "Run at one speed through a time step, rather than between two" },
+            "no_load_flow_ratio": { "type": "number", "minimum": 0, "maximum": 1, "description": "Air flow without a load, over the lower of the unit's cooling and heating air flows (over the cooling air flow when the heating coil has one speed)" },
+            "stage_flow_ratios": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The air flow of each stage over the unit's in the same mode, lowest stage first",
+              "items": {
+                "type": "object",
+                "unevaluatedProperties": false,
+                "properties": {
+                  "heating": { "type": "number", "minimum": 0, "description": "1 when not given" },
+                  "cooling": { "type": "number", "minimum": 0, "description": "1 when not given" }
+                }
+              }
+            }
+          }
+        }
       }
     },
 
@@ -2557,8 +2641,12 @@
     },
 
     "spmOAPretreatObj": {
-      "description": "SetpointManagerOutdoorAirPretreat. The reference, mixed air, outdoor air, and return air nodes are set from the enclosing dedicated outdoor air or outdoor air component list.",
-      "properties": {}
+      "description": "SetpointManagerOutdoorAirPretreat, for the outlet of a heat exchanger on the outdoor air stream. In oa_components it takes its reference, mixed air, outdoor air and return air nodes from the outdoor air system.",
+      "allOf": [ { "$ref": "#/$defs/setpoint_range" } ],
+      "properties": {
+        "min_setpt_hr_kgpkg": { "type": "number", "description": "Minimum setpoint humidity ratio (kg water/kg dry air)" },
+        "max_setpt_hr_kgpkg": { "type": "number", "description": "Maximum setpoint humidity ratio (kg water/kg dry air)" }
+      }
     },
 
     "zoneSizing": {
@@ -2639,10 +2727,22 @@
           "items": {
             "type": "object",
             "unevaluatedProperties": false,
-            "required": ["name", "keyname", "variable"],
+            "required": ["name", "variable"],
+            "if": { "required": ["key_node"] }, "then": { "not": { "required": ["keyname"] } }, "else": { "required": ["keyname"] },
             "properties": {
               "name": { "type": "string", "description": "Runtime language variable name" },
               "keyname": { "type": "string", "description": "Output variable key name (for example a zone or schedule name)" },
+              "key_node": {
+                "type": "object",
+                "description": "In place of keyname, for a variable of a node: what the node belongs to, as OpenStudio names nodes itself. A place on an air loop (air_loop_name and node), or the outlet of a component (component_name)",
+                "additionalProperties": false,
+                "if": { "required": ["component_name"] }, "then": { "maxProperties": 1 }, "else": { "required": ["air_loop_name", "node"] },
+                "properties": {
+                  "air_loop_name": { "$ref": "#/$defs/airLoopReference" },
+                  "node": { "type": "string", "enum": ["outdoor_air", "return_air", "mixed_air", "supply_outlet"] },
+                  "component_name": { "type": "string", "description": "A component on an air loop or a plant loop" }
+                }
+              },
               "variable": { "type": "string", "description": "Output variable or meter name" }
             }
           }

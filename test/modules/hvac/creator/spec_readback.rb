@@ -645,6 +645,7 @@ class SpecReadback
   # how the entries of a section are found in the model: section => [key that names the entry, finder]
   SECTIONS = {
     'schedules' => ['name', ->(model, name) { model.getScheduleByName(name) }],
+    'curves' => ['name', ->(model, name) { model.getCurveByName(name) }],
     'plant_loop_info' => ['name', ->(model, name) { model.getPlantLoopByName(name) }],
     'air_system_info' => ['name', ->(model, name) { model.getAirLoopHVACByName(name) }],
     'zone_info' => ['zone_name', ->(model, name) { model.getThermalZoneByName(name) }]

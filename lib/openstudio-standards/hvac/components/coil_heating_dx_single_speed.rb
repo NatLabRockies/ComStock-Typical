@@ -40,6 +40,12 @@ module OpenstudioStandards
         airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
         checked(coil).setRatedAirFlowRate(airflow) unless airflow.nil?
         apply_dx_single_speed_heating_overrides(coil, spec)
+        checked(coil).setTotalHeatingCapacityFunctionofTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
+        checked(coil).setTotalHeatingCapacityFunctionofFlowFractionCurve(context.curve(spec[:cap_ff])) if spec[:cap_ff]
+        checked(coil).setEnergyInputRatioFunctionofTemperatureCurve(context.curve(spec[:eir_ft])) if spec[:eir_ft]
+        checked(coil).setEnergyInputRatioFunctionofFlowFractionCurve(context.curve(spec[:eir_ff])) if spec[:eir_ff]
+        checked(coil).setPartLoadFractionCorrelationCurve(context.curve(spec[:plf_fplr])) if spec[:plf_fplr]
+        apply_defrost(coil, spec[:defrost], context) if spec[:defrost]
         coil
       end
 

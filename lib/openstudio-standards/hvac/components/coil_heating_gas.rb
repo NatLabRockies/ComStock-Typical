@@ -41,6 +41,9 @@ module OpenstudioStandards
         efficiency = spec[:eff_percent]
         efficiency /= 100.0 if efficiency && efficiency > 1.0
         checked(coil, stated: !efficiency.nil?).setGasBurnerEfficiency(efficiency || 0.80)
+        capacity = Quantities.resolve(spec, 'capacity', :capacity)
+        checked(coil).setNominalCapacity(capacity) unless capacity.nil?
+        checked(coil).setFuelType(spec[:fuel_type]) if spec[:fuel_type]
         if spec[:plf_curve_coeffs]
           coeffs = spec[:plf_curve_coeffs]
           curve = OpenStudio::Model::CurveCubic.new(context.model)

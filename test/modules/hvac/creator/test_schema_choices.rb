@@ -19,6 +19,13 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
     %w[coilDXMultiSpeedObj condenser_type] => ['OS:Coil:Cooling:DX:MultiSpeed', 'Condenser Type'],
     %w[coilHeatDXMultiSpeedObj defrost strategy] => ['OS:Coil:Heating:DX:MultiSpeed', 'Defrost Strategy'],
     %w[coilHeatDXMultiSpeedObj defrost control] => ['OS:Coil:Heating:DX:MultiSpeed', 'Defrost Control'],
+    %w[coilHeatDXSSObj defrost strategy] => ['OS:Coil:Heating:DX:SingleSpeed', 'Defrost Strategy'],
+    %w[coilHeatDXSSObj defrost control] => ['OS:Coil:Heating:DX:SingleSpeed', 'Defrost Control'],
+    %w[coilGasObj fuel_type] => ['OS:Coil:Heating:Gas', 'Fuel Type'],
+    %w[userCurve output_unit_type] => ['OS:Table:Lookup', 'Output Unit Type'],
+    %w[userCurve independent_variables unit_type] => ['OS:Table:IndependentVariable', 'Unit Type'],
+    %w[userCurve independent_variables interpolation] => ['OS:Table:IndependentVariable', 'Interpolation Method'],
+    %w[userCurve independent_variables extrapolation] => ['OS:Table:IndependentVariable', 'Extrapolation Method'],
     %w[coolingTowerSSObj capacity_control] => ['OS:CoolingTower:SingleSpeed', 'Capacity Control'],
     %w[coolingTowerSSObj cell_control] => ['OS:CoolingTower:SingleSpeed', 'Cell Control'],
     %w[economizerControl heat_recovery_bypass_ctrl_type] => ['OS:Controller:OutdoorAir', 'Heat Recovery Bypass Control Type'],
@@ -69,6 +76,7 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
   def schema_property(definition, *path)
     path.reduce(@defs.fetch(definition)) do |node, key|
       node = node['items'] while node['items']
+      node = @defs.fetch(node['$ref'].delete_prefix('#/$defs/')) if node['$ref']
       node.fetch('properties').fetch(key)
     end
   end

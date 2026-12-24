@@ -691,22 +691,11 @@ module OpenstudioStandards
         end
 
         def inlet_node(component)
-          node_of(component, %i[airInletModelObject supplyInletModelObject primaryAirInletModelObject inletModelObject])
+          SystemRoles.node_of(component, %i[airInletModelObject supplyInletModelObject primaryAirInletModelObject inletModelObject])
         end
 
         def outlet_node(component)
-          node_of(component, %i[airOutletModelObject supplyOutletModelObject primaryAirOutletModelObject outletModelObject])
-        end
-
-        def node_of(component, readers)
-          component = SystemRoles.concrete(component)
-          readers.each do |reader|
-            next unless component.respond_to?(reader)
-
-            object = component.public_send(reader)
-            return object.get.to_Node.get if object.is_initialized && object.get.to_Node.is_initialized
-          end
-          raise ArgumentError, "'#{component.nameString}' (#{SystemRoles.type(component)}) is not connected, so nothing can be put in its place"
+          SystemRoles.air_outlet_node(component)
         end
 
         # The operation schemes and ranges of a plant loop that offer a component. The loop never runs
@@ -779,7 +768,12 @@ module OpenstudioStandards
 
           neighbor = fits.first
           node = outlet_node(neighbor) if side == :after
+          new = nil
           (spec[:supply_components] || spec[:oa_components]).each do |component_spec|
+            if component_spec[:spm_type] && spec[:oa_components]
+              AirLoopBuilder.place_oa_setpoint_manager(air_loop.airLoopHVACOutdoorAirSystem.get, new, component_spec, @context)
+              next
+            end
             new = ComponentFactory.build(component_spec, @context)
             checked(new, side).addToNode(side == :before ? inlet_node(neighbor) : node)
             node = outlet_node(new)

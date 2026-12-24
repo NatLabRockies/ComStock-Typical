@@ -10,6 +10,9 @@ module OpenstudioStandards
     # - a named reference: a +[source, key]+ pair or a bare name string, resolved against the
     #   curves already in the model.
     #
+    # A curve is given by coefficients or, with the type TableLookup, by the points of a table. One that
+    # many components have in common is an entry of the spec's +curves+ section, which they name.
+    #
     # A preset is a named set of curves and field values packaged as data under
     # +hvac/components/data/+ (+coil_presets.json+, +vrf_presets.json+). Packaged curves use the same definition shape
     # as a user-entered curve, so both go through {build_curve}.
@@ -40,6 +43,9 @@ module OpenstudioStandards
                            setters: ['setCoefficient1Constant', 'setCoefficient2v', 'setCoefficient3w', 'setCoefficient4x',
                                      'setCoefficient5y', 'setCoefficient6z'] }
       }.freeze
+
+      # The curve type of a curve given by the points of a table.
+      TABLE_LOOKUP = 'tablelookup'.freeze
 
       # The independent-variable axes a curve definition may bound with min_<axis> / max_<axis>.
       AXES = ['v', 'w', 'x', 'y', 'z'].freeze
@@ -73,7 +79,26 @@ module OpenstudioStandards
       def self.build_user_curve(context, spec)
         spec = ComponentFactory.symbolize(spec)
         type = curve_type(spec)
-        build_curve(context, spec.merge(name: spec[:name] || CURVE_TYPES[type][:klass]))
+        build_curve(context, spec.merge(name: spec[:name] || curve_class(type)))
+      end
+
+      # Build an entry of the +curves+ section: a curve for the components of the spec to name. A
+      # curve of that name and type the model has already is the one they get.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param spec [Hash] the curves entry, a user curve object with a name
+      # @return [OpenStudio::Model::Curve] the curve
+      # @raise [ArgumentError] when it has no name, or cannot be built
+      def self.build_named_curve(context, spec)
+        spec = ComponentFactory.symbolize(spec)
+        raise ArgumentError, 'a curves entry needs a name for other sections to give' if spec[:name].nil?
+
+        # read the whole entry, which a curve the model has leaves without effect
+        existing = shared_curve(context.model, spec[:name], curve_class(curve_type(spec)))
+        return build_curve(context, spec) if existing.nil?
+
+        Metadata.plain(spec)
+        existing
       end
 
       # Build a curve from a curve definition: the shape of a user-entered curve (type, coefficients,
@@ -89,14 +114,16 @@ module OpenstudioStandards
       def self.build_curve(context, definition, substitutions: {})
         definition = ComponentFactory.symbolize(definition)
         type = curve_type(definition)
-        entry = CURVE_TYPES[type]
         name = definition[:name]&.dup
         substitutions.each { |placeholder, value| name&.gsub!(placeholder, value.to_s) }
 
         if definition[:shared] && name
-          existing = shared_curve(context.model, name, entry[:klass])
+          existing = shared_curve(context.model, name, curve_class(type))
           return existing unless existing.nil?
         end
+        return build_table_curve(context, definition, name) if type == TABLE_LOOKUP
+
+        entry = CURVE_TYPES[type]
 
         coefficients = definition[:coefficients]
         raise ArgumentError, 'curve requires coefficients' if coefficients.nil?
@@ -118,6 +145,57 @@ module OpenstudioStandards
         checked(curve).setInputUnitTypeforX(definition[:input_unit_type_x]) if definition[:input_unit_type_x]
         checked(curve).setOutputUnitType(definition[:output_unit_type]) if definition[:output_unit_type]
         curve
+      end
+
+      # Build a curve given by the points of a table: the values of each independent variable, in
+      # ascending order, and an output for every combination of them, the last variable changing fastest.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param definition [Hash] the curve definition, with independent_variables and output_values
+      # @param name [String, nil] the name of the table
+      # @return [OpenStudio::Model::TableLookup] the table
+      # @raise [ArgumentError] when the points do not make a table
+      def self.build_table_curve(context, definition, name)
+        variables = (definition[:independent_variables] || []).map { |variable| ComponentFactory.symbolize(variable) }
+        outputs = definition[:output_values] || []
+        raise ArgumentError, 'a TableLookup curve requires independent_variables and output_values' if variables.empty? || outputs.empty?
+
+        variables.each_with_index do |variable, index|
+          values = variable[:values] || []
+          next if !values.empty? && values.each_cons(2).all? { |lower, upper| lower < upper }
+
+          raise ArgumentError, "independent_variables[#{index}] needs values in ascending order"
+        end
+        points = variables.map { |variable| variable[:values].size }.inject(:*)
+        raise ArgumentError, "a table of #{variables.map { |variable| variable[:values].size }.join(' x ')} points takes #{points} output_values, got #{outputs.size}" unless outputs.size == points
+
+        table = OpenStudio::Model::TableLookup.new(context.model)
+        table.setName(name) unless name.nil?
+        unless definition[:normalization_divisor].nil?
+          checked(table, 'normalization_divisor').setNormalizationMethod('DivisorOnly')
+          checked(table).setNormalizationDivisor(definition[:normalization_divisor].to_f)
+        end
+        checked(table).setOutputUnitType(definition[:output_unit_type]) if definition[:output_unit_type]
+        checked(table).setMinimumOutput(definition[:min_out].to_f) unless definition[:min_out].nil?
+        checked(table).setMaximumOutput(definition[:max_out].to_f) unless definition[:max_out].nil?
+        outputs.each { |value| checked(table).addOutputValue(value.to_f) }
+        variables.each_with_index do |variable, index|
+          checked(table).addIndependentVariable(build_table_variable(context, variable, variable[:name] || (name && "#{name}_ind_#{index + 1}")))
+        end
+        table
+      end
+
+      # @return [OpenStudio::Model::TableIndependentVariable] one independent variable of a table
+      def self.build_table_variable(context, spec, name)
+        variable = OpenStudio::Model::TableIndependentVariable.new(context.model)
+        variable.setName(name) unless name.nil?
+        checked(variable).setInterpolationMethod(spec[:interpolation]) if spec[:interpolation]
+        checked(variable).setExtrapolationMethod(spec[:extrapolation]) if spec[:extrapolation]
+        checked(variable).setMinimumValue(spec[:min].to_f) unless spec[:min].nil?
+        checked(variable).setMaximumValue(spec[:max].to_f) unless spec[:max].nil?
+        checked(variable).setUnitType(spec[:unit_type]) if spec[:unit_type]
+        spec[:values].each { |value| checked(variable).addValue(value.to_f) }
+        variable
       end
 
       # Whether a preset name resolves for an obj_type, without applying it.
@@ -228,9 +306,15 @@ module OpenstudioStandards
       # @raise [ArgumentError] when the type is unknown
       def self.curve_type(definition)
         type = definition[:type].to_s.downcase
-        raise ArgumentError, "unknown curve type '#{definition[:type]}'" unless CURVE_TYPES.key?(type)
+        raise ArgumentError, "unknown curve type '#{definition[:type]}'" unless CURVE_TYPES.key?(type) || type == TABLE_LOOKUP
 
         type
+      end
+
+      # @param type [String] a normalized curve type key
+      # @return [String] its OpenStudio class
+      def self.curve_class(type)
+        type == TABLE_LOOKUP ? 'TableLookup' : CURVE_TYPES[type][:klass]
       end
 
       # An existing curve of the given name and class, for a definition marked shared.

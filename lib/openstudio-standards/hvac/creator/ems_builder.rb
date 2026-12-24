@@ -44,8 +44,48 @@ module OpenstudioStandards
 
         sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(context.model, spec[:variable])
         context.name_object(sensor, spec[:name])
-        checked(sensor).setKeyName(spec[:keyname])
+        raise ArgumentError, "EMS sensor '#{spec[:name]}' takes keyname or key_node, one or the other" if spec[:keyname].nil? == spec[:key_node].nil?
+
+        checked(sensor).setKeyName(spec[:keyname] || key_node(spec[:key_node], context).nameString)
         sensor
+      end
+
+      # What a sensor's key_node may ask for of an air loop.
+      AIR_LOOP_NODES = %w[outdoor_air return_air mixed_air supply_outlet].freeze
+
+      # The node a sensor reads. OpenStudio names nodes itself, so a spec gives what the node belongs
+      # to: a place on an air loop, or a component, whose outlet it is.
+      #
+      # @param spec [Hash] the key_node spec: air_loop_name and node, or component_name
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::Node] the node
+      # @raise [ArgumentError] when there is no such node
+      def self.key_node(spec, context)
+        return component_node(spec[:component_name], context) if spec[:component_name]
+
+        air_loop = context.air_loop(spec[:air_loop_name])
+        place = ComponentFactory.choice(spec, :node, AIR_LOOP_NODES)
+        raise ArgumentError, "key_node of air loop '#{air_loop.nameString}' needs node, one of #{AIR_LOOP_NODES.join(', ')}" if place.nil?
+        return air_loop.supplyOutletNode if place == 'supply_outlet'
+
+        outdoor_air = air_loop.airLoopHVACOutdoorAirSystem
+        raise ArgumentError, "air loop '#{air_loop.nameString}' has no outdoor air system, so no #{place} node" if outdoor_air.empty?
+
+        outdoor_air = outdoor_air.get
+        case place
+        when 'outdoor_air' then outdoor_air.outboardOANode.get
+        when 'return_air' then outdoor_air.returnAirModelObject.get.to_Node.get
+        else outdoor_air.mixedAirModelObject.get.to_Node.get
+        end
+      end
+
+      # @return [OpenStudio::Model::Node] the outlet node of the component of a name
+      def self.component_node(name, context)
+        found = context.model.getModelObjects.select { |object| object.nameString == name.to_s && object.to_HVACComponent.is_initialized }
+        raise ArgumentError, "key_node component '#{name}' is not in the model" if found.empty?
+        raise ArgumentError, "key_node component_name '#{name}' is the name of #{found.size} components" if found.size > 1
+
+        SystemRoles.air_outlet_node(found.first)
       end
 
       # Build an internal variable.
@@ -117,16 +157,25 @@ module OpenstudioStandards
         program
       end
 
-      # Build a program calling manager and attach its named programs.
+      # Build a program calling manager and attach its named programs. One of that name the model has
+      # already takes the programs as well.
       #
       # @param spec [Hash] a calling_managers spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::EnergyManagementSystemProgramCallingManager] the calling manager
       # @raise [ArgumentError] when a referenced program is not defined
       def self.build_calling_manager(spec, context)
-        manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(context.model)
-        context.name_object(manager, spec[:name])
-        checked(manager).setCallingPoint(spec[:calling_point])
+        existing = context.model.getEnergyManagementSystemProgramCallingManagerByName(spec[:name].to_s)
+        if existing.is_initialized
+          manager = existing.get
+          unless manager.callingPoint == spec[:calling_point]
+            raise ArgumentError, "EMS calling manager '#{spec[:name]}' is in the model, with calling point #{manager.callingPoint} and not #{spec[:calling_point]}"
+          end
+        else
+          manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(context.model)
+          context.name_object(manager, spec[:name])
+          checked(manager).setCallingPoint(spec[:calling_point])
+        end
         (spec[:program_names] || []).each do |program_name|
           program = context.model.getEnergyManagementSystemProgramByName(program_name)
           raise ArgumentError, "EMS calling manager '#{spec[:name]}' references unknown program '#{program_name}'" unless program.is_initialized

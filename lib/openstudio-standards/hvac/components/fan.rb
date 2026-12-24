@@ -292,7 +292,10 @@ module OpenstudioStandards
         end
 
         apply_fan_fields(fan, spec)
-        apply_fan_curve_type(fan, spec) if klass == 'FanVariableVolume'
+        if klass == 'FanVariableVolume'
+          apply_fan_curve_type(fan, spec)
+          apply_fan_power(fan, spec)
+        end
         fan
       end
 
@@ -316,7 +319,30 @@ module OpenstudioStandards
       def self.build_fan_variable_volume(spec, context)
         fan = apply_fan_fields(OpenStudio::Model::FanVariableVolume.new(context.model), spec)
         apply_fan_curve_type(fan, spec)
+        apply_fan_power(fan, spec)
         fan
+      end
+
+      # Give a variable volume fan the part-load power a spec states: the coefficients of its power as
+      # a function of flow fraction, and the flow fraction below which the power stops falling. Either
+      # replaces what a preset or a curve_type gives.
+      #
+      # @param fan [OpenStudio::Model::FanVariableVolume] the fan
+      # @param spec [Hash] the fan spec
+      # @return [void]
+      # @raise [ArgumentError] when there are not five coefficients
+      def self.apply_fan_power(fan, spec)
+        coefficients = spec[:fan_power_coefficients]
+        unless coefficients.nil?
+          raise ArgumentError, "fan '#{spec[:name]}': fan_power_coefficients takes 5 coefficients, got #{coefficients.size}" unless coefficients.size == 5
+
+          coefficients.each_with_index { |value, index| checked(fan, 'fan_power_coefficients').public_send("setFanPowerCoefficient#{index + 1}", value) }
+        end
+        return if spec[:fan_power_min_flow_frac].nil?
+
+        checked(fan, 'fan_power_min_flow_frac').setFanPowerMinimumFlowRateInputMethod('Fraction')
+        checked(fan).setFanPowerMinimumFlowFraction(spec[:fan_power_min_flow_frac])
+        nil
       end
 
       # Give a variable volume fan the fan curve its spec names, when it names one. A named fan curve

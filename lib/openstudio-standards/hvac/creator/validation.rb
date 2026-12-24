@@ -49,7 +49,7 @@ module OpenstudioStandards
       }.freeze
 
       # Top-level keys that carry spec identity rather than a system to build.
-      METADATA_KEYS = %i[schema_version custom_system_type description metadata apply_standard_sizing_and_controls starting_point schedules].freeze
+      METADATA_KEYS = %i[schema_version custom_system_type description metadata apply_standard_sizing_and_controls starting_point schedules curves].freeze
 
       # Cross-loop passes a plant loop declares but that run in their own step, after every loop and
       # zone is built. Their references are therefore not bound by the declaring loop's position: a

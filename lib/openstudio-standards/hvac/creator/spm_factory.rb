@@ -245,6 +245,8 @@ module OpenstudioStandards
         manager = OpenStudio::Model::SetpointManagerOutdoorAirPretreat.new(context.model)
         checked(manager).setControlVariable(spec[:ctrl_var]) if spec[:ctrl_var]
         apply_setpoint_limits(manager, spec)
+        checked(manager).setMinimumSetpointHumidityRatio(spec[:min_setpt_hr_kgpkg]) unless spec[:min_setpt_hr_kgpkg].nil?
+        checked(manager).setMaximumSetpointHumidityRatio(spec[:max_setpt_hr_kgpkg]) unless spec[:max_setpt_hr_kgpkg].nil?
         manager
       end
 

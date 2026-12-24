@@ -134,6 +134,8 @@ module OpenstudioStandards
         # Schedules first: any section may name one, including the loop-level setpoint managers that
         # are placed before their loop's equipment exists.
         build_section(spec, :schedules, context) { |schedule_spec| build_schedule(schedule_spec, context) }
+        # Curves next, for the components of every later section to name.
+        build_section(spec, :curves, context) { |curve_spec| Coefficients.build_named_curve(context, curve_spec) }
 
         build_section(spec, :plant_loop_info, context) { |loop_spec| PlantLoopBuilder.build(loop_spec, context) }
         build_section(spec, :vrf_info, context) { |vrf_spec| VrfBuilder.build(vrf_spec, context) }

@@ -452,7 +452,8 @@ module OpenstudioStandards
         nil
       end
 
-      # Place components on the outdoor air stream, outboard-most first.
+      # Place components on the outdoor air stream, outboard-most first. A setpoint manager in the list
+      # goes on the outlet of the component listed before it.
       #
       # @param oa_system [OpenStudio::Model::AirLoopHVACOutdoorAirSystem] the outdoor air system
       # @param specs [Array<Hash>] the oa_components specs
@@ -463,7 +464,41 @@ module OpenstudioStandards
         return unless node.is_initialized
 
         node = node.get
-        specs.each { |raw| checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(node) }
+        component = nil
+        specs.each do |raw|
+          entry = ComponentFactory.symbolize(raw)
+          next place_oa_setpoint_manager(oa_system, component, entry, context) if entry[:spm_type]
+
+          node = SystemRoles.air_outlet_node(component) unless component.nil?
+          component = ComponentFactory.build(entry, context)
+          checked(component).addToNode(node)
+        end
+        nil
+      end
+
+      # Place a setpoint manager on the outlet of a component of the outdoor air stream. One that
+      # controls heat recovery (OAPretreat) works from four nodes, which are those of the outdoor air
+      # system: its mixed air node, whose setpoint it is to help reach, and its outdoor and return air.
+      #
+      # @param oa_system [OpenStudio::Model::AirLoopHVACOutdoorAirSystem] the outdoor air system
+      # @param component [OpenStudio::Model::HVACComponent, nil] the component listed before it
+      # @param spec [Hash] the setpoint manager spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] when no component is listed before it
+      def self.place_oa_setpoint_manager(oa_system, component, spec, context)
+        raise ArgumentError, "oa_components: setpoint manager #{spec[:spm_type]} has to follow the component whose outlet it is on" if component.nil?
+
+        manager = SetpointManagerFactory.build(spec, context)
+        pretreat = manager.to_SetpointManagerOutdoorAirPretreat
+        if pretreat.is_initialized
+          mixed_air = oa_system.mixedAirModelObject.get.to_Node.get
+          checked(pretreat.get, 'spm_type').setReferenceSetpointNode(mixed_air)
+          checked(pretreat.get, 'spm_type').setMixedAirStreamNode(mixed_air)
+          checked(pretreat.get, 'spm_type').setOutdoorAirStreamNode(oa_system.outboardOANode.get)
+          checked(pretreat.get, 'spm_type').setReturnAirStreamNode(oa_system.returnAirModelObject.get.to_Node.get)
+        end
+        checked(manager).addToNode(SystemRoles.air_outlet_node(component))
         nil
       end
 

@@ -218,6 +218,32 @@ module OpenstudioStandards
       end
       private_class_method :supply_parts
 
+      # The node at the outlet of a component, on its air side where it has one.
+      #
+      # @param component [OpenStudio::Model::ModelObject] a component on a loop
+      # @return [OpenStudio::Model::Node] the node
+      # @raise [ArgumentError] when the component is not connected
+      def self.air_outlet_node(component)
+        node_of(component, %i[airOutletModelObject supplyOutletModelObject primaryAirOutletModelObject outletModelObject])
+      end
+
+      # The node at a port of a component.
+      #
+      # @param component [OpenStudio::Model::ModelObject] a component on a loop
+      # @param readers [Array<Symbol>] the methods to read the port with, of which the first the component has is used
+      # @return [OpenStudio::Model::Node] the node
+      # @raise [ArgumentError] when the component is not connected
+      def self.node_of(component, readers)
+        component = concrete(component)
+        readers.each do |reader|
+          next unless component.respond_to?(reader)
+
+          object = component.public_send(reader)
+          return object.get.to_Node.get if object.is_initialized && object.get.to_Node.is_initialized
+        end
+        raise ArgumentError, "'#{component.nameString}' (#{type(component)}) is not connected, so there is no node at its inlet or outlet"
+      end
+
       # @return [Array<String>] the types of them
       def self.supply_types(air_loop)
         supply_parts(air_loop).map { |object| type(object) }

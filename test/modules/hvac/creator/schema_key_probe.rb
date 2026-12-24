@@ -80,6 +80,7 @@ class SchemaKeyProbe
   # Spec section => [the definition of its entries, the keys every variant keeps].
   SECTIONS = {
     'schedules' => ['scheduleDef', %w[name]],
+    'curves' => ['namedCurve', %w[name]],
     'plant_loop_info' => ['plantLoop', %w[name design_info]],
     'vrf_info' => ['vrfSystem', %w[name]],
     'air_system_info' => ['airLoop', %w[name supply_components]],
@@ -647,6 +648,8 @@ class SchemaKeyProbe
 
         spec['speeds'] = Array.new(set['speeds'].size) { deep_copy(spec['speeds'].first) }
       end,
+      # a fan's power is a polynomial of five coefficients
+      'FanVariableVolume' => ->(spec) { spec['fan_power_coefficients'] = [0.0, 0.5, 0.5, 0.0, 0.0] if spec.key?('fan_power_coefficients') },
       # a fan with discrete speeds takes no part-load power curve, which is of a continuous fan
       'FanSystemModel' => ->(spec) { spec.delete('curve_type') if spec['speed_ctrl_method'] == 'Discrete' },
       # no_ventilation zeroes the outdoor air flows, so it is refused beside an outdoor air flow
@@ -656,6 +659,14 @@ class SchemaKeyProbe
       end,
       'ZoneHVACWaterToAirHeatPump' => lambda do |spec|
         spec.delete('no_ventilation') if (spec['operating_airflows'] || {}).keys.any? { |key| key.start_with?('oa_') }
+      end,
+      # the multispeed performance of a unit is that of its multispeed coil
+      'AirLoopHVACUnitarySystem' => lambda do |spec|
+        next unless spec.key?('multispeed_performance') && spec['components'].is_a?(Array)
+
+        spec['components'] = [{ 'obj_type' => 'CoilCoolingDXMultiSpeed', 'name' => 'Probe Clg', 'stages' => [{ 'flow_m3s' => 0.5 }] }]
+        spec['multispeed_performance']['stage_flow_ratios'] ||= [{ 'cooling' => 0.5 }]
+        spec['multispeed_performance']['no_load_flow_ratio'] ||= 0.3
       end,
       # a VRF terminal's fan keys go with its fan type, and a capacity with a coil the spec keeps
       'ZoneHVACTerminalUnitVariableRefrigerantFlow' => lambda do |spec|
@@ -692,6 +703,7 @@ class SchemaKeyProbe
   # An operation has the keys of its kind only, and selects what the fixture model has. A variant with
   # one key of its own is of the operation that key belongs to.
   def retrofit_fixup(spec)
+    lead_with_component(spec)
     own = spec.keys - RETROFIT_COMMON
     adds = RETROFIT_ADDS.find { |_, (_, keys)| own.any? && (own - keys).empty? } || RETROFIT_ADDS.first
     if own.size == 1
@@ -724,6 +736,35 @@ class SchemaKeyProbe
     end
   end
 
+  # A setpoint manager on the outdoor air stream follows the component whose outlet it is on.
+  def lead_with_component(spec)
+    list = spec['oa_components']
+    return unless list.is_a?(Array) && list.first.is_a?(Hash) && list.first.key?('spm_type')
+
+    list.unshift('obj_type' => 'CoilHeatingElectric', 'name' => 'Probe OA Coil')
+  end
+
+  # The keys of a curve by coefficients, and of one by the points of a table.
+  COEFFICIENT_KEYS = %w[coefficients min_x max_x min_y max_y].freeze
+  TABLE_KEYS = %w[independent_variables output_values normalization_divisor output_unit_type].freeze
+
+  # A curve takes the keys of its type, and as many coefficients as it has.
+  def curve_fixup(spec)
+    table = (spec.keys & TABLE_KEYS).any? && (spec.keys & COEFFICIENT_KEYS).empty?
+    table ||= spec['type'] == 'TableLookup'
+    if table
+      spec['type'] = 'TableLookup'
+      COEFFICIENT_KEYS.each { |key| spec.delete(key) }
+      spec['independent_variables'] ||= [{ 'values' => [1.0] }]
+      spec['independent_variables'].each { |variable| variable['values'] = [1.0] }
+      spec['output_values'] = [1.0]
+    else
+      TABLE_KEYS.each { |key| spec.delete(key) }
+      spec['type'] = 'Biquadratic' if spec['type'].nil? || (spec.key?('min_y') || spec.key?('max_y')) && !spec['type'].start_with?('Bi')
+      spec['coefficients'] = Array.new(HVAC::Coefficients::CURVE_TYPES.fetch(spec['type'].downcase)[:setters].size, 0.5)
+    end
+  end
+
   # An entry selects loops the model holds only when it changes them.
   def selected_loops(spec, name)
     unless spec.key?('select') && (spec['existing'] || !spec.key?('existing'))
@@ -738,7 +779,20 @@ class SchemaKeyProbe
     {
       # a Schedule:Constant takes no hours or season
       'schedules' => ->(spec) { spec['constant_object'] = false if spec.key?('constant_object') && (spec.key?('hours') || spec.key?('season')) },
+      'curves' => ->(spec) { curve_fixup(spec) },
+      # a sensor reads a named key or a node, and a node is of an air loop or of a component
+      'ems_info' => lambda do |spec|
+        (spec['sensors'] || []).each do |sensor|
+          next unless sensor.key?('key_node')
+
+          sensor.delete('keyname')
+          node = sensor['key_node']
+          whole = node.key?('air_loop_name') || node.key?('node')
+          sensor['key_node'] = whole ? { 'air_loop_name' => 'Air Loop 1', 'node' => node['node'] || 'supply_outlet' } : { 'component_name' => 'Fan 1' }
+        end
+      end,
       'air_system_info' => lambda do |spec|
+        lead_with_component(spec)
         # the story filters and quantities belong to an entry built for each zone of a zone group,
         # which is not one for an existing loop
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
@@ -928,6 +982,7 @@ class SchemaKeyProbe
   def section_builders
     {
       'schedules' => ->(entry, context) { HVAC.send(:build_schedule, entry, context) },
+      'curves' => ->(entry, context) { HVAC::Coefficients.build_named_curve(context, entry) },
       'plant_loop_info' => ->(entry, context) { HVAC::PlantLoopBuilder.build(entry, context) },
       'vrf_info' => ->(entry, context) { HVAC::VrfBuilder.build(entry, context) },
       'air_system_info' => ->(entry, context) { HVAC::AirLoopBuilder.build(entry, context) },

@@ -203,16 +203,17 @@ list those names and fail on any other name that is not applied as given.
 Sections are built in a fixed order, and **a name may only reference something built before it**:
 
 1. `schedules` — [schedules](#schedules) any later section may name
-2. `plant_loop_info` — primary loops in listed order, then their secondary loops
-3. `vrf_info` — variable refrigerant flow condensing units
-4. `air_system_info` — air loops
-5. `doas_info` — dedicated outdoor air systems
-6. `retrofit_info` — [removals, replacements and additions](#retrofits) to the systems the model had
-7. `zone_info` — terminals, then zone equipment, then sizing, humidistat, and air paths
-8. deferred cross-loop passes declared on plant loops: waterside economizers, two-pipe changeover,
+2. `curves` — [performance curves](#curves) any later section may name
+3. `plant_loop_info` — primary loops in listed order, then their secondary loops
+4. `vrf_info` — variable refrigerant flow condensing units
+5. `air_system_info` — air loops
+6. `doas_info` — dedicated outdoor air systems
+7. `retrofit_info` — [removals, replacements and additions](#retrofits) to the systems the model had
+8. `zone_info` — terminals, then zone equipment, then sizing, humidistat, and air paths
+9. deferred cross-loop passes declared on plant loops: waterside economizers, two-pipe changeover,
    supply-water-temperature control
-9. `ems_info` — EnergyManagementSystem objects
-10. `fault_info` — [faults](#steam-and-faults), each recorded on the object it is a fault of
+10. `ems_info` — EnergyManagementSystem objects
+11. `fault_info` — [faults](#steam-and-faults), each recorded on the object it is a fault of
 
 So a cooling coil on an air loop may name the chilled water loop that serves it, but a plant loop
 may not name an air loop. Entries within a section are ordered too: a chiller may not name a
@@ -259,6 +260,11 @@ Objects are wired together by name, not by nesting:
   `return_plenum`, `supply_plenum` and `mixing_source` — thermal zones, by name or by
   [zone group](#zone-groups)
 - `*_sch_name`, `schedule_name` — [schedules](#schedules)
+- a component's curve keys — [curves](#curves) of the spec or of the model
+- an EnergyManagementSystem sensor's `keyname`, or its `key_node` for a variable of a node. OpenStudio
+  names nodes itself, so `key_node` gives what the node belongs to: a place on an air loop
+  (`{ "air_loop_name": "AHU", "node": "return_air" }`; also `outdoor_air`, `mixed_air`,
+  `supply_outlet`) or the outlet of a component (`{ "component_name": "Wheel" }`)
 
 A name the spec gives an object (`name`, and the keys that name a part an object makes, such as
 a baseboard's `coil_name`) is not always the name the object gets. OpenStudio keeps names unique
@@ -372,6 +378,26 @@ The schedule is a schedule ruleset with one rule for each set of days that share
 
 A schedule of any other shape (several periods in a day, a value that varies through the hours)
 belongs in the model before the spec is applied, and is referenced by name.
+
+## Curves
+
+The performance curves that many components have in common go in `curves`, each with a `name`, and the
+components give the name. Each is made once, however many units use it. A curve of the same name and
+type that the model has already is used as it is.
+
+```json
+"curves": [
+  { "name": "HP EIR fFF", "type": "Quadratic", "coefficients": [1.3, -0.5, 0.2], "min_x": 0.5, "max_x": 1.5 },
+  { "name": "HP Cap fT", "type": "TableLookup",
+    "independent_variables": [
+      { "values": [15.6, 21.1, 26.7], "unit_type": "Temperature" },
+      { "values": [-17.8, 8.3], "min": -17.8, "max": 8.3, "unit_type": "Temperature" } ],
+    "output_values": [0.52, 1.05, 0.50, 1.00, 0.48, 0.95] } ]
+```
+
+A curve is given by its `coefficients` or, with the type `TableLookup`, by the points of a table: the
+values of each independent variable in ascending order, and an output for every combination of them,
+the last variable changing fastest. Both can also be given on a component in place of a name.
 
 ## Air loop availability
 
@@ -872,7 +898,8 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
 - **Name.** The new component has the old one's name unless `with` gives one.
 - **Place.** The setpoint managers at the outlet of the old component stay, and an operation scheme
   that offered it offers the new one. In an air loop `add_to` puts `supply_components` at the outlet,
-  or next to the component that `before` or `after` selects.
+  or next to the component that `before` or `after` selects. `oa_components` go on the outdoor air
+  stream in listed order, from the outdoor air inwards.
 - **What follows.** An EnergyManagementSystem program that used a removed object is removed with a
   warning. A loop left with load and no source, and a zone left with no equipment, are warnings too,
   which a strict build refuses.
@@ -915,8 +942,8 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
   Demand controlled ventilation on an air loop is
   `"oa_control": { "ventilation": { "dcv": true, "min_oa_flow_cfm": 0, "controller_mv_sch_name": "AlwaysOn" } }`.
 
-ComStock's `upgrade_hvac_chiller` and `upgrade_hvac_dcv` measures are written this way. Each reads the
-model, writes the spec of what it changes, and applies it.
+ComStock's `upgrade_hvac_chiller`, `upgrade_hvac_dcv` and `upgrade_hvac_add_heat_pump_rtu` measures are
+written this way. Each reads the model, writes the spec of what it changes, and applies it.
 
 What a failed build has removed cannot be put back, so a spec with `retrofit_info` is first built in
 a copy of the model. If it fails there, the model has not been touched. `context.retrofits` and
@@ -1022,6 +1049,15 @@ By default a setpoint manager is placed on its loop's supply outlet node. `spm_n
 elsewhere, naming the component whose outlet it should sit on. A `FollowSystemNode` manager
 follows the node its `reference_node` names: a plant or air loop (its supply outlet node) or a
 component on a loop (its outlet node), which must be built before the loop the manager is on.
+
+A setpoint manager can also stand in `oa_components`, where it goes on the outlet of the component
+listed before it. This is how a heat exchanger gets the `OAPretreat` manager that controls it. The
+manager takes its mixed air, outdoor air and return air nodes from the outdoor air system.
+
+A unitary system with a multispeed DX coil runs its fan at the full air flow when there is no load,
+whatever its `no_load_cfm`, because EnergyPlus reads the ratio of a UnitarySystemPerformance:Multispeed
+object. `"multispeed_performance": {}` gives the unit that object, with the ratios of the air flows the
+unit and its stages state.
 
 To build a single component without a whole spec, for example in a measure, use
 `build_component`. Names in the component spec resolve against the model:

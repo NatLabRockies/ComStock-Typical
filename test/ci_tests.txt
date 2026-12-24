@@ -105,6 +105,7 @@ modules/hvac/creator/test_spec_composer.rb
 modules/hvac/creator/test_spec_keys_take_effect.rb
 modules/hvac/creator/test_spec_readback.rb
 modules/hvac/creator/test_stated_values.rb
+modules/hvac/creator/test_unit_replacement.rb
 modules/hvac/creator/test_units.rb
 modules/hvac/creator/test_validation.rb
 modules/hvac/creator/test_vrf.rb

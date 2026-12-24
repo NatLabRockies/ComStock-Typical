@@ -51,6 +51,10 @@ module OpenstudioStandards
         checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
         # A capacity-vs-temperature curve in the spec (named or user-entered) overrides the preset's.
         checked(coil).setTotalCoolingCapacityFunctionOfTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
+        checked(coil).setTotalCoolingCapacityFunctionOfFlowFractionCurve(context.curve(spec[:cap_ff])) if spec[:cap_ff]
+        checked(coil).setEnergyInputRatioFunctionOfTemperatureCurve(context.curve(spec[:eir_ft])) if spec[:eir_ft]
+        checked(coil).setEnergyInputRatioFunctionOfFlowFractionCurve(context.curve(spec[:eir_ff])) if spec[:eir_ff]
+        checked(coil).setPartLoadFractionCorrelationCurve(context.curve(spec[:plf_fplr])) if spec[:plf_fplr]
         apply_dx_single_speed_cooling_overrides(coil, spec)
         coil
       end
@@ -66,6 +70,7 @@ module OpenstudioStandards
         checked(coil).setRatedSensibleHeatRatio(spec[:sens_heat_ratio]) if spec[:sens_heat_ratio]
         checked(coil).setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
         checked(coil).setRatedEvaporatorFanPowerPerVolumeFlowRate(spec[:evap_fan_power_w_per_m3s]) if spec[:evap_fan_power_w_per_m3s]
+        checked(coil).setRatedEvaporatorFanPowerPerVolumeFlowRate2017(spec[:evap_fan_power_2017_w_per_m3s]) unless spec[:evap_fan_power_2017_w_per_m3s].nil?
         checked(coil).setNominalTimeForCondensateRemovalToBegin(spec[:condensate_removal_time_s]) if spec[:condensate_removal_time_s]
         checked(coil).setRatioOfInitialMoistureEvaporationRateAndSteadyStateLatentCapacity(spec[:moisture_evap_ratio]) if spec[:moisture_evap_ratio]
         checked(coil).setMaximumCyclingRate(spec[:max_cycling_rate]) if spec[:max_cycling_rate]
