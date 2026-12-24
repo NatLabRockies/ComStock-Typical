@@ -145,8 +145,8 @@ module OpenstudioStandards
 
       # The fields a spec that names its heat exchanger type configures: type and frost control
       # (a value OpenStudio does not accept raises), economizer lockout, supply air outlet
-      # temperature control, and the effectiveness at 100% and 75% air flow. Effectiveness the spec
-      # leaves out entirely takes the historical effectiveness curves.
+      # temperature control, and the effectiveness at 100% and 75% air flow, with the air flow it is
+      # held above. Effectiveness the spec leaves out entirely takes the historical effectiveness curves.
       #
       # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
       # @param spec [Hash] the heat exchanger spec
@@ -166,6 +166,24 @@ module OpenstudioStandards
         end
         unless OpenstudioStandards::HVAC.heat_exchanger_air_to_air_set_effectiveness_values(hx, defaults: values.empty?, values: values)
           raise ArgumentError, "heat exchanger '#{spec[:name]}': each effectiveness given needs its value at 100% flow"
+        end
+        limit_hx_effectiveness_flow(hx, spec[:eff_max_flow_frac]) unless spec[:eff_max_flow_frac].nil?
+        nil
+      end
+
+      # Keep the effectiveness of a heat exchanger at higher air flows at what it is at the given one.
+      # EnergyPlus holds the value of a table outside the limits of its independent variable.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param max_flow_frac [Float] fraction of the nominal air flow, at least 1
+      # @return [void]
+      def self.limit_hx_effectiveness_flow(hx, max_flow_frac)
+        raise ArgumentError, "heat exchanger '#{hx.name}': 'eff_max_flow_frac' must be at least 1, not #{max_flow_frac}" if max_flow_frac < 1
+
+        curves = [hx.sensibleEffectivenessofHeatingAirFlowCurve, hx.latentEffectivenessofHeatingAirFlowCurve,
+                  hx.sensibleEffectivenessofCoolingAirFlowCurve, hx.latentEffectivenessofCoolingAirFlowCurve]
+        curves.select(&:is_initialized).each do |curve|
+          curve.get.to_TableLookup.get.independentVariables.each { |variable| checked(variable, 'eff_max_flow_frac').setMaximumValue(max_flow_frac) }
         end
         nil
       end

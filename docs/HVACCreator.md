@@ -1057,6 +1057,12 @@ A setpoint manager can also stand in `oa_components`, where it goes on the outle
 listed before it. This is how a heat exchanger gets the `OAPretreat` manager that controls it. The
 manager takes its mixed air, outdoor air and return air nodes from the outdoor air system.
 
+The effectiveness of a heat exchanger is given at 75% and 100% of its nominal air flow, and goes on along
+the line through them at other air flows. EnergyPlus divides the air flow by the part load ratio of a
+cycling fan, so a heat exchanger can see many times its nominal air flow. Where the effectiveness then falls
+to zero, EnergyPlus stops it. `"eff_max_flow_frac": 1` keeps the effectiveness above the nominal air flow at
+the one given for it.
+
 A unitary system with a multispeed DX coil runs its fan at the full air flow when there is no load,
 whatever its `no_load_cfm`, because EnergyPlus reads the ratio of a UnitarySystemPerformance:Multispeed
 object. `"multispeed_performance": {}` gives the unit that object, with the ratios of the air flows the

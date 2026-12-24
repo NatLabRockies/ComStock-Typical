@@ -231,6 +231,20 @@ class TestHVACCreatorUnitReplacement < Minitest::Test
     refute_applies({ ems_info: [other] }, /'Wheel_Control' is in the model, with calling point AfterPredictorAfterHVACManagers and not BeginNewEnvironment/)
   end
 
+  def test_the_effectiveness_of_a_wheel_can_be_held_above_an_air_flow
+    curves = ->(wheel) { ['sensible', 'latent'].product(['Heating', 'Cooling']).map { |type, mode| wheel.public_send("#{type}Effectivenessof#{mode}AirFlowCurve").get.to_TableLookup.get } }
+    unscheduled = WHEEL.reject { |key, _| key == :schedule_name }.merge(hx_type: 'Rotary')
+    limits = lambda do |keys|
+      @model = OpenStudio::Model::Model.new
+      apply(air_system_info: [{ name: 'A', oa_control: {}, oa_components: [unscheduled.merge(keys)], supply_components: [{ obj_type: 'FanConstantVolume', name: 'Fan' }] }])
+      curves.call(component(:getHeatExchangerAirToAirSensibleAndLatents)).flat_map(&:independentVariables).map { |variable| variable.maximumValue.get }.uniq
+    end
+    assert_equal([10.0], limits.call({}))
+    assert_equal([1.0], limits.call(eff_max_flow_frac: 1.0))
+    refute_applies({ air_system_info: [{ name: 'B', oa_control: {}, oa_components: [unscheduled.merge(name: 'Wheel B', eff_max_flow_frac: 0.9)],
+                                         supply_components: [{ obj_type: 'FanConstantVolume', name: 'Fan B' }] }] }, /eff_max_flow_frac/)
+  end
+
   def test_outdoor_air_components_are_in_the_order_they_are_listed
     apply(air_system_info: [{ name: 'A', oa_control: {}, oa_components: %w[First Second].map { |name| { obj_type: 'CoilHeatingElectric', name: name } },
                               supply_components: [{ obj_type: 'FanConstantVolume', name: 'Fan' }] }])
