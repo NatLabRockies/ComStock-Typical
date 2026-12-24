@@ -37,10 +37,15 @@ module OpenstudioStandards
     #   recorded for it. The system composers build with false: their values are the starting point a
     #   standard replaces. Of a spec with a starting_point (see {compose_hvac_spec}), only the values
     #   that differ from that typical system are recorded
+    # @param trial [Boolean] build a spec with retrofit_info in a copy of the model first, so that one
+    #   that fails leaves the model as it was and reports all its errors. False saves about half the
+    #   time and is for a caller that gives the model up when the build fails, as a measure in a
+    #   workflow does: the error is still raised, but it is the first one only, and what the retrofit
+    #   had removed by then is gone
     # @return [OpenstudioStandards::HVAC::BuildContext] the build context, exposing the created
     #   loops and the collected log messages
     # @raise [ArgumentError] on an invalid spec, and in strict mode on a schema error or warning
-    def self.apply_hvac(model, spec, strict: false, allow_name_reuse: false, keep_stated: true)
+    def self.apply_hvac(model, spec, strict: false, allow_name_reuse: false, keep_stated: true, trial: true)
       context = BuildContext.new(model, strict: strict, allow_name_reuse: allow_name_reuse)
       # Wrapped so the build can tell which keys the builders read (see SpecAudit) and name the
       # spec path an error came from.
@@ -52,9 +57,9 @@ module OpenstudioStandards
       Validation.check(spec, model: model, allow_name_reuse: allow_name_reuse).each { |warning| context.warn(warning) }
 
       # What a retrofit removes cannot be put back, so one that would fail is found out in a copy.
-      if RetrofitBuilder.retrofit?(spec)
-        trial = try_spec(model, ZoneGroups.plain(spec), strict: strict, allow_name_reuse: allow_name_reuse)
-        raise ArgumentError, "the retrofit does not build, and the model is unchanged:\n  #{trial[:errors].join("\n  ")}" unless trial[:valid]
+      if trial && RetrofitBuilder.retrofit?(spec)
+        result = try_spec(model, ZoneGroups.plain(spec), strict: strict, allow_name_reuse: allow_name_reuse)
+        raise ArgumentError, "the retrofit does not build, and the model is unchanged:\n  #{result[:errors].join("\n  ")}" unless result[:valid]
       end
 
       keep_stated &&= spec[:apply_standard_sizing_and_controls] != true

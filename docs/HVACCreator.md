@@ -946,7 +946,10 @@ ComStock's `upgrade_hvac_chiller`, `upgrade_hvac_dcv` and `upgrade_hvac_add_heat
 written this way. Each reads the model, writes the spec of what it changes, and applies it.
 
 What a failed build has removed cannot be put back, so a spec with `retrofit_info` is first built in
-a copy of the model. If it fails there, the model has not been touched. `context.retrofits` and
+a copy of the model. If it fails there, the model has not been touched. That builds everything twice,
+so a caller that gives the model up when the build fails can pass `trial: false`. The error is raised
+all the same, but it is the first one only, and the model is left partly changed. ComStock's measures
+do this, since a measure that fails stops the workflow. `context.retrofits` and
 `check_hvac_spec(model, spec)[:retrofits]` list for each operation what it selected, removed and
 added, which shows what a retrofit would do to a building before it is done.
 

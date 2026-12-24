@@ -22,7 +22,8 @@ module OpenstudioStandards
     # built, which they may use, and before its zone entries, which may use what they leave.
     #
     # What a build that fails had removed cannot be put back, so {HVAC.apply_hvac} builds a spec with
-    # retrofits in a copy of the model first and does not start on the model if that fails.
+    # retrofits in a copy of the model first and does not start on the model if that fails, unless it is
+    # given trial: false.
     module RetrofitBuilder
       extend CheckedSetters
 

@@ -588,6 +588,28 @@ class TestHVACCreatorRetrofit < Minitest::Test
     end
   end
 
+  # trial: false is for a caller that gives the model up when the build fails: the error has to be raised all the same
+  def test_without_a_trial_the_build_is_the_same_and_an_error_is_still_raised
+    vav
+    copy = @model.clone(true).to_Model
+    boiler = { retrofit_info: [{ operation: 'replace', select: BOILERS, with: { obj_type: 'BoilerHotWater', name: 'New Boiler', eff: 0.95 } }] }
+    HVAC.apply_hvac(@model, boiler, strict: true)
+    HVAC.apply_hvac(copy, boiler, strict: true, trial: false)
+    contents = ->(model) { model.getModelObjects.map { |object| [object.iddObject.name, object.nameString] }.sort }
+    assert_equal(contents.call(@model), contents.call(copy))
+
+    # the first operation is done by the time the second one fails
+    failing = { retrofit_info: [{ operation: 'replace', select: BOILERS, with: { obj_type: 'BoilerHotWater', name: 'Newer', eff: 0.8 } },
+                                { operation: 'add_to', select: HOT_WATER, supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Wrong', eff: -1.0 }]] }] }
+    before = @model.to_s
+    error = assert_raises(ArgumentError) { HVAC.apply_hvac(@model, failing) }
+    assert_includes(error.message, 'the model is unchanged')
+    assert_equal(before, @model.to_s)
+    error = assert_raises(ArgumentError) { HVAC.apply_hvac(copy, failing, trial: false) }
+    assert_includes(error.message, 'retrofit_info[1]')
+    refute_includes(error.message, 'unchanged')
+  end
+
   def test_optional_operation_that_selects_nothing
     vav
     context = retrofit({ operation: 'remove', select: { what: 'air_loop', role: 'doas' }, optional: true },
