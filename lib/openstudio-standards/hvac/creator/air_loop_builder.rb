@@ -287,7 +287,7 @@ module OpenstudioStandards
       # added at the supply outlet node in list order, so the first entry ends up nearest the
       # mixed-air inlet and the last nearest the discharge. On a DualDuct loop a component's +branch+
       # index selects which of the two supply outlet nodes it is placed on. Inline setpoint managers
-      # are placed on the same node.
+      # are placed on the same node, or where their +spm_node+ says.
       #
       # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
       # @param specs [Array<Hash>] the supply component (or setpoint manager) specs
@@ -299,7 +299,7 @@ module OpenstudioStandards
           entry = ComponentFactory.symbolize(raw)
           node = supply_node(air_loop, entry, dual_duct)
           if entry[:spm_type]
-            checked(SetpointManagerFactory.build(entry, context)).addToNode(node)
+            SetpointManagerFactory.place(SetpointManagerFactory.build(entry, context), entry, air_loop, node, context)
           else
             checked(ComponentFactory.build(entry, context)).addToNode(node)
           end

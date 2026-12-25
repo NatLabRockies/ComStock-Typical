@@ -681,7 +681,8 @@ module OpenstudioStandards
         nil
       end
 
-      # Set the limits EnergyPlus holds the cooling design air flow to: the largest of the three applies.
+      # Set the least air flows EnergyPlus holds the cooling design air flow to. The larger applies, or
+      # clg_min_airflow_fraction where that gives more.
       #
       # @param sizing [OpenStudio::Model::SizingZone] the zone's sizing object
       # @param sizing_spec [Hash] the zone_sizing block
@@ -689,8 +690,7 @@ module OpenstudioStandards
       # @return [void]
       def self.apply_minimum_cooling_airflow(sizing, sizing_spec)
         limits = { setCoolingMinimumAirFlow: Quantities.resolve(sizing_spec, 'clg_min_airflow', :air_flow),
-                   setCoolingMinimumAirFlowperZoneFloorArea: Quantities.resolve(sizing_spec, 'clg_min_airflow_per_area', :air_flow_per_area),
-                   setCoolingMinimumAirFlowFraction: sizing_spec[:clg_min_airflow_fraction] }.compact
+                   setCoolingMinimumAirFlowperZoneFloorArea: Quantities.resolve(sizing_spec, 'clg_min_airflow_per_area', :air_flow_per_area) }.compact
         return if limits.empty?
 
         unless sizing.coolingDesignAirFlowMethod == 'DesignDayWithLimit'

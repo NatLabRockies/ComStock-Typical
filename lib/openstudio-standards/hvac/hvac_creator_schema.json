@@ -1794,7 +1794,8 @@
       "description": "CoilHeatingElectric.",
       "properties": {
         "capacity_btuh": { "type": "number", "description": "Nominal capacity (Btu/h)" },
-        "capacity_w": { "type": "number" }
+        "capacity_w": { "type": "number" },
+        "efficiency": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Heat to the air over electricity use; 1 when absent" }
       }
     },
 
@@ -2772,11 +2773,10 @@
         "htg_max_airflow_fraction": { "type": "number", "description": "Heating maximum air flow fraction (0-1)" },
         "clg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Cooling design air flow method" },
         "htg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Heating design air flow method" },
-        "clg_min_airflow_cfm": { "type": "number", "minimum": 0, "description": "Least cooling design air flow (CFM), for one of the zones a zone multiplier stands for. With clg_dsgn_airflow_method DesignDayWithLimit, as the next two; the largest of the three applies" },
+        "clg_min_airflow_cfm": { "type": "number", "minimum": 0, "description": "Least cooling design air flow (CFM), for one of the zones a zone multiplier stands for. With clg_dsgn_airflow_method DesignDayWithLimit, as the next two; the largest of these and clg_min_airflow_fraction applies" },
         "clg_min_airflow_m3s": { "type": "number", "minimum": 0 },
         "clg_min_airflow_per_area_cfm_per_ft2": { "type": "number", "minimum": 0, "description": "Least cooling design air flow per floor area (CFM/ft2)" },
         "clg_min_airflow_per_area_m3s_per_m2": { "type": "number", "minimum": 0 },
-        "clg_min_airflow_fraction": { "type": "number", "minimum": 0, "description": "Least cooling design air flow as a fraction of the zone's flow on the design days" },
         "account_for_doas": { "type": "boolean", "description": "Account for a dedicated outdoor air system" },
         "doas_control_strategy": { "type": "string", "enum": ["NeutralSupplyAir", "NeutralDehumidifiedSupplyAir", "ColdSupplyAir"] },
         "doas_low_setpoint_f": { "type": "number", "description": "Dedicated outdoor air system low design setpoint (F)" },

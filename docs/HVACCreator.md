@@ -1085,7 +1085,9 @@ Performance curves can also be given directly:
 ```
 
 By default a setpoint manager is placed on its loop's supply outlet node. `spm_node` places it
-elsewhere, naming the component whose outlet it should sit on. A `FollowSystemNode` manager
+elsewhere, naming the component whose outlet it should sit on. That goes for one listed among an air
+loop's `supply_components` too, after that component, so that `add_to` can give a loop a coil and its setpoint
+manager. A `FollowSystemNode` manager
 follows the node its `reference_node` names: a plant or air loop (its supply outlet node) or a
 component on a loop (its outlet node), which must be built before the loop the manager is on.
 
