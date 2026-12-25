@@ -970,6 +970,10 @@
           }
         },
         "one_per": { "type": "string", "enum": ["component", "loop"], "default": "component", "description": "replace: component: with takes the place of each component selected. loop: it takes the place of all of those selected on a loop, as one unit for the coils and the fan of an air handler, or one plant for three boilers." },
+        "keep": {
+          "type": "array", "minItems": 1, "items": { "type": "string", "enum": ["cooling_coil", "heating_coil", "supplemental_heating_coil", "supply_fan"] },
+          "description": "replace, of a unitary system by another: the parts the new unit takes over from the old one as they are, with their sizes, curves and schedules and, for a water coil, its place on the plant loop. components of the new unit leaves them out; a second heating coil there needs role: supplemental."
+        },
         "set": {
           "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a chiller, a pump or a cooling tower. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
           "if": { "required": ["obj_type"] },
@@ -1001,14 +1005,14 @@
           "if": { "properties": { "operation": { "const": "remove" } } },
           "then": {
             "properties": { "select": { "properties": { "what": { "enum": ["air_loop", "plant_loop", "component"] } } } },
-            "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }] }
+            "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }, { "required": ["keep"] }] }
           },
           "else": { "not": { "required": ["only_unused"] } }
         },
         {
           "if": { "properties": { "operation": { "const": "replace" } } },
           "then": { "required": ["with"], "properties": { "select": { "properties": { "what": { "const": "component" } } } } },
-          "else": { "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }] } }
+          "else": { "not": { "anyOf": [{ "required": ["with"] }, { "required": ["one_per"] }, { "required": ["keep"] }] } }
         },
         {
           "if": { "properties": { "operation": { "const": "change" } } },
