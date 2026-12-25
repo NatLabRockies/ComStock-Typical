@@ -62,6 +62,7 @@ modules/hvac/components/test_fan.rb
 modules/hvac/components/test_heat_exchanger_air_to_air.rb
 modules/hvac/components/test_pump.rb
 modules/hvac/creator/test_air_loop_builder.rb
+modules/hvac/creator/test_air_system_per_zone.rb
 modules/hvac/creator/test_apply_hvac.rb
 modules/hvac/creator/test_beam_and_mixer_terminals.rb
 modules/hvac/creator/test_breadth.rb
@@ -76,11 +77,13 @@ modules/hvac/creator/test_curve_sets.rb
 modules/hvac/creator/test_doas_builder.rb
 modules/hvac/creator/test_dx_multispeed_coils.rb
 modules/hvac/creator/test_ems_builder.rb
+modules/hvac/creator/test_energyplus_objects.rb
 modules/hvac/creator/test_equipment_keys_take_effect.rb
 modules/hvac/creator/test_examples.rb
 modules/hvac/creator/test_failed_builds.rb
 modules/hvac/creator/test_fan_curves.rb
 modules/hvac/creator/test_heat_and_cool_terminals.rb
+modules/hvac/creator/test_integration_air_system_per_zone.rb
 modules/hvac/creator/test_integration_annual.rb
 modules/hvac/creator/test_integration_annual_beam_mixer_radiant.rb
 modules/hvac/creator/test_integration_annual_fcu_doas.rb
@@ -88,6 +91,10 @@ modules/hvac/creator/test_integration_annual_radiant.rb
 modules/hvac/creator/test_integration_annual_split_ac.rb
 modules/hvac/creator/test_integration_annual_vav.rb
 modules/hvac/creator/test_integration_annual_vrf.rb
+modules/hvac/creator/test_integration_energyplus_objects.rb
+modules/hvac/creator/test_integration_plant_dispatch.rb
+modules/hvac/creator/test_integration_source_schedule.rb
+modules/hvac/creator/test_metadata.rb
 modules/hvac/creator/test_plant_demand.rb
 modules/hvac/creator/test_plant_loop_builder.rb
 modules/hvac/creator/test_post_steps.rb
