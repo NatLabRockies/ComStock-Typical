@@ -844,7 +844,7 @@ module OpenstudioStandards
                        key.start_with?('{') ? OpenStudio.toUUID(key) : named[key.downcase]
                      end
             # what lost its object before the retrofit is left as it is
-            @points[point.handle] = { name: point.nameString, target: target } unless target.nil? || !held?(target)
+            @points[point.handle] = { name: point.nameString, target: target, served: serves_equipment?(target) } unless target.nil? || !held?(target)
           end
           (model.getEnergyManagementSystemPrograms.to_a + model.getEnergyManagementSystemSubroutines.to_a).each do |program|
             # a program names a sensor or an actuator, or gives its handle
@@ -859,7 +859,7 @@ module OpenstudioStandards
         # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
         # @return [void]
         def sweep(context)
-          dead = @points.reject { |_handle, point| held?(point[:target]) }.keys
+          dead = @points.reject { |_handle, point| held?(point[:target]) && (!point[:served] || serves_equipment?(point[:target])) }.keys
           return if dead.empty?
 
           @programs.each do |handle, uses|
@@ -882,6 +882,13 @@ module OpenstudioStandards
 
         def held?(handle)
           @model.getObject(handle).is_initialized
+        end
+
+        # Whether something other than an EMS object uses a schedule. One that did and no longer does is as
+        # good as gone: a program that sets it has nothing left to control.
+        def serves_equipment?(handle)
+          schedule = @model.getSchedule(handle)
+          schedule.is_initialized && schedule.get.sources.any? { |user| !user.iddObject.name.match?(/\AOS:(EnergyManagementSystem|AdditionalProperties|Schedule)/) }
         end
 
         def handles_by_name
