@@ -117,7 +117,7 @@ module OpenstudioStandards
         return ["is missing required key 'set'"] if set.nil?
         return ["set is an object, got #{set.inspect}"] unless set.is_a?(Hash)
 
-        extra_keys(entry, %i[set]) + (what == 'space' ? space_settings_problems(set) : component_settings_problems(set))
+        extra_keys(entry, what == 'space' ? %i[set] : %i[set autosize]) + (what == 'space' ? space_settings_problems(set) : component_settings_problems(set))
       end
       private_class_method :change_problems
 
@@ -366,7 +366,12 @@ module OpenstudioStandards
           return SpaceOutdoorAir.change(@found, @entry[:set][:outdoor_air], @context) if @entry[:select][:what] == 'space'
 
           # a curve of set is one curve, which all of them have
-          @context.sharing_curves { @found.each { |component| ComponentFactory.change(component, @entry[:set], @context) } }
+          @context.sharing_curves do
+            @found.each do |component|
+              ComponentFactory.autosize(component) if @entry[:autosize]
+              ComponentFactory.change(component, @entry[:set], @context)
+            end
+          end
         end
 
         # ---- remove ----

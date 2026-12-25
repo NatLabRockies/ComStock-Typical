@@ -337,10 +337,10 @@
         "type": { "type": "string", "enum": ["Linear", "Quadratic", "Cubic", "Quartic", "Biquadratic", "Bicubic", "Exponent", "TableLookup"] },
         "coefficients": { "type": "array", "items": { "type": "number" }, "description": "Coefficients in order (count depends on type)" },
         "name": { "type": "string" },
-        "min_x": { "type": "number" },
-        "max_x": { "type": "number" },
-        "min_y": { "type": "number", "description": "Biquadratic/Bicubic only" },
-        "max_y": { "type": "number", "description": "Biquadratic/Bicubic only" },
+        "min_x": { "type": "number", "description": "Lower limit of x, below which the curve has its value at the limit. 0 when not given, which a Biquadratic or Bicubic curve gets a warning for" },
+        "max_x": { "type": "number", "description": "Upper limit of x. 1 when not given, which a Biquadratic or Bicubic curve gets a warning for" },
+        "min_y": { "type": "number", "description": "Biquadratic/Bicubic only: lower limit of y. 0 when not given, with a warning" },
+        "max_y": { "type": "number", "description": "Biquadratic/Bicubic only: upper limit of y. 1 when not given, with a warning" },
         "min_out": { "type": "number" },
         "max_out": { "type": "number" },
         "independent_variables": {
@@ -410,7 +410,6 @@
     "water_coil_design": {
       "type": "object",
       "description": "Design entering/leaving conditions and flow rates shared by water heating and cooling coils. Mixed in; carries no unevaluatedProperties of its own.",
-      "required": ["plant_loop_name"],
       "properties": {
         "plant_loop_name": { "$ref": "#/$defs/plantLoopReference", "description": "Name of the plant loop serving the coil" },
         "water_flow_gpm": { "type": "number", "description": "Design water flow rate (GPM)" },
@@ -974,11 +973,16 @@
         },
         "one_per": { "type": "string", "enum": ["component", "loop"], "default": "component", "description": "replace: component: with takes the place of each component selected. loop: it takes the place of all of those selected on a loop, as one unit for the coils and the fan of an air handler, or one plant for three boilers." },
         "set": {
-          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a chiller, a pump or a cooling tower. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
+          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a boiler, a chiller, a pump or a cooling tower, or the sizes and the rated conditions of a hot water coil. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
           "if": { "required": ["obj_type"] },
-          "then": { "$ref": "#/$defs/hvacComponent" },
+          "then": {
+            "if": { "properties": { "obj_type": { "const": "CoilHeatingWater" } } },
+            "then": { "$ref": "#/$defs/coilHeatWaterSettings" },
+            "else": { "$ref": "#/$defs/hvacComponent" }
+          },
           "else": { "$ref": "#/$defs/spaceSettings" }
         },
+        "autosize": { "type": "boolean", "default": false, "description": "change, on components: first autosize every size the component has (its capacity, its flows, its power), so that a size set does not state is found in the next sizing run and not kept" },
         "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
         "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
         "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },
@@ -1024,14 +1028,14 @@
                 "set": {
                   "required": ["obj_type"],
                   "minProperties": 2,
-                  "properties": { "obj_type": { "enum": ["ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "FanVariableVolume"] } },
-                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }] }
+                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "FanVariableVolume"] } },
+                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] }
                 }
               }
             },
-            "else": { "properties": { "set": { "required": ["outdoor_air"] } } }
+            "else": { "properties": { "set": { "required": ["outdoor_air"] } }, "not": { "required": ["autosize"] } }
           },
-          "else": { "not": { "required": ["set"] } }
+          "else": { "not": { "anyOf": [{ "required": ["set"] }, { "required": ["autosize"] }] } }
         },
         {
           "if": { "properties": { "operation": { "const": "add_to" } } },
@@ -1708,6 +1712,7 @@
 
     "coilCoolWaterObj": {
       "description": "CoilCoolingWater.",
+      "required": ["plant_loop_name"],
       "allOf": [ { "$ref": "#/$defs/water_coil_design" } ],
       "properties": {
         "capacity_btuh": { "type": "number", "description": "Capacity (Btu/h), set as the design water flow that carries it at the design water temperature rise: lwt less ewt when both are given, otherwise the design temperature difference of the loop. That is the most chilled water the coil draws; it does not cap the heat the coil takes up, which rises with the water temperature rise. Not with water_flow. The air side is as given, or sized." },
@@ -1813,7 +1818,21 @@
 
     "coilHeatWaterObj": {
       "description": "CoilHeatingWater.",
-      "allOf": [ { "$ref": "#/$defs/water_coil_design" } ],
+      "required": ["plant_loop_name"],
+      "allOf": [ { "$ref": "#/$defs/water_coil_design" }, { "$ref": "#/$defs/coilHeatWaterProperties" } ]
+    },
+
+    "coilHeatWaterSettings": {
+      "type": "object",
+      "description": "Settings of a CoilHeatingWater the model has, which is on its loop already.",
+      "required": ["obj_type"],
+      "unevaluatedProperties": false,
+      "properties": { "obj_type": { "const": "CoilHeatingWater" } },
+      "allOf": [ { "$ref": "#/$defs/water_coil_design" }, { "$ref": "#/$defs/coilHeatWaterProperties" } ]
+    },
+
+    "coilHeatWaterProperties": {
+      "description": "The sizes and the rated conditions of a CoilHeatingWater. Mixed in beside water_coil_design; carries no unevaluatedProperties of its own.",
       "properties": {
         "capacity_btuh": { "type": "number", "description": "Capacity at the rated water and air temperatures (Btu/h). Sets the NominalCapacity performance input method, under which EnergyPlus derives the UA and the water flow from the capacity; refused beside ua_ip, ua_si or a water flow" },
         "capacity_w": { "type": "number" },
@@ -2254,6 +2273,7 @@
         "type": { "type": "string", "enum": ["HotWater", "Condensing"], "description": "When Condensing, the efficiency curve uses the entering boiler temperature." },
         "fuel_type": { "type": "string", "description": "Boiler fuel type. Gas and PropaneGas are accepted as NaturalGas and Propane", "enum": ["NaturalGas", "Electricity", "Propane", "FuelOilNo1", "FuelOilNo2", "Coal", "Diesel", "Gasoline", "OtherFuel1", "OtherFuel2", "Gas", "PropaneGas"] },
         "eff": { "type": "number", "description": "Nominal thermal efficiency (0-1)" },
+        "eff_curve": { "$ref": "#/$defs/curveRef", "description": "Normalized efficiency as a function of part load ratio, and for a curve of two variables of the water temperature eff_curve_temp_eval_var names (C)" },
         "eff_curve_temp_eval_var": { "type": "string", "enum": ["EnteringBoiler", "LeavingBoiler"], "description": "Efficiency curve temperature evaluation variable" },
         "flow_mode": { "type": "string", "enum": ["ConstantFlow", "LeavingSetpointModulated", "NotModulated"], "description": "Boiler flow mode" },
         "outlet_temp_limit_f": { "type": "number", "description": "Water outlet upper temperature limit (F)" },
