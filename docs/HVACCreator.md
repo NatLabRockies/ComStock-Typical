@@ -887,8 +887,12 @@ A selector can also stand for the name of a loop, as in
 entry takes `select` in place of `name` and changes every loop it selects. With `autosize_flows: true`
 a plant loop's entry also autosizes the loop's flow, its pumps and the coils it serves, as is needed
 once it has another `supply_temp`. With `autosize: true` an air loop's entry autosizes the loop's design
-air flow, the design outdoor air flow and capacities of its system sizing, and its terminals, as is
-needed once it serves its zones with another air flow, such as outdoor air alone.
+air flow, the design outdoor air flow and both design capacities of its system sizing, and its
+terminals, as is needed once it serves its zones with another air flow, such as outdoor air alone.
+The outdoor air controller, the fans, the coils and unitary systems keep their sizes. A terminal is
+autosized as a whole, so one with variable volume or a fan loses the fractions it has too: the
+minimum air flow and the maximum flow during reheat, or the minimum primary air flow and the
+"fan on" flow. They become autosized, and are to be set again where they matter.
 
 Selectors see the model as it was before the build, so what an operation selects does not depend on
 where it stands in the list, or on what the spec adds. What a spec adds is referred to by name.
@@ -953,7 +957,9 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
   stated is then no longer kept by a standard. EnergyPlus cannot size a cooling tower that is given by
   its nominal capacity, so a single or two speed tower goes back to the air flow and the UA a new one has.
   A hot water coil is given by its capacity, or by its water flow and UA: stating either kind on a coil
-  that has the other changes which one EnergyPlus reads.
+  that has the other changes which one EnergyPlus reads. The fractions, ratios and sizing factors of
+  these components stay. Air terminals, which lose fractions when they are autosized, cannot be
+  changed this way; `"autosize": true` on the entry of an air loop autosizes them.
 - **Curves.** A curve in `set` (`eff_curve` of a boiler, `eir_ft` of a chiller) is made once, and all the
   components that are changed have it.
 - **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces

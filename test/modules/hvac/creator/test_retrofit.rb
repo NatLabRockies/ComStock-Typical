@@ -699,6 +699,28 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert(plant('hot_water').isPlantLoopVolumeAutocalculated)
   end
 
+  def test_autosize_an_air_loop_resets_the_fractions_of_its_terminals
+    vav
+    loop = @model.getAirLoopHVACs.first
+    terminals = loop.demandComponents.map(&:to_AirTerminalSingleDuctVAVReheat).select(&:is_initialized).map(&:get)
+    terminals.each do |terminal|
+      terminal.setConstantMinimumAirFlowFraction(0.3)
+      terminal.setMaximumFlowFractionDuringReheat(0.5)
+    end
+    controller = loop.airLoopHVACOutdoorAirSystem.get.getControllerOutdoorAir
+    controller.setMinimumOutdoorAirFlowRate(0.2)
+    @model.getFanVariableVolumes.each { |fan| fan.setMaximumFlowRate(1.1) }
+    @model.getCoilHeatingGass.each { |coil| coil.setNominalCapacity(5000.0) }
+    HVAC.apply_hvac(@model, { air_system_info: [{ existing: true, name: loop.nameString, autosize: true }] }, strict: true)
+    refute_empty(terminals)
+    assert(terminals.all?(&:isConstantMinimumAirFlowFractionAutosized))
+    assert(terminals.all?(&:isMaximumFlowFractionDuringReheatAutosized))
+    # what is on the supply side stays
+    assert_in_delta(0.2, controller.minimumOutdoorAirFlowRate.get)
+    assert(@model.getFanVariableVolumes.all? { |fan| fan.maximumFlowRate.is_initialized })
+    assert(@model.getCoilHeatingGass.all? { |coil| coil.nominalCapacity.is_initialized })
+  end
+
   def test_autosize_an_air_loop
     model_with('PSZ-AC', zones: 1)
     loop = @model.getAirLoopHVACs.first

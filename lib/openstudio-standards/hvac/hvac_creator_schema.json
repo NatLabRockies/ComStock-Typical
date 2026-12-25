@@ -510,7 +510,7 @@
           "description": "With zone_group: what the entry's absolute quantities are the total of, as on a zone_info entry. group_total: the whole zone group's, of which each zone's system gets its floor area share. selection_total: that of the zones this entry selects. per_zone: the value of each system, not split."
         },
         "existing": { "type": "boolean", "description": "Retrofit mode: apply this entry to an AirLoopHVAC already present in the model, matched by name. No new air loop, outdoor air system, night-cycle manager, or ducts are created. SingleDuct only. A quantity given as null clears (autosizes) the corresponding existing field." },
-        "autosize": { "type": "boolean", "default": false, "description": "With existing: true: first autosize the design supply air flow of the loop, the design outdoor air flow and design capacities of its system sizing, and the sizes of the terminals of its zones, so that a size design_info does not state is found in the next sizing run and not kept. The components on the supply side are left alone." },
+        "autosize": { "type": "boolean", "default": false, "description": "With existing: true: first autosize the design supply air flow of the loop, the design outdoor air flow and both design capacities of its system sizing, and the terminals of its zones, so that a size design_info does not state is found in the next sizing run and not kept. This also autosizes the fractions of VAV terminals (minimum air flow, maximum flow during reheat) and fan powered ones (minimum primary air flow, fan on flow). The outdoor air controller, fans, coils and unitary systems are left alone." },
         "availability": { "$ref": "#/$defs/availability" },
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
         "design_info": { "$ref": "#/$defs/airLoopDesignInfo" },
@@ -987,7 +987,7 @@
           },
           "else": { "$ref": "#/$defs/spaceSettings" }
         },
-        "autosize": { "type": "boolean", "default": false, "description": "change, on components: first autosize every size the component has (its capacity, its flows, its power), so that a size set does not state is found in the next sizing run and not kept" },
+        "autosize": { "type": "boolean", "default": false, "description": "change, on components: first autosize every size the component has (its capacity, its flows, its power), so that a size set does not state is found in the next sizing run and not kept. Fractions, ratios and sizing factors stay" },
         "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
         "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
         "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },

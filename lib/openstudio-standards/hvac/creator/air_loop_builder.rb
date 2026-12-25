@@ -121,8 +121,9 @@ module OpenstudioStandards
       end
 
       # Autosize an air loop: its design supply air flow, the design outdoor air flow and the design
-      # capacities of its system sizing, and every size of the terminals of its zones. The components on
-      # its supply side are left alone.
+      # capacities of its system sizing, and the terminals of its zones. OpenStudio also autosizes the
+      # fractions of variable volume and fan powered terminals then. The outdoor air controller, fans, coils
+      # and unitary systems are left alone.
       #
       # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
       # @return [void]
