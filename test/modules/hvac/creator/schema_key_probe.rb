@@ -627,6 +627,18 @@ class SchemaKeyProbe
     ->(spec) { spec['curve_type'] = names.first if spec.key?('curve_type') && !names.empty? && !names.include?(spec['curve_type']) }
   end
 
+  # The effectiveness of a heat exchanger at other air flows is a value at 75% or a curve. A curve goes with
+  # the value at 100%, and has limits of its own.
+  #
+  # @return [Boolean] whether the spec has a curve
+  def heat_exchanger_fixup(spec)
+    curves = %w[sens_eff_cool sens_eff_heat lat_eff_cool lat_eff_heat].select { |type| spec.key?("#{type}_ff") }
+    dropped, kept = curves.partition { |type| spec.key?("#{type}_75") || !spec.key?("#{type}_100") }
+    dropped.each { |type| spec.delete("#{type}_ff") }
+    spec.delete('eff_max_flow_frac') unless kept.empty?
+    !kept.empty?
+  end
+
   def component_fixups
     @component_fixups ||= {
       'ZoneHVACLowTempRadiantVarFlow' => lambda do |spec|
@@ -660,6 +672,11 @@ class SchemaKeyProbe
         next unless set && spec['speeds'].is_a?(Array) && !spec['speeds'].empty?
 
         spec['speeds'] = Array.new(set['speeds'].size) { deep_copy(spec['speeds'].first) }
+      end,
+      'HeatExchangerAirToAirSensibleAndLatent' => ->(spec) { heat_exchanger_fixup(spec) },
+      'CoilSystemCoolingWaterHXAssist' => lambda do |spec|
+        # the inputs of the coil hold a capacity and a water flow, which is refused, so they are left out where a curve is to be read
+        spec.delete('coil_inputs') if spec['hx_inputs'].is_a?(Hash) && heat_exchanger_fixup(spec['hx_inputs'])
       end,
       # a fan's power is a polynomial of five coefficients
       'FanVariableVolume' => ->(spec) { spec['fan_power_coefficients'] = [0.0, 0.5, 0.5, 0.0, 0.0] if spec.key?('fan_power_coefficients') },

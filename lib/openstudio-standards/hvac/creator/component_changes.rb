@@ -29,7 +29,7 @@ module OpenstudioStandards
 
       # Other keys that a component in the model cannot be changed with, by its type.
       UNCHANGEABLE_KEYS = {
-        'HeatExchangerAirToAirSensibleAndLatent' => HX_EFFECTIVENESS_KEYS.values.flat_map(&:values).map(&:to_s) + ['eff_max_flow_frac']
+        'HeatExchangerAirToAirSensibleAndLatent' => (HX_EFFECTIVENESS_KEYS.values.flat_map(&:values) + HX_EFFECTIVENESS_CURVE_KEYS.values).map(&:to_s) + ['eff_max_flow_frac']
       }.freeze
 
       # The nominal capacity of the towers that OpenStudio has no autosize for.

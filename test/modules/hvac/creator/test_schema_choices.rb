@@ -59,6 +59,7 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
     %w[uhObj control_type] => ['OS:ZoneHVAC:UnitHeater', 'Fan Control Type'],
     %w[ventilationControl sys_oa_method] => ['OS:Controller:MechanicalVentilation', 'System Outdoor Air Method'],
     %w[vrfSystem condenser_type] => ['OS:AirConditioner:VariableRefrigerantFlow', 'Condenser Type'],
+    %w[vrfSystem heating_curve_oa_temp_type] => ['OS:AirConditioner:VariableRefrigerantFlow', 'Heating Performance Curve Outdoor Temperature Type'],
     %w[vrfSystem priority_control_type] => ['OS:AirConditioner:VariableRefrigerantFlow', 'Master Thermostat Priority Control Type'],
     %w[zoneHvac load_distribution] => ['OS:ZoneHVAC:EquipmentList', 'Load Distribution Scheme'],
     %w[zoneSizing clg_dsgn_airflow_method] => ['OS:Sizing:Zone', 'Cooling Design Air Flow Method'],

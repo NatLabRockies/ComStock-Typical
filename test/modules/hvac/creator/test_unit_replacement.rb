@@ -219,6 +219,19 @@ class TestHVACCreatorUnitReplacement < Minitest::Test
                    'one_tsp' => component(:getHeatExchangerAirToAirSensibleAndLatents).primaryAirOutletModelObject.get.nameString }, keys)
   end
 
+  # a fan between the return air and the outdoor air system is placed after the wheel and its setpoint manager
+  def test_the_setpoint_manager_of_a_wheel_reads_the_return_air_after_a_return_fan
+    fan = ->(name) { { obj_type: 'FanConstantVolume', name: name } }
+    %i[supply_inlet_components return_components].each do |section|
+      @model = OpenStudio::Model::Model.new
+      apply(schedules: [{ name: 'Wheel Runs', value: 1.0, constant_object: true }],
+            air_system_info: [{ name: 'A', oa_control: {}, oa_components: [WHEEL, PRETREAT], supply_components: [fan.call('Fan')], section => [fan.call('Return Fan')] }])
+      assert_pretreat_on_the_wheel
+      apply(retrofit_info: [{ operation: 'add_to', select: { what: 'air_loop', name: 'A' }, section => [fan.call('Second Return Fan')] }])
+      assert_pretreat_on_the_wheel
+    end
+  end
+
   def test_a_wheel_can_be_added_to_a_loop_and_a_calling_manager_takes_more_programs
     apply(air_system_info: [{ name: 'A', oa_control: {}, supply_components: [{ obj_type: 'FanConstantVolume', name: 'Fan' }] }],
           ems_info: [{ programs: [{ name: 'first', body: 'SET x = 1' }],

@@ -181,6 +181,12 @@ module OpenstudioStandards
           checked(sizing).setAllOutdoorAirinHeating(design[:all_oa_in_heating]) unless design[:all_oa_in_heating].nil?
         end
         apply_supply_airflow(air_loop, design, clear_nulls)
+        return_fraction = design[:des_return_airflow_frac]
+        unless return_fraction.nil?
+          raise ArgumentError, "'des_return_airflow_frac' must be from 0 to 1, not #{return_fraction}" unless return_fraction.between?(0, 1)
+
+          checked(air_loop).setDesignReturnAirFlowFractionofSupplyAirFlow(return_fraction)
+        end
         apply_sizing_fields(air_loop, design)
         nil
       end
@@ -318,8 +324,34 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.place_supply_inlet_components(air_loop, specs, context)
-        specs.each do |raw|
-          checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(air_loop.supplyInletNode)
+        with_heat_recovery_on_return_air(air_loop) do
+          specs.each do |raw|
+            checked(ComponentFactory.build(ComponentFactory.symbolize(raw), context)).addToNode(air_loop.supplyInletNode)
+          end
+        end
+        nil
+      end
+
+      # Do something that can put a component between the outdoor air system and the node its return air
+      # came from, such as a fan on the return air. The setpoint managers that control heat recovery
+      # work from the condition of the return air at the outdoor air system, so they go on to its new node.
+      #
+      # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
+      # @return [void]
+      def self.with_heat_recovery_on_return_air(air_loop)
+        return_air = lambda do
+          outdoor_air = air_loop.airLoopHVACOutdoorAirSystem
+          node = outdoor_air.get.returnAirModelObject if outdoor_air.is_initialized
+          node.get.to_Node.get if node&.is_initialized
+        end
+        before = return_air.call
+        yield
+        after = return_air.call
+        return if before.nil? || after.nil? || before.handle == after.handle
+
+        air_loop.model.getSetpointManagerOutdoorAirPretreats.each do |manager|
+          node = manager.returnAirStreamNode
+          checked(manager, 'spm_type').setReturnAirStreamNode(after) if node.is_initialized && node.get.handle == before.handle
         end
         nil
       end
@@ -354,7 +386,7 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [void]
       def self.place_return_components(air_loop, specs, context)
-        place_on_stream(air_loop, specs, air_loop.returnAirNode, 'return_components', context)
+        with_heat_recovery_on_return_air(air_loop) { place_on_stream(air_loop, specs, air_loop.returnAirNode, 'return_components', context) }
       end
 
       # Build and place a list of components on a stream node, warning when the node is absent.
