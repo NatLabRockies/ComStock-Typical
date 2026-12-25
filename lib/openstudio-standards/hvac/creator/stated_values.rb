@@ -144,9 +144,18 @@ module OpenstudioStandards
       # Drop an object's record, so that a standard applied to it later replaces its values.
       #
       # @param object [OpenStudio::Model::ModelObject] the object
+      # @param setters [Array<String>, nil] drop the values of these setters only; nil drops the whole record
       # @return [void]
-      def self.forget(object)
-        object.additionalProperties.resetFeature(FEATURE) unless record(object).nil?
+      def self.forget(object, setters = nil)
+        entry = record(object)
+        return nil if entry.nil?
+
+        if setters.nil?
+          object.additionalProperties.resetFeature(FEATURE)
+        else
+          entry['values'] = entry['values'].except(*setters)
+          CheckedSetters.checked(object.additionalProperties, stated: false).setFeature(FEATURE, JSON.generate(entry))
+        end
         nil
       end
 

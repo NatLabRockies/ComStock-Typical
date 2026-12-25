@@ -11,7 +11,17 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::CoilHeatingWater] the coil (water side connected by apply_common)
       def self.build_coil_heating_water(spec, context)
-        coil = OpenStudio::Model::CoilHeatingWater.new(context.model)
+        apply_coil_heating_water(OpenStudio::Model::CoilHeatingWater.new(context.model), spec, context)
+      end
+
+      # Apply what a spec states of a hot-water coil. What it leaves out stays as it is, except the
+      # rated water temperatures of a coil whose spec names its loop, which are then the loop's.
+      #
+      # @param coil [OpenStudio::Model::CoilHeatingWater] the coil, new or already in the model
+      # @param spec [Hash] a CoilHeatingWater spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilHeatingWater] the coil
+      def self.apply_coil_heating_water(coil, spec, context)
         ewt, lwt = heating_coil_water_temperatures(spec, context)
         checked(coil).setRatedInletWaterTemperature(ewt) unless ewt.nil?
         checked(coil).setRatedOutletWaterTemperature(lwt) unless lwt.nil?
@@ -25,6 +35,26 @@ module OpenstudioStandards
         ua = spec[:ua_si] || (spec[:ua_ip] && OpenStudio.convert(spec[:ua_ip], 'Btu/hr*R', 'W/K').get)
         checked(coil).setUFactorTimesAreaValue(ua) if ua
         apply_heating_coil_water_capacity(coil, capacity, water_flow, ua) unless capacity.nil?
+        coil
+      end
+
+      # Change a hot-water coil of the model: what {apply_coil_heating_water} applies, and the tolerance
+      # of the controller it has when it is on a loop. A new coil gets that once it is connected.
+      #
+      # @param coil [OpenStudio::Model::CoilHeatingWater] the coil
+      # @param spec [Hash] a CoilHeatingWater spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilHeatingWater] the coil
+      # @raise [ArgumentError] on a tolerance for a coil with no controller
+      def self.change_coil_heating_water(coil, spec, context)
+        apply_coil_heating_water(coil, spec, context)
+        tolerance = spec[:controller_convergence_tolerance]
+        return coil if tolerance.nil?
+
+        controller = coil.controllerWaterCoil
+        raise ArgumentError, "coil '#{coil.nameString}' has no controller for controller_convergence_tolerance" if controller.empty?
+
+        checked(controller.get).setControllerConvergenceTolerance(tolerance)
         coil
       end
 

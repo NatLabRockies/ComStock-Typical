@@ -723,12 +723,98 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_in_delta(1234.0, tower.designFanPower.get)
   end
 
+  EFFICIENCY = { type: 'Biquadratic', name: 'New Boiler Eff', coefficients: [1.1, -0.02, -0.01, -0.004, 0.00002, 0.0004], min_x: 0.05, max_x: 1.0, min_y: 30.0, max_y: 80.0, max_out: 1.03 }.freeze
+
+  # a boiler as an upgrade finds it: its own limits and sizes, which a new one would not have
+  def existing_boiler
+    boiler = @model.getBoilerHotWaters.first
+    boiler.setNominalCapacity(100_000.0)
+    boiler.setDesignWaterFlowRate(0.003)
+    boiler.setMaximumPartLoadRatio(1.1)
+    boiler.setMinimumPartLoadRatio(0.25)
+    boiler.setSizingFactor(1.3)
+    boiler.setBoilerFlowMode('NotModulated')
+    boiler
+  end
+
+  def test_change_a_boiler_keeps_what_the_spec_leaves_out
+    vav
+    boiler = existing_boiler
+    before = [boiler.handle, boiler.nameString, boiler.plantLoop.get.handle, boiler.fuelType, boiler.nominalCapacity.get, boiler.designWaterFlowRate.get]
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'Condensing', eff: 0.95, eff_curve: EFFICIENCY, outlet_temp_limit_c: 82.0 }))
+    assert_equal(before, [boiler.handle, boiler.nameString, boiler.plantLoop.get.handle, boiler.fuelType, boiler.nominalCapacity.get, boiler.designWaterFlowRate.get])
+    assert_equal([1.1, 0.25, 1.3, 'NotModulated'], [boiler.maximumPartLoadRatio, boiler.minimumPartLoadRatio, boiler.sizingFactor, boiler.boilerFlowMode])
+    assert_in_delta(0.95, boiler.nominalThermalEfficiency)
+    assert_in_delta(82.0, boiler.waterOutletUpperTemperatureLimit)
+    assert_equal('EnteringBoiler', boiler.efficiencyCurveTemperatureEvaluationVariable.get)
+    curve = boiler.normalizedBoilerEfficiencyCurve.get.to_CurveBiquadratic.get
+    assert_equal('New Boiler Eff', curve.nameString)
+    assert_in_delta(1.1 - 0.01 - 0.0025 - 0.16 + 0.032 + 0.008, curve.evaluate(0.5, 40.0), 1.0e-9)
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'HotWater' }))
+    assert_equal('LeavingBoiler', boiler.efficiencyCurveTemperatureEvaluationVariable.get)
+  end
+
+  def test_change_with_autosize_keeps_no_size_but_the_ones_stated
+    vav
+    boiler = existing_boiler
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', fuel_type: 'Electricity', capacity_w: 80_000.0 }))
+    assert_includes(HVAC::StatedValues.of(boiler).keys, 'setNominalCapacity')
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', eff: 1.0 }, autosize: true))
+    assert(boiler.isNominalCapacityAutosized && boiler.isDesignWaterFlowRateAutosized)
+    assert_equal([1.1, 0.25, 1.3], [boiler.maximumPartLoadRatio, boiler.minimumPartLoadRatio, boiler.sizingFactor])
+    assert_equal({ 'setFuelType' => ['Electricity'], 'setNominalThermalEfficiency' => [1.0] }, HVAC::StatedValues.of(boiler), 'a standard does not put the earlier capacity back')
+
+    boiler.setDesignWaterFlowRate(0.003)
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', capacity_w: 50_000.0 }, autosize: true))
+    assert_in_delta(50_000.0, boiler.nominalCapacity.get)
+    assert(boiler.isDesignWaterFlowRateAutosized)
+    assert_match(/'autosize' is not a key of change/, refused(change({ what: 'space' }, { outdoor_air: { per_person_cfm: 3.0 } }, autosize: true), strict: false))
+    assert_match(/'autosize' is not a key of remove/, refused({ operation: 'remove', select: BOILERS, autosize: true }, strict: false))
+  end
+
+  def test_change_hot_water_coils
+    vav
+    coils = select({ what: 'component', type: 'CoilHeatingWater' })
+    assert_equal(@model.getCoilHeatingWaters.size, coils.size, 'the coils of terminals count')
+    coils.first.setMaximumWaterFlowRate(0.001)
+    before = coils.map { |coil| [coil.nameString, coil.plantLoop.get.handle, coil.ratedInletAirTemperature, coil.controllerWaterCoil.get.nameString] }
+    retrofit(change({ what: 'component', type: 'CoilHeatingWater' }, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, controller_convergence_tolerance: 0.02 }))
+    assert_equal(before, coils.map { |coil| [coil.nameString, coil.plantLoop.get.handle, coil.ratedInletAirTemperature, coil.controllerWaterCoil.get.nameString] })
+    coils.each do |coil|
+      assert_in_delta(71.0, coil.ratedInletWaterTemperature)
+      refute_in_delta(71.0 - 11.1, coil.ratedOutletWaterTemperature, 0.2, 'a leaving temperature that is not stated is not worked out')
+      assert_in_delta(0.02, coil.controllerWaterCoil.get.controllerConvergenceTolerance.get)
+    end
+    assert_in_delta(0.001, coils.first.maximumWaterFlowRate.get)
+    assert_match(/'plant_loop_name' of a CoilHeatingWater cannot be changed in place/,
+                 refused(change({ what: 'component', type: 'CoilHeatingWater' }, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, plant_loop_name: 'X' }), strict: false))
+  end
+
+  # a coil that is changed is on its loop, so its settings need not name it, and a new one's have to
+  def test_schema_of_the_changes_of_boilers_and_coils
+    skip('json_schemer is not installed') if HVAC::Validation.schema_errors({}).nil?
+    coils = { what: 'component', type: 'CoilHeatingWater' }
+    errors = ->(entry) { HVAC::Validation.schema_errors({ retrofit_info: [entry] }) }
+    assert_empty(errors.call(change(coils, { obj_type: 'CoilHeatingWater', ewt_c: 71.0 })))
+    assert_empty(errors.call(change(BOILERS, { obj_type: 'BoilerHotWater', eff: 0.95, eff_curve: EFFICIENCY }, autosize: true)))
+    refute_empty(errors.call(change(coils, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, plant_loop_name: 'X' })))
+    refute_empty(errors.call(change(coils, { obj_type: 'CoilHeatingWater', ewt_x: 71.0 })))
+    refute_empty(errors.call(change({ what: 'space' }, { outdoor_air: { per_person_cfm: 3.0 } }, autosize: true)))
+    refute_empty(errors.call({ operation: 'replace', select: coils, with: { obj_type: 'CoilHeatingWater', name: 'C' } }))
+  end
+
+  def test_boiler_built_with_its_own_curve
+    boiler = HVAC.build_component(OpenStudio::Model::Model.new, { obj_type: 'BoilerHotWater', name: 'B', eff_curve: EFFICIENCY })
+    assert_equal('New Boiler Eff', boiler.normalizedBoilerEfficiencyCurve.get.nameString)
+    assert_in_delta(0.8, boiler.nominalThermalEfficiency)
+  end
+
   # every type that can be changed takes any of its keys alone, and keeps the rest as it was
   def test_every_changeable_type_applies_only_what_is_stated
     HVAC::ComponentFactory::COMPONENT_CHANGERS.each_key do |type|
       model = OpenStudio::Model::Model.new
       object = OpenStudio::Model.const_get(type).new(model)
-      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : (type.match?(/Chiller/) ? [:cop, 4.4] : [:sizing_factor, 1.3])
+      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : { 'ChillerElectricEIR' => [:cop, 4.4], 'CoilHeatingWater' => [:lwt_c, 61.5] }.fetch(type, [:sizing_factor, 1.3])
       before = object.to_s.lines
       HVAC::ComponentFactory.change(object, { obj_type: type, key[0] => key[1] }, HVAC::BuildContext.new(model, strict: true))
       changed = before.zip(object.to_s.lines).reject { |old, new| old == new }
@@ -757,7 +843,7 @@ class TestHVACCreatorRetrofit < Minitest::Test
       change(chillers, { cop: 5.0 }) => /missing obj_type/,
       change(chillers, { obj_type: 'ChillerElectricEIR', cop: 5.0, condenser_type: 'AirCooled' }) => /'condenser_type' of a ChillerElectricEIR cannot be changed in place/,
       change(chillers, { obj_type: 'ChillerElectricEIR', cop: 5.0, name: 'X' }) => /'name' of a ChillerElectricEIR cannot be changed in place/,
-      change({ what: 'component', role: 'boiler' }, { obj_type: 'BoilerHotWater', eff: 0.9 }) => /a BoilerHotWater cannot be changed in place .*replace it/,
+      change({ what: 'component', role: 'boiler' }, { obj_type: 'DistrictHeatingWater', capacity_w: 9.0 }) => /a DistrictHeatingWater cannot be changed in place .*replace it/,
       change({ what: 'component', role: 'pump' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 }) => /is a Pump\w+, and set is for a ChillerElectricEIR/,
       change({ what: 'plant_loop', role: 'hot_water' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 }) => /existing: true in plant_loop_info/,
       change({ what: 'space' }, { outdoor_air: {} }) => /changes nothing/,

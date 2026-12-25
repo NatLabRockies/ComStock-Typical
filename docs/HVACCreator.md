@@ -931,10 +931,14 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 ```
 
 - **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
-  that is selected has to be of. Chillers, pumps, headered pumps and cooling towers can be changed;
-  another type is an error that says to replace it. A key that says what a component is called or where
-  it is (`name`, `condenser_loop_name`) is refused.
-- **Curves.** A curve in `set` is made once, and all the components that are changed have it.
+  that is selected has to be of. Boilers, chillers, pumps, headered pumps, cooling towers and hot water
+  coils can be changed; another type is an error that says to replace it. A key that says what a component
+  is called or where it is (`name`, `condenser_loop_name`, `plant_loop_name`) is refused.
+- **Sizes.** A component keeps the sizes it has. `"autosize": true` beside `set` autosizes them all first,
+  so that the next sizing run finds each size `set` does not state. A size an earlier spec stated is then
+  no longer kept by a standard.
+- **Curves.** A curve in `set` (`eff_curve` of a boiler, `eir_ft` of a chiller) is made once, and all the
+  components that are changed have it.
 - **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces
   usually share that object. It is changed itself when all the spaces that use it are selected.
   Otherwise the selected ones get a changed copy, and the others keep what they have.
