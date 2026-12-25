@@ -848,11 +848,13 @@ module OpenstudioStandards
                        named ||= handles_by_name
                        key.start_with?('{') ? OpenStudio.toUUID(key) : named[key.downcase]
                      end
-            @points[point.handle] = { name: point.nameString, target: target } unless target.nil?
+            # what lost its object before the retrofit is left as it is
+            @points[point.handle] = { name: point.nameString, target: target, served: serves_equipment?(target) } unless target.nil? || !held?(target)
           end
           (model.getEnergyManagementSystemPrograms.to_a + model.getEnergyManagementSystemSubroutines.to_a).each do |program|
-            words = program.body.scan(/[A-Za-z_]\w*/).map(&:downcase).uniq
-            @programs[program.handle] = @points.select { |_handle, point| words.include?(point[:name].downcase) }.keys
+            # a program names a sensor or an actuator, or gives its handle
+            words = program.body.scan(/\{\h{8}(?:-\h{4}){3}-\h{12}\}|[A-Za-z_]\w*/).to_set(&:downcase)
+            @programs[program.handle] = @points.select { |handle, point| words.include?(point[:name].downcase) || words.include?(handle.to_s.downcase) }.keys
           end
         end
 
@@ -865,12 +867,16 @@ module OpenstudioStandards
           dead = @points.reject { |_handle, point| held?(point[:target]) }.keys
           return if dead.empty?
 
+          # an actuator of a schedule that served what is gone has nothing left to control
+          idle = @points.select { |handle, point| point[:served] && actuator?(handle) && !serves_equipment?(point[:target]) }.keys
+
           @programs.each do |handle, uses|
             gone = uses & dead
             next if gone.empty? || !held?(handle)
 
-            actuators = uses.select { |use| held?(use) && @model.getEnergyManagementSystemActuator(use).is_initialized }
-            if (actuators - dead).empty? then remove_program(handle)
+            if (uses.select { |use| actuator?(use) } - dead - idle).empty?
+              remove_program(handle)
+              dead |= (uses & idle).reject { |use| @programs.any? { |other, used| held?(other) && used.include?(use) } }
             else
               dead -= gone
               context.warn("EnergyManagementSystem program '#{@model.getObject(handle).get.nameString}' uses #{gone.map { |use| @points[use][:name] }.join(', ')}, of objects the retrofit removed, " \
@@ -885,6 +891,16 @@ module OpenstudioStandards
 
         def held?(handle)
           @model.getObject(handle).is_initialized
+        end
+
+        def actuator?(handle)
+          @model.getEnergyManagementSystemActuator(handle).is_initialized
+        end
+
+        # Whether something other than an EMS object uses a schedule.
+        def serves_equipment?(handle)
+          schedule = @model.getSchedule(handle)
+          schedule.is_initialized && schedule.get.sources.any? { |user| !user.iddObject.name.match?(/\AOS:(EnergyManagementSystem|AdditionalProperties|Schedule)/) }
         end
 
         def handles_by_name

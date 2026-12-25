@@ -283,7 +283,11 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(1, context.messages.count { |entry| entry[:message].include?('left without HVAC equipment') })
   end
 
-  def test_programs_of_removed_objects_go_with_them
+  # EMS programs of the supply fan and of the hot water pump of a VAV system
+  #
+  # @yield [body] gives the text of a program as the model is to have it
+  # @return [Hash] the operation that replaces the fan
+  def ems_of_fan_and_pump
     vav
     fan = @model.getFanVariableVolumes.first
     pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
@@ -299,12 +303,22 @@ class TestHVACCreatorRetrofit < Minitest::Test
     { 'Fan_Program' => 'SET Fan_Act = Fan_Sensor', 'Pump_Program' => 'SET Pump_Act = Outdoor_Sensor' }.each do |name, body|
       program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
       program.setName(name)
-      program.setBody(body)
+      program.setBody(yield(body))
       manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(@model)
       manager.setName("#{name}_Manager")
       manager.addProgram(program)
     end
-    fan_swap = { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+    { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+  end
+
+  # The text of a program with the handles of its sensors and actuators for their names
+  def with_handles(body)
+    points = @model.getEnergyManagementSystemActuators + @model.getEnergyManagementSystemSensors
+    points.reduce(body) { |text, point| text.gsub(/\b#{point.nameString}\b/, point.handle.to_s) }
+  end
+
+  def test_programs_of_removed_objects_go_with_them
+    fan_swap = ems_of_fan_and_pump { |body| body }
     retrofit(fan_swap)
     assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
     assert_equal(['Pump_Program_Manager'], names(@model.getEnergyManagementSystemProgramCallingManagers))
@@ -316,6 +330,112 @@ class TestHVACCreatorRetrofit < Minitest::Test
     actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
     actuator.setName('Fan_Speed')
     assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  def test_programs_written_with_handles_go_with_removed_objects
+    fan_swap = ems_of_fan_and_pump { |body| with_handles(body) }
+    assert_match(/\ASET \{\h{8}-/, @model.getEnergyManagementSystemPrograms.first.body)
+    retrofit(fan_swap)
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Pump_Act'], names(@model.getEnergyManagementSystemActuators))
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+
+    actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
+    actuator.setName('Fan_Speed')
+    @model.getEnergyManagementSystemPrograms.first.setBody(with_handles("SET Pump_Act = Fan_Speed\nSET Fan_Speed = 1"))
+    assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  # a schedule nothing uses any more is still there for the programs that lost nothing else
+  def test_programs_of_a_schedule_without_users_stay
+    vav
+    schedule = OpenStudio::Model::ScheduleConstant.new(@model)
+    manager = OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule)
+    manager.addToNode(@model.getAirLoopHVACs.first.supplyOutletNode)
+    pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
+    OpenStudio::Model::EnergyManagementSystemActuator.new(pump, 'Pump', 'Pump Mass Flow Rate').setName('Pump_Act')
+    OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Constant', 'Schedule Value').setName('Schedule_Act')
+    sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Schedule Value')
+    sensor.setName('Schedule_Sensor')
+    sensor.setKeyName(schedule.handle.to_s)
+    OpenStudio::Model::EnergyManagementSystemGlobalVariable.new(@model, 'Shared')
+    bodies = { 'Reader' => 'SET Pump_Act = Schedule_Sensor', 'Giver' => 'SET Shared = Schedule_Sensor', 'Taker' => 'SET Pump_Act = Shared', 'Setter' => 'SET Schedule_Act = 1' }
+    bodies.each do |name, body|
+      program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+      program.setName(name)
+      program.setBody(body)
+    end
+    # one that also uses something the retrofit removes
+    fan_sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Fan Electricity Rate')
+    fan_sensor.setName('Fan_Sensor')
+    fan_sensor.setKeyName(@model.getFanVariableVolumes.first.handle.to_s)
+    program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+    program.setName('Fan_Setter')
+    program.setBody('SET Schedule_Act = Fan_Sensor')
+
+    retrofit({ operation: 'remove', select: { what: 'air_loop' } }, strict: false)
+    assert_empty(manager.sources.to_a + @model.getSetpointManagerScheduleds.select { |other| other.schedule.handle == schedule.handle })
+    assert_equal(bodies.keys.sort, names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Pump_Act', 'Schedule_Act'], names(@model.getEnergyManagementSystemActuators), 'another program sets the schedule too')
+    assert_equal(['Schedule_Sensor'], names(@model.getEnergyManagementSystemSensors))
+  end
+
+  # a program that also sets the schedule of something that stays has lost nothing
+  def test_a_program_of_the_schedules_of_two_loops_stays_when_one_goes
+    vav
+    schedules = { select({ what: 'air_loop' }).first => 'Air_Act', plant('hot_water') => 'Water_Act' }.map do |loop, name|
+      schedule = OpenStudio::Model::ScheduleConstant.new(@model)
+      OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule).addToNode(loop.supplyOutletNode)
+      OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Constant', 'Schedule Value').setName(name)
+      schedule
+    end
+    program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+    program.setName('Both')
+    program.setBody("SET Air_Act = 13\nSET Water_Act = 60")
+    retrofit({ operation: 'remove', select: { what: 'air_loop' } }, strict: false)
+    assert_equal(['Both'], names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Air_Act', 'Water_Act'], names(@model.getEnergyManagementSystemActuators))
+    assert(schedules.all? { |schedule| @model.getSchedule(schedule.handle).is_initialized })
+  end
+
+  def test_a_program_of_a_schedule_goes_with_all_that_used_the_schedule
+    vav
+    loop = @model.getAirLoopHVACs.first
+    schedule = OpenStudio::Model::ScheduleRuleset.new(@model, 13.0)
+    schedule.setName('Supply Setpoint')
+    OpenStudio::Model::ScheduleRule.new(schedule)
+    OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule).addToNode(loop.supplyOutletNode)
+    OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Year', 'Schedule Value').setName('Setpoint_Act')
+    sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Fan Electricity Rate')
+    sensor.setName('Fan_Sensor')
+    sensor.setKeyName(@model.getFanVariableVolumes.first.handle.to_s)
+    program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+    program.setName('Setpoint_Program')
+    program.setBody('SET Setpoint_Act = Fan_Sensor')
+
+    # the schedule is in use as long as the air loop is there
+    fan_swap = { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+    assert_includes(refused(fan_swap), "program 'Setpoint_Program' uses Fan_Sensor")
+
+    # and as long as anything else uses it
+    other = OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule)
+    assert_includes(refused({ operation: 'remove', select: { what: 'air_loop' } }), "program 'Setpoint_Program' uses Fan_Sensor")
+
+    other.remove
+    retrofit({ operation: 'remove', select: { what: 'air_loop' } }, strict: false)
+    assert(@model.getSchedule(schedule.handle).is_initialized)
+    assert_empty(@model.getEnergyManagementSystemPrograms)
+    assert_empty(@model.getEnergyManagementSystemActuators)
+    assert_empty(@model.getEnergyManagementSystemSensors)
+  end
+
+  def test_ems_that_had_lost_its_object_before_a_retrofit_is_left_alone
+    fan_swap = ems_of_fan_and_pump { |body| body }
+    sensor = @model.getEnergyManagementSystemSensorByName('Outdoor_Sensor').get
+    sensor.setKeyName("{#{'0' * 8}-0000-0000-0000-#{'0' * 12}}")
+    retrofit(fan_swap)
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
   end
 
   # ---- replace ----
