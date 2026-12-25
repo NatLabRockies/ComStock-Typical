@@ -1078,8 +1078,8 @@ former, and removes the preset's other two; `cooling_cap_ft_boundary` and `cooli
 with it for the latter, and are refused without it. The same goes for `cooling_eir_fplr` and
 `cooling_eir_fplr_high`, for part load ratios above 1. The operating limits (`min_oa_temp_*`,
 `max_oa_temp_*`, `min_plr`), what happens at a change to heat recovery (`heat_recovery_transition`)
-and the size of the refrigerant pipes (`equivalent_pipe_length_*`, `vertical_pipe_height_*`) have
-keys as well. A terminal takes a `supplemental_heating_coil`.
+and the size of the refrigerant pipes (`equivalent_pipe_length_*`, and `vertical_pipe_height_*`, which
+is negative for a unit above its terminals) have keys as well. A terminal takes a `supplemental_heating_coil`.
 
 Not every set is packaged: a type may have an empty `sets` object in `curve_sets.json`, to which
 sets can be added. A `curve_type` the data does not hold for the component's type logs a warning

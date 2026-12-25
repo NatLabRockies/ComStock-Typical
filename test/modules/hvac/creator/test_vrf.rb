@@ -110,6 +110,26 @@ class TestHVACCreatorVRF < Minitest::Test
     assert_match(/gives heating_eir_fplr_high without heating_eir_fplr/, error.message)
   end
 
+  # the least and the most there can be are taken, and what is beyond them is refused, by the schema too.
+  # A unit above its terminals has a negative height
+  def test_values_that_cannot_be_meant_are_refused
+    transition = ->(key, value) { { heat_recovery_transition: { key => value } } }
+    good = [{ min_plr: 0.0 }, { min_plr: 1.0 }, { equivalent_pipe_length_m: 0.0 }, { vertical_pipe_height_m: -12.0 }, transition.call(:cooling_cap_fraction, 0.0),
+            transition.call(:heating_energy_fraction, 1.2), transition.call(:cooling_cap_time_constant_hr, 0.0)]
+    bad = { { min_plr: -0.1 } => /'min_plr' must be from 0 to 1/, { min_plr: 1.1 } => /'min_plr' must be from 0 to 1/,
+            { equivalent_pipe_length_m: -1.0 } => /pipe length must not be negative/, { equivalent_pipe_length_ft: -1.0 } => /pipe length must not be negative/,
+            { cooling_cap_ft_high: 'A' } => /without cooling_cap_ft and cooling_cap_ft_boundary/, { heating_eir_ft_boundary: 'A' } => /without heating_eir_ft and heating_eir_ft_high/,
+            { cooling_eir_fplr_high: 'A' } => /without cooling_eir_fplr/ }
+    %w[cooling heating].product(%w[cap_fraction cap_time_constant_hr energy_fraction energy_time_constant_hr]).each do |mode, what|
+      bad[transition.call(:"#{mode}_#{what}", -0.1)] = /#{mode}_#{what} must not be negative/
+    end
+    good.each_with_index { |keys, i| assert(@vrf.build({ name: "VRF-#{i}", **keys }, @ctx), keys) }
+    bad.each_with_index { |(keys, message), i| assert_match(message, assert_raises(ArgumentError, keys) { @vrf.build({ name: "Bad #{i}", **keys }, @ctx) }.message) }
+    skip('json_schemer is not installed') if OpenstudioStandards::HVAC::Validation.schema_errors({}).nil?
+    good.each { |keys| assert_empty(OpenstudioStandards::HVAC::Validation.schema_errors({ vrf_info: [{ name: 'VRF', **keys }] }), keys) }
+    bad.each_key { |keys| refute_empty(OpenstudioStandards::HVAC::Validation.schema_errors({ vrf_info: [{ name: 'VRF', **keys }] }), keys) }
+  end
+
   def test_settings_of_the_condensing_unit
     unit = @vrf.build({ name: 'VRF-1', max_oa_temp_cooling_c: 43.0, max_oa_temp_heating_f: 86.0, max_oa_temp_hr_c: 20.0, min_plr: 0.3,
                         equivalent_pipe_length_m: 50.0, vertical_pipe_height_ft: 10.0, heating_curve_oa_temp_type: 'DryBulbTemperature',

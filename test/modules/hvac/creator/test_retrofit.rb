@@ -846,8 +846,14 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_in_delta(321.0, wheel.nominalElectricPower)
     effectiveness = change(wheels, { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', sens_eff_heat_100: 0.8 })
     assert_match(/'sens_eff_heat_100' of a HeatExchangerAirToAirSensibleAndLatent cannot be changed in place/, refused(effectiveness, strict: false))
+    # nor can the curves of effectiveness over air flow
+    curve = { type: 'Linear', coefficients: [1.2, -0.2], min_x: 0.0, max_x: 1.0 }
+    curves = %i[sens_eff_heat_ff lat_eff_heat_ff sens_eff_cool_ff lat_eff_cool_ff].map do |key|
+      change(wheels, { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', key => curve })
+    end
+    curves.each { |spec| assert_match(/'\w+_ff' of a HeatExchangerAirToAirSensibleAndLatent cannot be changed in place/, refused(spec, strict: false)) }
     skip('json_schemer is not installed') if HVAC::Validation.schema_errors({}).nil?
-    refute_empty(HVAC::Validation.schema_errors({ retrofit_info: [effectiveness] }))
+    [effectiveness, *curves].each { |spec| refute_empty(HVAC::Validation.schema_errors({ retrofit_info: [spec] })) }
     assert_empty(HVAC::Validation.schema_errors({ retrofit_info: [change(wheels, { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', nom_elec_power_w: 1.0 })] }))
   end
 

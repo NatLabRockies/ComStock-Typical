@@ -115,7 +115,11 @@ module OpenstudioStandards
         checked(unit).setMaximumOutdoorTemperatureinHeatingMode(max_heating) unless max_heating.nil?
         max_recovery = Quantities.resolve(spec, 'max_oa_temp_hr', :temperature)
         checked(unit).setMaximumOutdoorTemperatureinHeatRecoveryMode(max_recovery) unless max_recovery.nil?
-        checked(unit).setMinimumHeatPumpPartLoadRatio(spec[:min_plr]) if spec[:min_plr]
+        unless spec[:min_plr].nil?
+          raise ArgumentError, "VRF condensing unit '#{unit.name}': 'min_plr' must be from 0 to 1, not #{spec[:min_plr]}" unless spec[:min_plr].between?(0, 1)
+
+          checked(unit).setMinimumHeatPumpPartLoadRatio(spec[:min_plr])
+        end
         nil
       end
 
@@ -180,7 +184,11 @@ module OpenstudioStandards
       # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
       # @param spec [Hash] the heat_recovery_transition of a vrfSystem spec
       # @return [void]
+      # @raise [ArgumentError] when a fraction or a time constant is negative. A fraction can be above 1
       def self.apply_vrf_heat_recovery(unit, spec)
+        negative = spec.select { |_, value| value.is_a?(Numeric) && value.negative? }
+        raise ArgumentError, "VRF condensing unit '#{unit.name}': heat_recovery_transition #{negative.keys.join(' and ')} must not be negative" unless negative.empty?
+
         checked(unit).setInitialHeatRecoveryCoolingCapacityFraction(spec[:cooling_cap_fraction]) if spec[:cooling_cap_fraction]
         checked(unit).setHeatRecoveryCoolingCapacityTimeConstant(spec[:cooling_cap_time_constant_hr]) if spec[:cooling_cap_time_constant_hr]
         checked(unit).setInitialHeatRecoveryCoolingEnergyFraction(spec[:cooling_energy_fraction]) if spec[:cooling_energy_fraction]
@@ -193,13 +201,17 @@ module OpenstudioStandards
       end
 
       # Apply the length and height of the refrigerant pipes, which the capacity is corrected for.
+      # The height is negative for a unit above its terminals.
       #
       # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
       # @param spec [Hash] the vrfSystem spec
       # @return [void]
+      # @raise [ArgumentError] when the length is negative
       def self.apply_vrf_piping(unit, spec)
         length = Quantities.resolve(spec, 'equivalent_pipe_length', :length)
         unless length.nil?
+          raise ArgumentError, "VRF condensing unit '#{unit.name}': the equivalent pipe length must not be negative" if length.negative?
+
           checked(unit, 'equivalent_pipe_length').setEquivalentPipingLengthusedforPipingCorrectionFactorinCoolingMode(length)
           checked(unit, 'equivalent_pipe_length').setEquivalentPipingLengthusedforPipingCorrectionFactorinHeatingMode(length)
         end

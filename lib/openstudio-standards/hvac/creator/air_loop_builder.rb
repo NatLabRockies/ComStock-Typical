@@ -181,7 +181,12 @@ module OpenstudioStandards
           checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
         end
         apply_supply_airflow(air_loop, design, clear_nulls)
-        checked(air_loop).setDesignReturnAirFlowFractionofSupplyAirFlow(design[:des_return_airflow_frac]) unless design[:des_return_airflow_frac].nil?
+        return_fraction = design[:des_return_airflow_frac]
+        unless return_fraction.nil?
+          raise ArgumentError, "'des_return_airflow_frac' must be from 0 to 1, not #{return_fraction}" unless return_fraction.between?(0, 1)
+
+          checked(air_loop).setDesignReturnAirFlowFractionofSupplyAirFlow(return_fraction)
+        end
         apply_sizing_fields(air_loop, design)
         nil
       end

@@ -745,6 +745,18 @@
     "vrfSystem": {
       "type": "object",
       "required": ["name"],
+      "dependentRequired": {
+        "cooling_cap_ft_boundary": ["cooling_cap_ft", "cooling_cap_ft_high"],
+        "cooling_cap_ft_high": ["cooling_cap_ft", "cooling_cap_ft_boundary"],
+        "cooling_eir_ft_boundary": ["cooling_eir_ft", "cooling_eir_ft_high"],
+        "cooling_eir_ft_high": ["cooling_eir_ft", "cooling_eir_ft_boundary"],
+        "cooling_eir_fplr_high": ["cooling_eir_fplr"],
+        "heating_cap_ft_boundary": ["heating_cap_ft", "heating_cap_ft_high"],
+        "heating_cap_ft_high": ["heating_cap_ft", "heating_cap_ft_boundary"],
+        "heating_eir_ft_boundary": ["heating_eir_ft", "heating_eir_ft_high"],
+        "heating_eir_ft_high": ["heating_eir_ft", "heating_eir_ft_boundary"],
+        "heating_eir_fplr_high": ["heating_eir_fplr"]
+      },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
@@ -772,24 +784,24 @@
         "max_oa_temp_heating_c": { "type": "number" },
         "max_oa_temp_hr_f": { "type": "number", "description": "Maximum outdoor temperature in heat recovery mode (F)" },
         "max_oa_temp_hr_c": { "type": "number" },
-        "min_plr": { "type": "number", "minimum": 0, "description": "Part load ratio below which the compressor cycles" },
-        "equivalent_pipe_length_ft": { "type": "number", "description": "Equivalent length of the refrigerant pipe to the farthest terminal, which the cooling and the heating capacity are corrected for (ft)" },
-        "equivalent_pipe_length_m": { "type": "number" },
-        "vertical_pipe_height_ft": { "type": "number", "description": "Vertical height the capacity is corrected for: between the highest and the lowest terminal, says EnergyPlus (ft)" },
+        "min_plr": { "type": "number", "minimum": 0, "maximum": 1, "description": "Part load ratio below which the compressor cycles" },
+        "equivalent_pipe_length_ft": { "type": "number", "minimum": 0, "description": "Equivalent length of the refrigerant pipe to the farthest terminal, which the cooling and the heating capacity are corrected for (ft)" },
+        "equivalent_pipe_length_m": { "type": "number", "minimum": 0 },
+        "vertical_pipe_height_ft": { "type": "number", "description": "Height the capacity is corrected for: how far the highest terminal is above the outdoor unit, less how far the lowest one is below it. Negative for a unit above its terminals (ft)" },
         "vertical_pipe_height_m": { "type": "number" },
         "heat_recovery_transition": {
           "type": "object",
           "unevaluatedProperties": false,
           "description": "The time after the unit changes to or from heat recovery: what it starts with, over what it has in steady state, and the time constant it gets there with",
           "properties": {
-            "cooling_cap_fraction": { "type": "number", "description": "Cooling capacity to start with, over that in steady state" },
-            "cooling_cap_time_constant_hr": { "type": "number", "description": "Time constant of the cooling capacity (h)" },
-            "cooling_energy_fraction": { "type": "number", "description": "Cooling energy use to start with, over that in steady state" },
-            "cooling_energy_time_constant_hr": { "type": "number", "description": "Time constant of the cooling energy use (h)" },
-            "heating_cap_fraction": { "type": "number", "description": "Heating capacity to start with, over that in steady state" },
-            "heating_cap_time_constant_hr": { "type": "number", "description": "Time constant of the heating capacity (h)" },
-            "heating_energy_fraction": { "type": "number", "description": "Heating energy use to start with, over that in steady state" },
-            "heating_energy_time_constant_hr": { "type": "number", "description": "Time constant of the heating energy use (h)" }
+            "cooling_cap_fraction": { "type": "number", "minimum": 0, "description": "Cooling capacity to start with, over that in steady state" },
+            "cooling_cap_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the cooling capacity (h)" },
+            "cooling_energy_fraction": { "type": "number", "minimum": 0, "description": "Cooling energy use to start with, over that in steady state" },
+            "cooling_energy_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the cooling energy use (h)" },
+            "heating_cap_fraction": { "type": "number", "minimum": 0, "description": "Heating capacity to start with, over that in steady state" },
+            "heating_cap_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the heating capacity (h)" },
+            "heating_energy_fraction": { "type": "number", "minimum": 0, "description": "Heating energy use to start with, over that in steady state" },
+            "heating_energy_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the heating energy use (h)" }
           }
         },
         "heating_curve_oa_temp_type": { "type": "string", "enum": ["DryBulbTemperature", "WetBulbTemperature"], "description": "Outdoor temperature the heating curves of temperature are functions of" },
@@ -1087,7 +1099,7 @@
                   "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "HeatExchangerAirToAirSensibleAndLatent", "FanVariableVolume"] } },
                   "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] },
                   "if": { "properties": { "obj_type": { "const": "HeatExchangerAirToAirSensibleAndLatent" } } },
-                  "then": { "not": { "anyOf": [{ "required": ["sens_eff_cool_100"] }, { "required": ["sens_eff_heat_100"] }, { "required": ["sens_eff_cool_75"] }, { "required": ["sens_eff_heat_75"] }, { "required": ["lat_eff_cool_100"] }, { "required": ["lat_eff_heat_100"] }, { "required": ["lat_eff_cool_75"] }, { "required": ["lat_eff_heat_75"] }, { "required": ["eff_max_flow_frac"] }] } }
+                  "then": { "not": { "anyOf": [{ "required": ["sens_eff_cool_100"] }, { "required": ["sens_eff_heat_100"] }, { "required": ["sens_eff_cool_75"] }, { "required": ["sens_eff_heat_75"] }, { "required": ["lat_eff_cool_100"] }, { "required": ["lat_eff_heat_100"] }, { "required": ["lat_eff_cool_75"] }, { "required": ["lat_eff_heat_75"] }, { "required": ["sens_eff_cool_ff"] }, { "required": ["sens_eff_heat_ff"] }, { "required": ["lat_eff_cool_ff"] }, { "required": ["lat_eff_heat_ff"] }, { "required": ["eff_max_flow_frac"] }] } }
                 }
               }
             },

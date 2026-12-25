@@ -155,6 +155,10 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     assert_in_delta(1.0, build_air_loop(design_info: { des_cool_sat_f: 55.0 }).designReturnAirFlowFractionofSupplyAirFlow, 1e-9)
     assert_in_delta(0.9, build_air_loop(name: 'AHU-2', design_info: { des_return_airflow_frac: 0.9 }).designReturnAirFlowFractionofSupplyAirFlow, 1e-9)
     assert_in_delta(0.0, build_air_loop(name: 'AHU-3', design_info: { des_return_airflow_frac: 0.0 }).designReturnAirFlowFractionofSupplyAirFlow, 1e-9)
+    [-0.1, 1.1].each do |fraction|
+      error = assert_raises(ArgumentError) { build_air_loop(name: "AHU #{fraction}", design_info: { des_return_airflow_frac: fraction }) }
+      assert_match(/'des_return_airflow_frac' must be from 0 to 1, not #{fraction}/, error.message)
+    end
   end
 
   def test_design_info_rejected_choice_raises
