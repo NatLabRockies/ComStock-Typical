@@ -20,7 +20,7 @@ module OpenstudioStandards
     # no mention of the object, is reported the same way.
     module CheckedSetters
       # The calls a {CheckedSetter} forwards: setters, connection calls, and their dynamic forms.
-      CHECKED_CALL = /\A(?:(?:set|add)[A-Z]\w*|public_send|send)\z/.freeze
+      CHECKED_CALL = /\A(?:(?:set|add|multiAdd)[A-Z]\w*|public_send|send)\z/.freeze
 
       # Wrap an object so the next setter or connection call on it raises if OpenStudio refuses it.
       #

@@ -188,6 +188,33 @@ class TestHVACCreatorEquipmentKeysTakeEffect < Minitest::Test
     assert_in_delta(OpenStudio.convert(9.0, 'gal/min', 'm^3/s').get, value(heating.ratedWaterFlowRate), 1e-12)
   end
 
+  def test_water_to_air_coils_take_their_curves_and_rated_temperatures
+    table = lambda do |name, variables|
+      { name: name, type: 'TableLookup', independent_variables: Array.new(variables) { { values: [0.9, 1.1] } }, output_values: Array.new(2**variables) { |i| i + 1.0 } }
+    end
+    # a curve of the spec's curves section, and curves given in place
+    @hvac::Coefficients.build_named_curve(@ctx, table.call('Shared', 4))
+    cooling = build({ obj_type: 'CoilCoolingWaterToAirHeatPump', name: 'CC', curve_type: 'Default', total_cap_curve: 'Shared', sens_cap_curve: table.call('Sensible', 5), power_curve: table.call('Power', 4),
+                      rated_eat_db_c: 27.0, rated_eat_wb_f: 66.2, rated_ewt_c: 24.0 }).to_CoilCoolingWaterToAirHeatPumpEquationFit.get
+    assert_equal(%w[Shared Sensible Power], [cooling.totalCoolingCapacityCurve, cooling.sensibleCoolingCapacityCurve, cooling.coolingPowerConsumptionCurve].map(&:nameString))
+    assert_in_delta(27.0, cooling.ratedEnteringAirDryBulbTemperature, 1e-9)
+    assert_in_delta(19.0, cooling.ratedEnteringAirWetBulbTemperature, 1e-9)
+    assert_in_delta(24.0, cooling.ratedEnteringWaterTemperature, 1e-9)
+    heating = build({ obj_type: 'CoilHeatingWaterToAirHeatPump', name: 'HC', cap_curve: 'Shared', power_curve: table.call('Heating Power', 4), rated_eat_db_f: 68.0, rated_ewt_c: 1.0 }).to_CoilHeatingWaterToAirHeatPumpEquationFit.get
+    assert_equal(['Shared', 'Heating Power'], [heating.heatingCapacityCurve, heating.heatingPowerConsumptionCurve].map(&:nameString))
+    assert_equal(cooling.totalCoolingCapacityCurve, heating.heatingCapacityCurve)
+    assert_in_delta(20.0, heating.ratedEnteringAirDryBulbTemperature, 1e-9)
+    assert_in_delta(1.0, heating.ratedEnteringWaterTemperature, 1e-9)
+    # what the spec leaves out stays
+    defaults = OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit.new(@model)
+    bare = build({ obj_type: 'CoilCoolingWaterToAirHeatPump', name: 'Bare' }).to_CoilCoolingWaterToAirHeatPumpEquationFit.get
+    assert_in_delta(defaults.ratedEnteringWaterTemperature, bare.ratedEnteringWaterTemperature, 1e-9)
+    assert_equal(defaults.totalCoolingCapacityCurve.iddObjectType, bare.totalCoolingCapacityCurve.iddObjectType)
+    # a curve of the wrong number of variables is refused by its key
+    error = assert_raises(ArgumentError) { build({ obj_type: 'CoilCoolingWaterToAirHeatPump', name: 'Wrong', sens_cap_curve: { type: 'Linear', coefficients: [1.0, 0.0] } }) }
+    assert_match(/sens_cap_curve|setSensibleCoolingCapacityCurve/, error.message)
+  end
+
   # --- DX coils ---
 
   def test_multi_speed_dx_stages_take_fan_power_and_latent_degradation

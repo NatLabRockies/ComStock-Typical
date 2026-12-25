@@ -66,6 +66,16 @@ class TestHVACCreatorAirLoopBuilder < Minitest::Test
     assert_in_delta(12.78, air_loop.sizingSystem.centralCoolingDesignSupplyAirTemperature, 0.05)
   end
 
+  # OpenStudio sizes a new air loop for outdoor air only, unless it is told not to
+  def test_sizing_for_outdoor_air_only
+    read = ->(sizing) { [sizing.allOutdoorAirinCooling, sizing.allOutdoorAirinHeating] }
+    build = ->(name, design) { read.call(@builder.build({ name: name, design_info: design }, @ctx).sizingSystem) }
+    assert_equal([true, true], build.call('As OpenStudio has it', { des_cool_sat_c: 12.8 }))
+    assert_equal([false, false], build.call('Mixed air', { all_oa_in_cooling: false, all_oa_in_heating: false }))
+    assert_equal([true, false], build.call('Cooling only', { all_oa_in_cooling: true, all_oa_in_heating: false }))
+    assert_equal([false, true], build.call('Standard sizing', { use_standard_sizing: true, all_oa_in_cooling: false, all_oa_in_heating: true }))
+  end
+
   def test_unitary_on_supply_side
     air_loop = @builder.build(psz_spec, @ctx)
     unitaries = air_loop.supplyComponents.select { |c| c.to_AirLoopHVACUnitarySystem.is_initialized }
@@ -166,6 +176,21 @@ class TestHVACCreatorAirLoopBuilder < Minitest::Test
     preheat_outlet = preheat.to_StraightComponent.get.outletModelObject.get.to_Node.get
     assert_equal(1, preheat_outlet.setpointManagers.count { |m| m.to_SetpointManagerScheduled.is_initialized })
     assert_equal(0, air_loop.supplyOutletNode.setpointManagers.count { |m| m.to_SetpointManagerScheduled.is_initialized })
+  end
+
+  # a setpoint manager listed among the components goes where its spm_node says, and on the outlet of the loop without one
+  def test_spm_node_of_a_setpoint_manager_among_the_components
+    air_loop = @builder.build({ name: 'AHU',
+                                supply_components: [
+                                  { obj_type: 'CoilHeatingElectric', name: 'Preheat', efficiency: 0.95 },
+                                  { obj_type: 'FanConstantVolume', name: 'SF' },
+                                  { spm_type: 'Scheduled', name: 'Supply SPM', spm_temp_f: 55.0 },
+                                  { spm_type: 'Scheduled', name: 'Preheat SPM', spm_temp_f: 50.0, spm_node: 'Preheat' }
+                                ] }, @ctx)
+    preheat = @model.getCoilHeatingElectricByName('Preheat').get
+    assert_in_delta(0.95, preheat.efficiency, 1e-9)
+    assert_equal(['Preheat SPM'], preheat.outletModelObject.get.to_Node.get.setpointManagers.map(&:nameString))
+    assert_equal(['Supply SPM'], air_loop.supplyOutletNode.setpointManagers.map(&:nameString))
   end
 
   def test_supply_components_airflow_order

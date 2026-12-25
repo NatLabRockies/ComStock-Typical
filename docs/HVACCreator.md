@@ -1097,7 +1097,9 @@ Performance curves can also be given directly:
 ```
 
 By default a setpoint manager is placed on its loop's supply outlet node. `spm_node` places it
-elsewhere, naming the component whose outlet it should sit on. A `FollowSystemNode` manager
+elsewhere, naming the component whose outlet it should sit on. That goes for one listed among an air
+loop's `supply_components` too, after that component, so that `add_to` can give a loop a coil and its setpoint
+manager. A `FollowSystemNode` manager
 follows the node its `reference_node` names: a plant or air loop (its supply outlet node) or a
 component on a loop (its outlet node), which must be built before the loop the manager is on.
 
@@ -1131,6 +1133,11 @@ A `GroundHeatExchangerVertical` is a borefield that other software has designed:
 its boreholes, its pipes and grout, the ground, and its `g_functions` as pairs of ln(t/ts) and a value, with the
 `g_function_reference_ratio` they are for. It leaves the fluid of its loop as it is, where OpenStudio by
 itself makes that water.
+
+A `CoilCoolingWaterToAirHeatPump` takes the data of a catalog as `total_cap_curve`, `sens_cap_curve` and
+`power_curve`, and a `CoilHeatingWaterToAirHeatPump` as `cap_curve` and `power_curve`. EnergyPlus looks them up at
+temperatures in K over 283.15 and at flows over the rated ones. `rated_eat_db_*`, `rated_eat_wb_*` and
+`rated_ewt_*` are the temperatures the capacities and `rated_cop` are for.
 
 To build a single component without a whole spec, for example in a measure, use
 `build_component`. Names in the component spec resolve against the model:
@@ -1184,6 +1191,10 @@ A **heat and cool VAV terminal** (`AirTerminalSingleDuctVAVHeatAndCoolNoReheat` 
 `AirTerminalSingleDuctVAVHeatAndCoolReheat`) opens its damper from the minimum for heating as it does
 for cooling, as on a variable speed heat pump rooftop unit. Of the `vav` block it takes
 `min_flow_frac`, `min_turndown_schedule` and, with reheat, `max_reheat_air_temp_*`.
+
+A terminal takes its zone off the air loops the zone is on. With `keep_air_loops: true` in the zone's
+entry the zone stays on them too, as one does that has a dedicated outdoor air system beside its own
+packaged unit.
 
 ## Low temperature radiant systems
 

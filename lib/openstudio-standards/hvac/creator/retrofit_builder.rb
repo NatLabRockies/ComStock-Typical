@@ -37,7 +37,7 @@ module OpenstudioStandards
       ADD_KEYS = {
         'air_loop' => %i[supply_components supply_inlet_components oa_components relief_components return_components before after],
         'plant_loop' => %i[supply_components before after supply_inlet_components supply_branches supply_outlet_components demand_components demand_inlet_components],
-        'zone' => %i[air_loop_name air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]
+        'zone' => %i[air_loop_name keep_air_loops air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]
       }.freeze
 
       # What a +replace+ puts one new component (or list) in the place of: each component selected, or

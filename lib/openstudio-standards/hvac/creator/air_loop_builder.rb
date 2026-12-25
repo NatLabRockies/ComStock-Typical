@@ -177,8 +177,8 @@ module OpenstudioStandards
           if design.key?(:min_sys_airflow_ratio)
             OpenstudioStandards::HVAC.set_air_loop_system_sizing_heating_airflow_ratio(sizing, design[:min_sys_airflow_ratio])
           end
-          checked(sizing).setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-          checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
+          checked(sizing).setAllOutdoorAirinCooling(design[:all_oa_in_cooling]) unless design[:all_oa_in_cooling].nil?
+          checked(sizing).setAllOutdoorAirinHeating(design[:all_oa_in_heating]) unless design[:all_oa_in_heating].nil?
         end
         apply_supply_airflow(air_loop, design, clear_nulls)
         return_fraction = design[:des_return_airflow_frac]
@@ -259,8 +259,8 @@ module OpenstudioStandards
                                                                      sizing_option: design[:sizing_option] || 'Coincident')
         # all_outdoor_air applies on top of the standard defaults, as it does without them
         apply_all_outdoor_air(sizing) if design[:all_outdoor_air]
-        checked(sizing).setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-        checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
+        checked(sizing).setAllOutdoorAirinCooling(design[:all_oa_in_cooling]) unless design[:all_oa_in_cooling].nil?
+        checked(sizing).setAllOutdoorAirinHeating(design[:all_oa_in_heating]) unless design[:all_oa_in_heating].nil?
         nil
       end
 
@@ -293,7 +293,7 @@ module OpenstudioStandards
       # added at the supply outlet node in list order, so the first entry ends up nearest the
       # mixed-air inlet and the last nearest the discharge. On a DualDuct loop a component's +branch+
       # index selects which of the two supply outlet nodes it is placed on. Inline setpoint managers
-      # are placed on the same node.
+      # are placed on the same node, or where their +spm_node+ says.
       #
       # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
       # @param specs [Array<Hash>] the supply component (or setpoint manager) specs
@@ -305,7 +305,7 @@ module OpenstudioStandards
           entry = ComponentFactory.symbolize(raw)
           node = supply_node(air_loop, entry, dual_duct)
           if entry[:spm_type]
-            checked(SetpointManagerFactory.build(entry, context)).addToNode(node)
+            SetpointManagerFactory.place(SetpointManagerFactory.build(entry, context), entry, air_loop, node, context)
           else
             checked(ComponentFactory.build(entry, context)).addToNode(node)
           end
