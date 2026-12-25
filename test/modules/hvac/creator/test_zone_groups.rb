@@ -192,33 +192,35 @@ class TestHVACCreatorZoneGroups < Minitest::Test
     air_flow_cfm air_flow_m3s basin_heater_capacity_w capacity_btuh capacity_gj capacity_w chw_flow_gpm chw_flow_m3s
     clg_min_airflow_cfm clg_min_airflow_m3s
     cooling_cap_sens_btuh cooling_cap_sens_w cooling_cap_total_btuh cooling_cap_total_w cooling_cfm cooling_m3s
-    crankcase_heater_capacity_w cw_flow_gpm cw_flow_m3s design_air_flow_cfm design_air_flow_m3s design_flow_cfm design_flow_m3s
+    crankcase_heater_capacity_w cw_flow_gpm cw_flow_m3s demand_flow_gpm demand_flow_m3s design_air_flow_cfm
+    design_air_flow_m3s design_flow_cfm design_flow_gpm design_flow_m3s
     design_high_fan_speed_air_flow_cfm design_high_fan_speed_air_flow_m3s design_low_fan_speed_air_flow_cfm
     design_low_fan_speed_air_flow_m3s design_water_flow_gpm design_water_flow_m3s exhaust_flow_cfm exhaust_flow_m3s fan_power_w
     flow_cfm flow_m3s heat_flow_cfm heat_flow_m3s heater_w heating_cap_btuh heating_cap_w heating_cfm heating_m3s
     hs_rated_capacity_btuh hs_rated_capacity_w load_flow_gpm load_flow_m3s ls_rated_capacity_btuh ls_rated_capacity_w
     max_airflow_cfm max_airflow_m3s max_elec_w max_hw_flow_gpm max_hw_flow_m3s max_primary_airflow_cfm max_primary_airflow_m3s
     max_secondary_airflow_cfm max_secondary_airflow_m3s max_supply_airflow_cfm max_supply_airflow_m3s min_airflow_cfm
-    min_airflow_m3s min_hw_flow_gpm min_hw_flow_m3s min_primary_airflow_cfm min_primary_airflow_m3s no_load_cfm no_load_m3s
+    min_airflow_m3s min_flow_gpm min_flow_m3s min_hw_flow_gpm min_hw_flow_m3s min_primary_airflow_cfm min_primary_airflow_m3s no_load_cfm no_load_m3s
     nom_elec_power_w nom_flow_cfm nom_flow_m3s oa_airflow_cfm oa_airflow_m3s oa_cooling_cfm oa_cooling_m3s oa_heating_cfm
     oa_heating_m3s oa_no_load_cfm oa_no_load_m3s pump_flow_gpm pump_flow_m3s pump_power_w rated_airflow_cfm rated_airflow_m3s
     rated_capacity_btuh rated_capacity_m3s rated_capacity_w rated_power_w rated_total_capacity_btuh rated_total_capacity_w
     ref_cap_btuh ref_cap_w ref_load_flow_gpm ref_load_flow_m3s ref_power_w ref_src_flow_gpm ref_src_flow_m3s sa_cfm sa_m3s
     source_flow_gpm source_flow_m3s spray_water_flow_gpm spray_water_flow_m3s supply_air_flow_cfm supply_air_flow_m3s
-    supply_flow_cfm supply_flow_m3s ua_ip ua_si water_flow_gpm water_flow_m3s water_pump_power_w
+    supply_flow_cfm supply_flow_gpm supply_flow_m3s ua_ip ua_si water_flow_gpm water_flow_m3s water_pump_power_w
   ].freeze
 
-  # Numbers with a flow, capacity or power in their unit that are a rate, and so not split.
+  # Numbers with a flow, capacity or power in their unit that are a rate or a property of a material, and so not split.
   RATES = %w[
     clg_min_airflow_per_area_cfm_per_ft2 clg_min_airflow_per_area_m3s_per_m2
-    evap_fan_power_2017_w_per_m3s evap_fan_power_w_per_m3s flow_per_area_m3s supply_fan_power_2017_w_per_m3s
+    evap_fan_power_2017_w_per_m3s evap_fan_power_w_per_m3s flow_per_area_m3s ground_conductivity_w_per_mk
+    grout_conductivity_w_per_mk pipe_conductivity_w_per_mk supply_fan_power_2017_w_per_m3s
     supply_fan_power_w_per_m3s vent_per_area_m3s_m2 vent_per_occupant_m3s w_per_cfm w_per_gpm
   ].freeze
 
   # Keys ending in name that refer to something the entry does not make.
   REFERENCES = %w[
-    air_loop_name availability_sch_name balanced_exhaust_fraction_sch_name chilled_water_loop_name condenser_loop_name
-    control_zone_name cool_avail_sch_name cooling_control_temp_sch_name cu_name dehumidifying_sch_name design_oa_name
+    air_loop_name air_temp_sch_name air_velocity_sch_name availability_sch_name balanced_exhaust_fraction_sch_name chilled_water_loop_name condenser_loop_name
+    construction_name control_zone_name cool_avail_sch_name cooling_control_temp_sch_name cu_name dehumidifying_sch_name design_oa_name
     flow_fraction_sch_name heat_avail_sch_name heating_control_temp_sch_name heating_setpoint_sch_name hot_water_loop_name
     humidifying_sch_name op_mode_sch_name plant_loop_name sch_name schedule_name source_temp_schedule_name steam_loop_name
     zone_name
