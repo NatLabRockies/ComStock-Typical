@@ -723,12 +723,37 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_in_delta(1234.0, tower.designFanPower.get)
   end
 
+  def test_change_the_supply_fan_of_an_air_loop
+    vav
+    fan = @model.getFanVariableVolumes.first
+    fan.setMaximumFlowRate(4.2)
+    fan.setFanPowerMinimumFlowRateInputMethod('Fraction')
+    fan.setFanPowerMinimumFlowFraction(0.33)
+    other = OpenStudio::Model::FanVariableVolume.new(@model)
+    before = other.to_s
+    kept = ->(object) { object.to_s.lines.grep_v(/Fan Power Coefficient/) }
+    rest = kept.call(fan)
+    loop = { what: 'air_loop', name: fan.airLoopHVAC.get.nameString }
+    retrofit(change({ what: 'component', type: 'FanVariableVolume', of: loop }, { obj_type: 'FanVariableVolume', fan_power_coefficients: [0.1, 0.2, 0.3, 0.4, 0.0] }))
+    assert_equal([0.1, 0.2, 0.3, 0.4, 0.0], (1..5).map { |i| fan.public_send("fanPowerCoefficient#{i}").get })
+    assert_equal(rest, kept.call(fan), 'what the spec leaves out stays, the minimum flow too')
+    assert_equal(before, other.to_s)
+
+    # a named curve has a minimum flow fraction of its own
+    retrofit(change({ what: 'component', name: fan.nameString }, { obj_type: 'FanVariableVolume', curve_type: 'Multi Zone VAV with Static Pressure Setpoint Reset' }))
+    assert_in_delta(0.943739823, fan.fanPowerCoefficient4.get)
+    assert_in_delta(0.1, fan.fanPowerMinimumFlowFraction)
+    assert_in_delta(4.2, fan.maximumFlowRate.get)
+    assert_match(/'preset' of a FanVariableVolume cannot be changed in place/,
+                 refused(change({ what: 'component', name: fan.nameString }, { obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan' }), strict: false))
+  end
+
   # every type that can be changed takes any of its keys alone, and keeps the rest as it was
   def test_every_changeable_type_applies_only_what_is_stated
     HVAC::ComponentFactory::COMPONENT_CHANGERS.each_key do |type|
       model = OpenStudio::Model::Model.new
       object = OpenStudio::Model.const_get(type).new(model)
-      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : (type.match?(/Chiller/) ? [:cop, 4.4] : [:sizing_factor, 1.3])
+      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : { 'ChillerElectricEIR' => [:cop, 4.4], 'FanVariableVolume' => [:motor_eff, 0.77] }.fetch(type, [:sizing_factor, 1.3])
       before = object.to_s.lines
       HVAC::ComponentFactory.change(object, { obj_type: type, key[0] => key[1] }, HVAC::BuildContext.new(model, strict: true))
       changed = before.zip(object.to_s.lines).reject { |old, new| old == new }
