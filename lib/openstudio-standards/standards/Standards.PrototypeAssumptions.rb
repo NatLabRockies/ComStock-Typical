@@ -1,5 +1,5 @@
 # Assumptions that are not set by an energy code, carried over from the DOE prototype
-# buildings when the prototype tree was removed in the fork's Phase 3.
+# buildings when the prototype tree was removed from the fork.
 #
 # These stay instance methods on Standard because create_typical, the 90.1-2019 standards
 # code and ComStock's measures all call them on a Standard receiver.

@@ -40,7 +40,7 @@ end
 # model_run_sizing_run and are not guarded, so a run with this set still simulates for tens of
 # minutes. Guard a new class here only if its simulation is worth that much time.
 #
-# Simulations run by default, so CI, the archived Phase 3 baseline and anyone who sets nothing
+# Simulations run by default, so CI, the archived baseline and anyone who sets nothing
 # are unaffected. Set SKIP_SIMULATION_TESTS to a true-ish value to skip them:
 #
 #   SKIP_SIMULATION_TESTS=true openstudio execute_ruby_script test/baseline_run.rb
