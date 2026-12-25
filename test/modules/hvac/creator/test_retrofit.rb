@@ -649,8 +649,9 @@ class TestHVACCreatorRetrofit < Minitest::Test
 
   # ---- change ----
 
-  CURVES = { cap_ft: { type: 'Biquadratic', name: 'New Cap fT', coefficients: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
-             eir_ft: { type: 'Biquadratic', name: 'New EIR fT', coefficients: [0.9, 0.0, 0.0, 0.0, 0.0, 0.0] },
+  TEMPERATURES = { min_x: 4.0, max_x: 12.0, min_y: 15.0, max_y: 40.0 }.freeze
+  CURVES = { cap_ft: { type: 'Biquadratic', name: 'New Cap fT', coefficients: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0], **TEMPERATURES },
+             eir_ft: { type: 'Biquadratic', name: 'New EIR fT', coefficients: [0.9, 0.0, 0.0, 0.0, 0.0, 0.0], **TEMPERATURES },
              eir_fplr: { type: 'Quadratic', name: 'New EIR fPLR', coefficients: [0.1, 0.4, 0.5], min_x: 0.1, max_x: 1.0 } }.freeze
 
   def change(select, set, **rest)

@@ -399,6 +399,11 @@ A curve is given by its `coefficients` or, with the type `TableLookup`, by the p
 values of each independent variable in ascending order, and an output for every combination of them,
 the last variable changing fastest. Both can also be given on a component in place of a name.
 
+The independent variables of every curve given by coefficients have default limits of 0 to 1
+(`min_x`, `max_x`, `min_y`, `max_y`), and beyond its limits a curve has the value at the limit. A
+function of temperature therefore has to state them. A `Biquadratic` or `Bicubic` curve that leaves
+out any of the four gives a warning, which a strict build refuses.
+
 ## Air loop availability
 
 `availability` on an `air_system_info` entry says when the loop may run: by a schedule
