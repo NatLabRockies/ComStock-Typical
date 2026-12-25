@@ -458,6 +458,8 @@
         "min_db_c": { "type": "number" },
         "max_enth_btu_per_lb": { "type": "number", "description": "Economizer maximum limit enthalpy (Btu/lb)" },
         "max_enth_j_per_kg": { "type": "number" },
+        "max_dewpoint_f": { "type": "number", "description": "Economizer maximum limit dewpoint temperature (F)" },
+        "max_dewpoint_c": { "type": "number" },
         "control_action": { "type": "string", "description": "Economizer control action type", "enum": ["ModulateFlow", "MinimumFlowWithBypass"] },
         "lockout_type": { "type": "string", "description": "Economizer lockout type", "enum": ["NoLockout", "LockoutWithHeating", "LockoutWithCompressor"] },
         "min_limit_type": { "type": "string", "description": "Outdoor air minimum limit type while economizing; the same controller field as ventilation.min_limit_type, which this overrides when both are given", "enum": ["FixedMinimum", "ProportionalMinimum"] },
@@ -465,6 +467,7 @@
         "reset_min_db": { "type": "boolean", "description": "Clear the economizer minimum limit dry-bulb temperature (leave it unset)" },
         "reset_max_db": { "type": "boolean", "description": "Clear the economizer maximum limit dry-bulb temperature (leave it unset)" },
         "reset_max_enthalpy": { "type": "boolean", "description": "Clear the economizer maximum limit enthalpy (leave it unset)" },
+        "reset_max_dewpoint": { "type": "boolean", "description": "Clear the economizer maximum limit dewpoint temperature (leave it unset)" },
         "reset_max_oa_frac_sch": { "type": "boolean", "description": "Clear the maximum outdoor air fraction schedule (no limit beyond the airflow)" },
         "heat_recovery_bypass_ctrl_type": { "type": "string", "enum": ["BypassWhenWithinEconomizerLimits", "BypassWhenOAFlowGreaterThanMinimum"], "description": "Heat recovery bypass control type" }
       }
@@ -1025,7 +1028,7 @@
                 "set": {
                   "required": ["obj_type"],
                   "minProperties": 2,
-                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater"] } },
+                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "FanVariableVolume"] } },
                   "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] }
                 }
               }

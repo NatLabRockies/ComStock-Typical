@@ -291,12 +291,7 @@ module OpenstudioStandards
           end
         end
 
-        apply_fan_fields(fan, spec)
-        if klass == 'FanVariableVolume'
-          apply_fan_curve_type(fan, spec)
-          apply_fan_power(fan, spec)
-        end
-        fan
+        klass == 'FanVariableVolume' ? apply_fan_variable_volume(fan, spec) : apply_fan_fields(fan, spec)
       end
 
       # @param spec [Hash] a FanOnOff spec
@@ -317,7 +312,16 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::FanVariableVolume] the fan
       def self.build_fan_variable_volume(spec, context)
-        fan = apply_fan_fields(OpenStudio::Model::FanVariableVolume.new(context.model), spec)
+        apply_fan_variable_volume(OpenStudio::Model::FanVariableVolume.new(context.model), spec)
+      end
+
+      # Apply the keys of a variable volume fan spec to a fan, new or in the model already.
+      #
+      # @param fan [OpenStudio::Model::FanVariableVolume] the fan
+      # @param spec [Hash] the fan spec
+      # @return [OpenStudio::Model::FanVariableVolume] the fan
+      def self.apply_fan_variable_volume(fan, spec)
+        apply_fan_fields(fan, spec)
         apply_fan_curve_type(fan, spec)
         apply_fan_power(fan, spec)
         fan

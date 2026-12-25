@@ -936,9 +936,10 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 ```
 
 - **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
-  that is selected has to be of. Boilers, chillers, pumps, headered pumps, cooling towers and hot water
-  coils can be changed; another type is an error that says to replace it. A key that says what a component
-  is called or where it is (`name`, `condenser_loop_name`, `plant_loop_name`) is refused.
+  that is selected has to be of. Boilers, chillers, pumps, headered pumps, cooling towers, hot water
+  coils and variable volume fans (`FanVariableVolume`) can be changed; another type is an error that says to
+  replace it. A key that says what a component is called or where it is (`name`, `condenser_loop_name`,
+  `plant_loop_name`) is refused.
 - **Sizes.** A component keeps the sizes it has. `"autosize": true` beside `set` autosizes them all first,
   so that the next sizing run finds each size `set` does not state. A size an earlier spec or entry
   stated is then no longer kept by a standard. EnergyPlus cannot size a cooling tower that is given by
@@ -953,6 +954,9 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 - **Loops.** The settings of a loop are changed with an entry with `existing: true` in its own section.
   Demand controlled ventilation on an air loop is
   `"oa_control": { "ventilation": { "dcv": true, "min_oa_flow_cfm": 0, "controller_mv_sch_name": "AlwaysOn" } }`.
+  An economizer is `"oa_control": { "economizer": { "type": "DifferentialEnthalpy", "max_db_f": 75, "reset_max_enthalpy": true } }`.
+  A controller keeps the limits it had, so one that the new type should not have is cleared with `reset_min_db`,
+  `reset_max_db`, `reset_max_enthalpy` or `reset_max_dewpoint`.
 
 ComStock's `upgrade_hvac_chiller`, `upgrade_hvac_dcv` and `upgrade_hvac_add_heat_pump_rtu` measures are
 written this way. Each reads the model, writes the spec of what it changes, and applies it.

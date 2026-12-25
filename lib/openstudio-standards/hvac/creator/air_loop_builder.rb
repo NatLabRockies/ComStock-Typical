@@ -425,6 +425,8 @@ module OpenstudioStandards
         checked(controller).setEconomizerMinimumLimitDryBulbTemperature(min_db) unless min_db.nil?
         max_enthalpy = Quantities.resolve(economizer, 'max_enth', :enthalpy)
         checked(controller).setEconomizerMaximumLimitEnthalpy(max_enthalpy) unless max_enthalpy.nil?
+        max_dewpoint = Quantities.resolve(economizer, 'max_dewpoint', :temperature)
+        checked(controller).setEconomizerMaximumLimitDewpointTemperature(max_dewpoint) unless max_dewpoint.nil?
         if economizer[:control_action]
           checked(controller, 'economizer.control_action').setEconomizerControlActionType(economizer[:control_action])
         end
@@ -433,6 +435,7 @@ module OpenstudioStandards
         reset_stated(controller, :resetEconomizerMinimumLimitDryBulbTemperature) if economizer[:reset_min_db]
         reset_stated(controller, :resetEconomizerMaximumLimitDryBulbTemperature) if economizer[:reset_max_db]
         reset_stated(controller, :resetEconomizerMaximumLimitEnthalpy) if economizer[:reset_max_enthalpy]
+        reset_stated(controller, :resetEconomizerMaximumLimitDewpointTemperature) if economizer[:reset_max_dewpoint]
         reset_stated(controller, :resetMaximumFractionofOutdoorAirSchedule) if economizer[:reset_max_oa_frac_sch]
         if economizer[:max_oa_frac_sch_name]
           checked(controller, 'economizer.max_oa_frac_sch_name').setMaximumFractionofOutdoorAirSchedule(context.schedule(economizer[:max_oa_frac_sch_name]))

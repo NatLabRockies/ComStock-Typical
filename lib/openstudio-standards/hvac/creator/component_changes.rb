@@ -18,7 +18,8 @@ module OpenstudioStandards
         'CoolingTowerVariableSpeed' => ->(tower, spec, context) { ComponentFactory.apply_cooling_tower_variable_speed(tower, spec, context) },
         'CoolingTowerSingleSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_single_speed(tower, spec) },
         'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) },
-        'CoilHeatingWater' => ->(coil, spec, context) { ComponentFactory.change_coil_heating_water(coil, spec, context) }
+        'CoilHeatingWater' => ->(coil, spec, context) { ComponentFactory.change_coil_heating_water(coil, spec, context) },
+        'FanVariableVolume' => ->(fan, spec, _context) { ComponentFactory.apply_fan_variable_volume(fan, spec) }
       }.freeze
 
       # The keys of a component spec that only a new component has: what it is called and where it is.
