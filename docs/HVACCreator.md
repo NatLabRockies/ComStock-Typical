@@ -898,6 +898,11 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
   and are not split.
 - **One for several.** `one_per: loop` puts `with` in the place of all the components selected on a
   loop: one heat exchanger for three boilers, one unitary system for a fan and two coils.
+- **Keeping parts.** `keep: ["heating_coil"]` moves the old unit's heating coil to the new unit as it
+  is, with its size, its curves and, for a water coil, its place on the plant loop. `cooling_coil`,
+  `supplemental_heating_coil` and `supply_fan` go the same way. This is between unitary systems. The
+  new unit's `components` leave out what is kept, and a backup coil among them needs
+  `role: supplemental`, as it is otherwise taken for the heating coil.
 - **A list.** On the supply side of a plant loop, the first of a list goes in the old one's place and
   each other on a branch beside it. On an air stream they follow each other in airflow order.
 - **Name.** The new component has the old one's name unless `with` gives one.

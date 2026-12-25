@@ -541,6 +541,56 @@ class TestHVACCreatorRetrofit < Minitest::Test
     end
   end
 
+  # a new unit around the heating coil and the fan of the old one
+  def test_replace_a_unit_and_keep_its_parts
+    model_with('PSZ-AC', 'DistrictHeatingWater')
+    units = select({ what: 'component', role: 'unitary_system' }).map { |unit| ROLES.concrete(unit) }
+    kept = units.to_h { |unit| [unit.airLoopHVAC.get.nameString, [unit.heatingCoil.get, unit.supplyFan.get].map(&:to_s)] }
+    gone = units.flat_map { |unit| [unit, unit.coolingCoil.get, unit.supplementalHeatingCoil.get].map(&:handle) }
+    replace = { operation: 'replace', select: { what: 'component', role: 'unitary_system' }, keep: %w[heating_coil supply_fan],
+                with: { obj_type: 'AirLoopHVACUnitarySystem', name: 'New Unit',
+                        components: [{ obj_type: 'CoilCoolingDXSingleSpeed', name: 'New Clg' }, { obj_type: 'CoilHeatingElectric', name: 'New Backup', role: 'supplemental' }] } }
+    context = retrofit(replace)
+    new_units = @model.getAirLoopHVACUnitarySystems
+    assert_equal(4, new_units.size)
+    new_units.each do |unit|
+      air_loop = unit.airLoopHVAC.get.nameString
+      assert_equal(kept[air_loop], [unit.heatingCoil.get, unit.supplyFan.get].map(&:to_s), 'the parts are the same objects, with the same settings')
+      assert_equal(["New Clg - #{air_loop}", "New Backup - #{air_loop}"], [unit.coolingCoil.get, unit.supplementalHeatingCoil.get].map(&:nameString))
+      [unit.heatingCoil.get, unit.supplyFan.get].each { |part| assert_equal(unit.handle, part.containingHVACComponent.get.handle) }
+    end
+    gone.each { |handle| assert(@model.getObject(handle).empty?) }
+    assert_equal(4, @model.getCoilHeatingWaters.size)
+    assert_equal(names(@model.getCoilHeatingWaters), names(HVAC::RetrofitBuilder.loads(plant('hot_water'))), 'the coils are on the plant loop once')
+    assert_equal(4, context.retrofits.first[:removed].size)
+
+    { replace.merge(keep: %w[pump]) => 'keep is a list of cooling_coil, heating_coil',
+      replace.merge(keep: []) => 'keep is a list of',
+      replace.merge(keep: %w[cooling_coil]) => "keeps the old unit's cooling coil and has one of its own",
+      replace.merge(with: [replace[:with], { obj_type: 'FanConstantVolume', name: 'Booster' }]) => 'one unit takes the place',
+      replace.merge(with: { obj_type: 'FanConstantVolume', name: 'Fan Alone' }) => 'a FanConstantVolume has no heating coil that can be moved',
+      replace.merge(select: { what: 'component', role: 'heating_coil' }, with: { obj_type: 'CoilHeatingElectric', name: 'New' }) => 'keep is for a unit on an air stream',
+      { operation: 'remove', select: replace[:select], keep: %w[heating_coil] } => "'keep' is not a key of remove" }.each do |entry, message|
+      assert_includes(refused(entry), message)
+    end
+    @model.getAirLoopHVACUnitarySystems.each(&:resetSupplyFan)
+    assert_includes(refused(replace), 'has no supply fan to keep')
+  end
+
+  # the air flow ratios of a unit are worked out from the coils in its components
+  def test_a_multispeed_coil_is_kept_by_a_unit_without_a_multispeed_performance
+    model_with('PSZ-AC', zones: 1)
+    multispeed = OpenStudio::Model::CoilHeatingDXMultiSpeed.new(@model)
+    @model.getAirLoopHVACUnitarySystems.first.setHeatingCoil(multispeed)
+    stage = { capacity_w: 10_000.0, flow_m3s: 0.5, cop: 4.0, shr: 0.7 }
+    unit = { obj_type: 'AirLoopHVACUnitarySystem', name: 'New Unit', operating_airflows: { cooling_m3s: 0.5, heating_m3s: 0.5, no_load_m3s: 0.2 },
+             components: [{ obj_type: 'FanOnOff', name: 'New Fan' }, { obj_type: 'CoilCoolingDXMultiSpeed', name: 'New Clg', stages: [stage] }] }
+    replace = { operation: 'replace', select: { what: 'component', role: 'unitary_system' }, keep: %w[heating_coil], with: unit }
+    assert_includes(refused(replace.merge(with: unit.merge(multispeed_performance: {}))), 'cannot keep the multispeed coil')
+    retrofit(replace)
+    assert_equal(multispeed.handle, @model.getAirLoopHVACUnitarySystems.first.heatingCoil.get.handle)
+  end
+
   def test_replace_all_on_a_loop_with_one_unit
     @model = zones_model
     context = HVAC.apply_hvac(@model, {

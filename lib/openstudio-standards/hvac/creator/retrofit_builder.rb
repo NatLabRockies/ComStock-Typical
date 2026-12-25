@@ -48,6 +48,10 @@ module OpenstudioStandards
       UNIT_PARTS = { coolingCoil: 'CoolingCoil', heatingCoil: 'HeatingCoil', supplementalHeatingCoil: 'SupplementalHeatingCoil', reheatCoil: 'ReheatCoil',
                      supplyFan: 'SupplyFan', supplyAirFan: 'SupplyAirFan', exhaustAirFan: 'ExhaustAirFan', fan: 'Fan', heatExchanger: 'HeatExchanger' }.freeze
 
+      # The parts a new unit can keep of the one it replaces, as +keep+ names them.
+      KEPT_PARTS = { 'cooling_coil' => :coolingCoil, 'heating_coil' => :heatingCoil, 'supplemental_heating_coil' => :supplementalHeatingCoil,
+                     'supply_fan' => :supplyFan }.freeze
+
       # What is on the demand side of a plant loop and is not a load on it.
       NOT_A_LOAD = /\A(?:Node|Connector|Pipe|Pump|HeaderedPumps|Duct|TemperingValve)/.freeze
 
@@ -83,9 +87,11 @@ module OpenstudioStandards
       def self.replace_problems(entry, what)
         return ["replace takes components; to replace a whole #{what.tr('_', ' ')}, remove it and give the new one in its own section"] unless what == 'component'
 
-        errors = extra_keys(entry, %i[with one_per])
+        errors = extra_keys(entry, %i[with one_per keep])
         errors << "is missing required key 'with'" if entry[:with].nil? || entry[:with].empty?
         errors << "one_per '#{entry[:one_per]}' is not one of #{ONE_PER.join(', ')}" unless entry[:one_per].nil? || ONE_PER.include?(entry[:one_per])
+        keep = entry[:keep]
+        errors << "keep is a list of #{KEPT_PARTS.keys.join(', ')}, got #{Metadata.plain(keep).inspect}" unless keep.nil? || (keep.is_a?(Array) && keep.any? && (keep.to_a - KEPT_PARTS.keys).empty?)
         errors
       end
       private_class_method :replace_problems
@@ -564,6 +570,10 @@ module OpenstudioStandards
         # @return [Array<OpenStudio::Model::ModelObject>] the new components
         def place_new(old, specs)
           unit = SystemRoles.container(old)
+          if @entry[:keep] && (unit || terminal?(old) || zone_equipment?(old))
+            raise ArgumentError, "keep is for a unit on an air stream, and '#{old.nameString}' is #{unit ? "a part of '#{unit.nameString}'" : 'none'}"
+          end
+
           if unit then [replace_part(SystemRoles.concrete(unit), old, single(specs, 'a unit has one of each part'))]
           elsif terminal?(old) then [replace_terminal(old, single(specs, 'a zone has one terminal of an air loop'))]
           elsif zone_equipment?(old) then replace_zone_equipment(old, specs)
@@ -654,6 +664,7 @@ module OpenstudioStandards
           plant_loop = on_air ? nil : supply_loop(old)
           specs = specs.map { |spec| with_control_zone(spec, old) } if on_air
           components = specs.map { |spec| ComponentFactory.build(spec, @context) }
+          keep_parts(old, components) if @entry[:keep]
           managers = OutletManagers.new(outlet_node(old))
           offered = plant_loop ? scheme_ranges(plant_loop, old) : []
           put(components.first, inlet_node(old), plant_loop)
@@ -666,6 +677,30 @@ module OpenstudioStandards
           managers.restore(outlet_node(plant_loop ? components.first : components.last))
           offered.each { |scheme, limit| components.each { |component| offer(scheme, limit, component) } }
           components
+        end
+
+        # Move parts of a unit to the one that replaces it. They are not built anew, so they keep their
+        # sizes, their curves, their schedules and their place on a plant loop.
+        def keep_parts(old, components)
+          new = SystemRoles.concrete(single(components, 'one unit takes the place of the one whose parts it keeps'))
+          old_unit = SystemRoles.concrete(old)
+          @entry[:keep].each do |name|
+            reader = KEPT_PARTS.fetch(name)
+            part = UNIT_PARTS.fetch(reader)
+            label = name.tr('_', ' ')
+            [old_unit, new].each { |unit| raise ArgumentError, "a #{SystemRoles.type(unit)} has no #{label} that can be moved" unless unit.respond_to?("reset#{part}") && unit.respond_to?("set#{part}") }
+            held = old_unit.public_send(reader)
+            raise ArgumentError, "'#{old.nameString}' has no #{label} to keep" if held.empty?
+            raise ArgumentError, "'#{new.nameString}' keeps the old unit's #{label} and has one of its own in components: leave that out, or give it another role" if new.public_send(reader).is_initialized
+            raise ArgumentError, "'#{new.nameString}' cannot keep the multispeed coil '#{held.get.nameString}' and have a multispeed_performance, which would not count its stages" if multispeed?(held.get) && new.designSpecificationMultispeedObject.is_initialized
+
+            old_unit.public_send("reset#{part}")
+            checked(new, 'keep').public_send("set#{part}", held.get)
+          end
+        end
+
+        def multispeed?(component)
+          SystemRoles.type(component).end_with?('MultiSpeed')
         end
 
         # OpenStudio can accept a component and still leave it off the loop.
