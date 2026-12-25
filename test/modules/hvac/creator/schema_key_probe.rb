@@ -699,6 +699,11 @@ class SchemaKeyProbe
     fan = OpenStudio::Model::FanConstantVolume.new(model)
     fan.setName('Fan 1')
     fan.addToNode(model.getAirLoopHVACByName('Air Loop 1').get.supplyOutletNode)
+    unit = OpenStudio::Model::AirLoopHVACUnitarySystem.new(model)
+    unit.setName('Unit 1')
+    unit.setHeatingCoil(OpenStudio::Model::CoilHeatingElectric.new(model))
+    unit.setCoolingCoil(OpenStudio::Model::CoilCoolingDXSingleSpeed.new(model))
+    unit.addToNode(model.getAirLoopHVACByName('Air Loop 1').get.supplyOutletNode)
   end
 
   RETROFIT_COMMON = %w[operation select optional metadata].freeze
@@ -715,7 +720,7 @@ class SchemaKeyProbe
     own = spec.keys - RETROFIT_COMMON
     adds = RETROFIT_ADDS.find { |_, (_, keys)| own.any? && (own - keys).empty? } || RETROFIT_ADDS.first
     if own.size == 1
-      spec['operation'] = own.first == 'only_unused' ? 'remove' : ({ 'with' => 'replace', 'one_per' => 'replace', 'set' => 'change' }[own.first] || 'add_to')
+      spec['operation'] = own.first == 'only_unused' ? 'remove' : ({ 'with' => 'replace', 'one_per' => 'replace', 'keep' => 'replace', 'set' => 'change', 'autosize' => 'change' }[own.first] || 'add_to')
     end
     case spec['operation']
     when 'remove'
@@ -724,11 +729,19 @@ class SchemaKeyProbe
     when 'replace'
       spec['select'] = { 'what' => 'component', 'role' => 'boiler' }
       spec['with'] = { 'obj_type' => 'BoilerHotWater' }
-      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[with one_per]).include?(key) }
+      if spec.key?('keep')
+        spec['select'] = { 'what' => 'component', 'name' => 'Unit 1' }
+        spec['with'] = { 'obj_type' => 'AirLoopHVACUnitarySystem', 'components' => [{ 'obj_type' => 'FanOnOff', 'name' => 'Probe Fan' }] }
+      end
+      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[with one_per keep]).include?(key) }
     when 'change'
       spec['select'] = { 'what' => 'space', 'of' => { 'what' => 'zone', 'name' => 'Zone 1' } }
       spec['set'] = { 'outdoor_air' => { 'method' => 'Sum', 'per_person_cfm' => 5.0, 'per_area_m3s_per_m2' => 0.0003, 'schedule_name' => 'Sched 1' } }
-      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[set]).include?(key) }
+      if spec.key?('autosize')
+        spec['select'] = { 'what' => 'component', 'role' => 'boiler' }
+        spec['set'] = { 'obj_type' => 'BoilerHotWater', 'eff' => 0.9 }
+      end
+      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[set autosize]).include?(key) }
     else
       kind, (name, keys) = adds
       spec['select'] = { 'what' => kind, 'name' => name }

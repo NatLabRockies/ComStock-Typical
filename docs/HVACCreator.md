@@ -399,6 +399,11 @@ A curve is given by its `coefficients` or, with the type `TableLookup`, by the p
 values of each independent variable in ascending order, and an output for every combination of them,
 the last variable changing fastest. Both can also be given on a component in place of a name.
 
+The independent variables of every curve given by coefficients have default limits of 0 to 1
+(`min_x`, `max_x`, `min_y`, `max_y`), and beyond its limits a curve has the value at the limit. A
+function of temperature therefore has to state them. A `Biquadratic` or `Bicubic` curve that leaves
+out any of the four gives a warning, which a strict build refuses.
+
 ## Air loop availability
 
 `availability` on an `air_system_info` entry says when the loop may run: by a schedule
@@ -893,6 +898,11 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
   and are not split.
 - **One for several.** `one_per: loop` puts `with` in the place of all the components selected on a
   loop: one heat exchanger for three boilers, one unitary system for a fan and two coils.
+- **Keeping parts.** `keep: ["heating_coil"]` moves the old unit's heating coil to the new unit as it
+  is, with its size, its curves and, for a water coil, its place on the plant loop. `cooling_coil`,
+  `supplemental_heating_coil` and `supply_fan` go the same way. This is between unitary systems. The
+  new unit's `components` leave out what is kept, and a backup coil among them needs
+  `role: supplemental`, as it is otherwise taken for the heating coil.
 - **A list.** On the supply side of a plant loop, the first of a list goes in the old one's place and
   each other on a branch beside it. On an air stream they follow each other in airflow order.
 - **Name.** The new component has the old one's name unless `with` gives one.
@@ -931,16 +941,27 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 ```
 
 - **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
-  that is selected has to be of. Chillers, pumps, headered pumps and cooling towers can be changed;
-  another type is an error that says to replace it. A key that says what a component is called or where
-  it is (`name`, `condenser_loop_name`) is refused.
-- **Curves.** A curve in `set` is made once, and all the components that are changed have it.
+  that is selected has to be of. Boilers, chillers, pumps, headered pumps, cooling towers, hot water
+  coils and variable volume fans (`FanVariableVolume`) can be changed; another type is an error that says to
+  replace it. A key that says what a component is called or where it is (`name`, `condenser_loop_name`,
+  `plant_loop_name`) is refused.
+- **Sizes.** A component keeps the sizes it has. `"autosize": true` beside `set` autosizes them all first,
+  so that the next sizing run finds each size `set` does not state. A size an earlier spec or entry
+  stated is then no longer kept by a standard. EnergyPlus cannot size a cooling tower that is given by
+  its nominal capacity, so a single or two speed tower goes back to the air flow and the UA a new one has.
+  A hot water coil is given by its capacity, or by its water flow and UA: stating either kind on a coil
+  that has the other changes which one EnergyPlus reads.
+- **Curves.** A curve in `set` (`eff_curve` of a boiler, `eir_ft` of a chiller) is made once, and all the
+  components that are changed have it.
 - **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces
   usually share that object. It is changed itself when all the spaces that use it are selected.
   Otherwise the selected ones get a changed copy, and the others keep what they have.
 - **Loops.** The settings of a loop are changed with an entry with `existing: true` in its own section.
   Demand controlled ventilation on an air loop is
   `"oa_control": { "ventilation": { "dcv": true, "min_oa_flow_cfm": 0, "controller_mv_sch_name": "AlwaysOn" } }`.
+  An economizer is `"oa_control": { "economizer": { "type": "DifferentialEnthalpy", "max_db_f": 75, "reset_max_enthalpy": true } }`.
+  A controller keeps the limits it had, so one that the new type should not have is cleared with `reset_min_db`,
+  `reset_max_db`, `reset_max_enthalpy` or `reset_max_dewpoint`.
 
 ComStock's `upgrade_hvac_chiller`, `upgrade_hvac_dcv` and `upgrade_hvac_add_heat_pump_rtu` measures are
 written this way. Each reads the model, writes the spec of what it changes, and applies it.

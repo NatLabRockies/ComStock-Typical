@@ -60,19 +60,38 @@ module OpenstudioStandards
       def self.build_boiler_hot_water(spec, context)
         boiler = OpenStudio::Model::BoilerHotWater.new(context.model)
         boiler.setName(spec[:name] || BOILER_DEFAULTS[:name])
-        checked(boiler, stated: !spec[:fuel_type].nil?).setFuelType(boiler_fuel_type(spec[:fuel_type] || BOILER_DEFAULTS[:fuel_type]))
-        checked(boiler, stated: !spec[:eff].nil?).setNominalThermalEfficiency(spec[:eff] || BOILER_DEFAULTS[:eff])
-        eval_var = spec[:eff_curve_temp_eval_var]
-        eval_var ||= 'EnteringBoiler' if choice(spec, :type, %w[HotWater Condensing]) == 'Condensing'
-        checked(boiler, stated: !eval_var.nil?).setEfficiencyCurveTemperatureEvaluationVariable(eval_var || 'LeavingBoiler')
-        checked(boiler, stated: !spec[:flow_mode].nil?).setBoilerFlowMode(spec[:flow_mode] || BOILER_DEFAULTS[:flow_mode])
-        outlet_limit = Quantities.resolve(spec, 'outlet_temp_limit', :temperature,
-                                          default: OpenStudio.convert(BOILER_DEFAULTS[:outlet_temp_limit_f], 'F', 'C').get)
-        outlet_stated = !Quantities.resolve(spec, 'outlet_temp_limit', :temperature).nil?
-        checked(boiler, stated: outlet_stated).setWaterOutletUpperTemperatureLimit(outlet_limit)
-        checked(boiler, stated: !spec[:min_plr].nil?).setMinimumPartLoadRatio(spec[:min_plr] || BOILER_DEFAULTS[:min_plr])
-        checked(boiler, stated: !spec[:max_plr].nil?).setMaximumPartLoadRatio(spec[:max_plr] || BOILER_DEFAULTS[:max_plr])
-        checked(boiler, stated: !spec[:opt_plr].nil?).setOptimumPartLoadRatio(spec[:opt_plr] || BOILER_DEFAULTS[:opt_plr])
+        checked(boiler, stated: false).setFuelType(BOILER_DEFAULTS[:fuel_type])
+        checked(boiler, stated: false).setNominalThermalEfficiency(BOILER_DEFAULTS[:eff])
+        checked(boiler, stated: false).setEfficiencyCurveTemperatureEvaluationVariable('LeavingBoiler')
+        checked(boiler, stated: false).setBoilerFlowMode(BOILER_DEFAULTS[:flow_mode])
+        checked(boiler, stated: false).setWaterOutletUpperTemperatureLimit(OpenStudio.convert(BOILER_DEFAULTS[:outlet_temp_limit_f], 'F', 'C').get)
+        checked(boiler, stated: false).setMinimumPartLoadRatio(BOILER_DEFAULTS[:min_plr])
+        checked(boiler, stated: false).setMaximumPartLoadRatio(BOILER_DEFAULTS[:max_plr])
+        checked(boiler, stated: false).setOptimumPartLoadRatio(BOILER_DEFAULTS[:opt_plr])
+        apply_boiler_hot_water(boiler, spec, context)
+      end
+
+      # Apply what a spec states of the performance and the sizing of a boiler, and nothing it leaves out.
+      #
+      # @param boiler [OpenStudio::Model::BoilerHotWater] the boiler, new or already in the model
+      # @param spec [Hash] a BoilerHotWater spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::BoilerHotWater] the boiler
+      def self.apply_boiler_hot_water(boiler, spec, context)
+        checked(boiler).setFuelType(boiler_fuel_type(spec[:fuel_type])) if spec[:fuel_type]
+        checked(boiler).setNominalThermalEfficiency(spec[:eff]) if spec[:eff]
+        checked(boiler, 'eff_curve').setNormalizedBoilerEfficiencyCurve(context.curve(spec[:eff_curve])) if spec[:eff_curve]
+        type = choice(spec, :type, %w[HotWater Condensing])
+        eval_var = spec[:eff_curve_temp_eval_var] || { 'Condensing' => 'EnteringBoiler', 'HotWater' => 'LeavingBoiler' }[type]
+        # HotWater names the usual kind of boiler, which states nothing a standard has to keep
+        stated = !spec[:eff_curve_temp_eval_var].nil? || type == 'Condensing'
+        checked(boiler, stated: stated).setEfficiencyCurveTemperatureEvaluationVariable(eval_var) if eval_var
+        checked(boiler).setBoilerFlowMode(spec[:flow_mode]) if spec[:flow_mode]
+        outlet_limit = Quantities.resolve(spec, 'outlet_temp_limit', :temperature)
+        checked(boiler).setWaterOutletUpperTemperatureLimit(outlet_limit) unless outlet_limit.nil?
+        checked(boiler).setMinimumPartLoadRatio(spec[:min_plr]) unless spec[:min_plr].nil?
+        checked(boiler).setMaximumPartLoadRatio(spec[:max_plr]) unless spec[:max_plr].nil?
+        checked(boiler).setOptimumPartLoadRatio(spec[:opt_plr]) unless spec[:opt_plr].nil?
         checked(boiler).setSizingFactor(spec[:sizing_factor]) unless spec[:sizing_factor].nil?
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         checked(boiler).setNominalCapacity(capacity) unless capacity.nil?

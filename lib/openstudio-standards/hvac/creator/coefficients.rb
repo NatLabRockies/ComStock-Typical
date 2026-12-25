@@ -131,6 +131,7 @@ module OpenstudioStandards
           raise ArgumentError, "a #{type} curve takes #{entry[:setters].size} coefficients, got #{coefficients.size}"
         end
 
+        warn_of_default_limits(context, definition, type, name)
         curve = OpenStudio::Model.const_get(entry[:klass]).new(context.model)
         curve.setName(name) unless name.nil?
         entry[:setters].zip(coefficients).each { |setter, value| checked(curve).public_send(setter, value.to_f) }
@@ -145,6 +146,26 @@ module OpenstudioStandards
         checked(curve).setInputUnitTypeforX(definition[:input_unit_type_x]) if definition[:input_unit_type_x]
         checked(curve).setOutputUnitType(definition[:output_unit_type]) if definition[:output_unit_type]
         curve
+      end
+
+      # Warn of a curve of two variables that does not state the limits of both. OpenStudio's default
+      # for each is 0 to 1. That suits a flow fraction or a part load ratio, which the curves of one
+      # variable mostly take, and a curve of two temperatures would always be evaluated at its edge.
+      #
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @param definition [Hash] the curve definition
+      # @param type [String] the curve type, as {CURVE_TYPES} has it
+      # @param name [String, nil] the name of the curve
+      # @return [void]
+      # @raise [ArgumentError] in a strict build
+      def self.warn_of_default_limits(context, definition, type, name)
+        return unless %w[biquadratic bicubic].include?(type)
+
+        missing = %w[min_x max_x min_y max_y].select { |key| definition[key.to_sym].nil? }
+        return if missing.empty?
+
+        context.warn("#{type} curve #{name.nil? ? 'without a name' : "'#{name}'"} does not state #{missing.join(', ')}: the default limits are 0 to 1, " \
+                     'and a curve is evaluated at its limit beyond them')
       end
 
       # Build a curve given by the points of a table: the values of each independent variable, in

@@ -9,6 +9,7 @@ module OpenstudioStandards
       # and it applies only what the spec states. So a component that is changed keeps its capacity,
       # its flows, its name and its connections, which a new one in its place would not have.
       COMPONENT_CHANGERS = {
+        'BoilerHotWater' => ->(boiler, spec, context) { ComponentFactory.apply_boiler_hot_water(boiler, spec, context) },
         'ChillerElectricEIR' => ->(chiller, spec, context) { ComponentFactory.apply_chiller_electric_eir(chiller, spec, context) },
         'PumpVariableSpeed' => ->(pump, spec, _context) { ComponentFactory.apply_pump_variable_speed(pump, spec) },
         'PumpConstantSpeed' => ->(pump, spec, _context) { ComponentFactory.apply_pump_constant_speed(pump, spec) },
@@ -16,12 +17,35 @@ module OpenstudioStandards
         'HeaderedPumpsConstantSpeed' => ->(pumps, spec, _context) { ComponentFactory.apply_headered_pumps(pumps, spec) },
         'CoolingTowerVariableSpeed' => ->(tower, spec, context) { ComponentFactory.apply_cooling_tower_variable_speed(tower, spec, context) },
         'CoolingTowerSingleSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_single_speed(tower, spec) },
-        'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) }
+        'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) },
+        'CoilHeatingWater' => ->(coil, spec, context) { ComponentFactory.change_coil_heating_water(coil, spec, context) },
+        'FanVariableVolume' => ->(fan, spec, _context) { ComponentFactory.apply_fan_variable_volume(fan, spec) }
       }.freeze
 
       # The keys of a component spec that only a new component has: what it is called and where it is.
       NEW_COMPONENT_KEYS = %w[name metadata schedule_name preset role branch equipment_list_position
-                              present_but_off condenser_type condenser_loop_name].freeze
+                              present_but_off condenser_type condenser_loop_name plant_loop_name].freeze
+
+      # The nominal capacity of the towers that OpenStudio has no autosize for.
+      TOWER_CAPACITIES = { 'CoolingTowerSingleSpeed' => 'NominalCapacity', 'CoolingTowerTwoSpeed' => 'HighSpeedNominalCapacity' }.freeze
+
+      # Autosize every size a component has, and drop those a spec stated from its record.
+      #
+      # EnergyPlus cannot size a cooling tower that is given by its nominal capacity. Such a tower goes
+      # back to the input method of a new one, whose air flow and UA are sized.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the component, as its own class
+      # @return [OpenStudio::Model::ModelObject] the component
+      def self.autosize(object)
+        object.autosize
+        capacity = TOWER_CAPACITIES[SystemRoles.type(object)]
+        unless capacity.nil?
+          checked(object, 'autosize', stated: false).setPerformanceInputMethod('UFactorTimesAreaAndDesignWaterFlowRate')
+          object.public_send("reset#{capacity}")
+        end
+        StatedValues.forget(object, object.methods.filter_map { |method| method[/\Aautosize([A-Z]\w*)\z/, 1] }.map { |size| "set#{size}" })
+        object
+      end
 
       # The keys a component of the model can be changed with.
       #
