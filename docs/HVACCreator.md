@@ -941,6 +941,9 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 - **Loops.** The settings of a loop are changed with an entry with `existing: true` in its own section.
   Demand controlled ventilation on an air loop is
   `"oa_control": { "ventilation": { "dcv": true, "min_oa_flow_cfm": 0, "controller_mv_sch_name": "AlwaysOn" } }`.
+  An economizer is `"oa_control": { "economizer": { "type": "DifferentialEnthalpy", "max_db_f": 75, "reset_max_enthalpy": true } }`.
+  A controller keeps the limits it had, so one that the new type should not have is cleared with `reset_min_db`,
+  `reset_max_db`, `reset_max_enthalpy` or `reset_max_dewpoint`.
 
 ComStock's `upgrade_hvac_chiller`, `upgrade_hvac_dcv` and `upgrade_hvac_add_heat_pump_rtu` measures are
 written this way. Each reads the model, writes the spec of what it changes, and applies it.

@@ -111,12 +111,13 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
   def test_economizer_fields_apply
     loop = build_air_loop(oa_control: { economizer: { type: 'DifferentialEnthalpy', control_action: 'MinimumFlowWithBypass',
                                                       lockout_type: 'LockoutWithHeating', min_limit_type: 'FixedMinimum',
-                                                      max_enth_btu_per_lb: 28.0 } })
+                                                      max_enth_btu_per_lb: 28.0, max_dewpoint_f: 55.0 } })
     controller = oa_controller(loop)
     assert_equal('MinimumFlowWithBypass', controller.getEconomizerControlActionType)
     assert_equal('LockoutWithHeating', controller.getLockoutType)
     assert_equal('FixedMinimum', controller.getMinimumLimitType)
     assert_in_delta(OpenStudio.convert(28.0, 'Btu/lb', 'J/kg').get, controller.getEconomizerMaximumLimitEnthalpy.get, 1.0)
+    assert_in_delta(12.778, controller.getEconomizerMaximumLimitDewpointTemperature.get, 0.001)
   end
 
   def test_rejected_oa_fraction_schedule_raises

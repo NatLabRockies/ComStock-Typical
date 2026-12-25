@@ -825,6 +825,18 @@ class TestHVACCreatorRetrofit < Minitest::Test
     HVAC.apply_hvac(@model, entry.call({ ventilation: { min_oa_flow_m3s: 0.0 } }), strict: true)
     assert_in_delta(0.0, controller.minimumOutdoorAirFlowRate.get)
 
+    # another type of economizer, without the limits the old one had
+    controller.setEconomizerMinimumLimitDryBulbTemperature(2.0)
+    controller.setEconomizerMaximumLimitDryBulbTemperature(12.8)
+    controller.setEconomizerMaximumLimitEnthalpy(50_000.0)
+    controller.setEconomizerMaximumLimitDewpointTemperature(9.0)
+    limits = -> { [controller.getEconomizerMinimumLimitDryBulbTemperature, controller.getEconomizerMaximumLimitDryBulbTemperature, controller.getEconomizerMaximumLimitEnthalpy, controller.getEconomizerMaximumLimitDewpointTemperature].map { |limit| limit.is_initialized ? limit.get : nil } }
+    HVAC.apply_hvac(@model, entry.call({ economizer: { type: 'FixedDewPointAndDryBulb', max_dewpoint_c: 12.0 } }), strict: true)
+    assert_equal('FixedDewPointAndDryBulb', controller.getEconomizerControlType)
+    assert_equal([2.0, 12.8, 50_000.0, 12.0], limits.call)
+    HVAC.apply_hvac(@model, entry.call({ economizer: { type: 'DifferentialDryBulb', reset_min_db: true, reset_max_db: true, reset_max_enthalpy: true, reset_max_dewpoint: true } }), strict: true)
+    assert_equal([nil, nil, nil, nil], limits.call)
+
     air_loop.airLoopHVACOutdoorAirSystem.get.remove
     error = assert_raises(ArgumentError) { HVAC.apply_hvac(@model, entry.call({ ventilation: { dcv: true } }), strict: true) }
     assert_match(/no outdoor air system/, error.message)
