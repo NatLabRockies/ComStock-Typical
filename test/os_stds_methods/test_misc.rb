@@ -3,8 +3,8 @@ require_relative '../helpers/minitest_helper'
 class TestMisc < Minitest::Test
   # The create_model helper and the commented-out test_plenum_space_conditioning that used
   # it were built on model_create_prototype_model, which went with the prototype buildings
-  # in Phase 3. test_add_table_lookup_curve went too: it built Standard.build('ECMS'),
-  # and ECMS is part of NECB, removed in Phase 1.
+  # when they were removed. test_add_table_lookup_curve went too: it built Standard.build('ECMS'),
+  # and ECMS is part of NECB, which was removed.
 
   def test_add_material
     model = OpenStudio::Model::Model.new

@@ -336,5 +336,127 @@
       "fan_curve": null,
       "notes": null
     }
+  ],
+  "fan_curves": [
+    {
+      "name": "Single Zone VAV",
+      "coefficients": [0.027827882, 0.026583195, -0.0870687, 1.03091975],
+      "minimum_flow_fraction": 0.1,
+      "notes": "Baseline for System Type 11 from ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Fixed Static Pressure Setpoint",
+      "coefficients": [0.0013, 0.147, 0.9506, -0.0998],
+      "minimum_flow_fraction": 0.2,
+      "notes": "Appendix G baseline from ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Static Pressure Setpoint Reset",
+      "coefficients": [0.040759894, 0.08804497, -0.07292612, 0.943739823],
+      "minimum_flow_fraction": 0.1,
+      "notes": "OpenStudio default, baseline for System Types 5-8 from ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Discharge Dampers",
+      "coefficients": [0.18984763, 0.31447014, 0.49568211, 0.0],
+      "minimum_flow_fraction": 0.25,
+      "notes": null
+    },
+    {
+      "name": "Multi Zone VAV with Airfoil or Backward Incline riding the curve",
+      "coefficients": [0.1631, 1.5901, -0.8817, 0.1281],
+      "minimum_flow_fraction": 0.7,
+      "notes": "From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes",
+      "coefficients": [0.9977, -0.659, 0.9547, -0.2936],
+      "minimum_flow_fraction": 0.5,
+      "notes": "From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Forward Curved fans riding the curve",
+      "coefficients": [0.1224, 0.612, 0.5983, -0.3334],
+      "minimum_flow_fraction": 0.3,
+      "notes": "From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Forward Curved with Inlet Vanes",
+      "coefficients": [0.3038, -0.7608, 2.2729, -0.8169],
+      "minimum_flow_fraction": 0.3,
+      "notes": "From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "Multi Zone VAV with Vane-axial with Variable Pitch Blades",
+      "coefficients": [0.1639, -0.4016, 1.9909, -0.7541],
+      "minimum_flow_fraction": 0.2,
+      "notes": "From ANSI/ASHRAE/IES Standard 90.1-2016 - Energy Standard for Buildings Except Low-Rise Residential Performance Rating Method"
+    },
+    {
+      "name": "AForBI",
+      "coefficients": [0.1631, 1.5901, -0.8817, 0.1281],
+      "minimum_flow_fraction": 0.437,
+      "notes": "Same coefficients as 'Multi Zone VAV with Airfoil or Backward Incline riding the curve', with a different minimum flow fraction"
+    },
+    {
+      "name": "AForBIvanes",
+      "coefficients": [0.9977, -0.659, 0.9547, -0.2936],
+      "minimum_flow_fraction": 0.51,
+      "notes": "Same coefficients as 'Multi Zone VAV with Airfoil or Backward Incline with Inlet Vanes', with a different minimum flow fraction"
+    },
+    {
+      "name": "FC",
+      "coefficients": [0.1224, 0.612, 0.5983, -0.3334],
+      "minimum_flow_fraction": 0.462,
+      "notes": "Same coefficients as 'Multi Zone VAV with Forward Curved fans riding the curve', with a different minimum flow fraction"
+    },
+    {
+      "name": "FCVanes",
+      "coefficients": [0.3038, -0.7608, 2.2729, -0.8169],
+      "minimum_flow_fraction": 0.61,
+      "notes": "Same coefficients as 'Multi Zone VAV with Forward Curved with Inlet Vanes', with a different minimum flow fraction"
+    },
+    {
+      "name": "VaneAxVp",
+      "coefficients": [0.1639, -0.4016, 1.9909, -0.7541],
+      "minimum_flow_fraction": 0.5318,
+      "notes": "Same coefficients as 'Multi Zone VAV with Vane-axial with Variable Pitch Blades', with a different minimum flow fraction"
+    },
+    {
+      "name": "VSD",
+      "coefficients": [0.070429, 0.38533, -0.460864, 1.009203],
+      "minimum_flow_fraction": 0.084,
+      "notes": null
+    },
+    {
+      "name": "VSD901",
+      "coefficients": [0.0013, 0.147, 0.9506, -0.0998],
+      "minimum_flow_fraction": 0.393,
+      "notes": "Same coefficients as 'Multi Zone VAV with Fixed Static Pressure Setpoint', with a different minimum flow fraction"
+    },
+    {
+      "name": "VSDGoodSpReset",
+      "coefficients": [0.040759894, 0.08804497, -0.07292612, 0.943739823],
+      "minimum_flow_fraction": 0.342,
+      "notes": "Same coefficients as 'Multi Zone VAV with Static Pressure Setpoint Reset', with a different minimum flow fraction"
+    },
+    {
+      "name": "VSDPerfSpReset",
+      "coefficients": [0.027827882, 0.026583195, -0.0870687, 1.03091975],
+      "minimum_flow_fraction": 0.42,
+      "notes": "Same coefficients as 'Single Zone VAV', with a different minimum flow fraction"
+    },
+    {
+      "name": "Equest VSD",
+      "coefficients": [0.0015, 0.0052, 1.1088, -0.1165, 5.0e-05],
+      "minimum_flow_fraction": 0.05,
+      "notes": null
+    },
+    {
+      "name": "advanced_rtu_vfd",
+      "coefficients": [0.259905264, -1.569867715, 4.819732387, -3.904544154, 1.394774218],
+      "minimum_flow_fraction": 0.4,
+      "notes": null
+    }
   ]
 }

@@ -84,8 +84,10 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/ventilation/create_typical_ventilation'
 
   # HVAC Module
-  require_relative 'openstudio-standards/hvac/air_loop/information'
-  require_relative 'openstudio-standards/hvac/cbecs_hvac'
+  require_relative 'openstudio-standards/hvac/air_loop_controls'
+  require_relative 'openstudio-standards/hvac/air_loop_information'
+  require_relative 'openstudio-standards/hvac/create_cbecs_hvac_system'
+  require_relative 'openstudio-standards/hvac/create_hvac_system'
   require_relative 'openstudio-standards/hvac/extreme_load_zones'
   require_relative 'openstudio-standards/hvac/curves'
   require_relative 'openstudio-standards/hvac/components/air_conditioner_vrf'
@@ -94,26 +96,82 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/components/central_air_source_heat_pump'
   require_relative 'openstudio-standards/hvac/components/chiller'
   require_relative 'openstudio-standards/hvac/components/coil'
+  require_relative 'openstudio-standards/hvac/components/coil_cooling_dx_multi_speed'
   require_relative 'openstudio-standards/hvac/components/coil_cooling_dx_single_speed'
   require_relative 'openstudio-standards/hvac/components/coil_cooling_dx_two_speed'
-  require_relative 'openstudio-standards/hvac/components/coil_cooling_dx_multi_speed'
-  require_relative 'openstudio-standards/hvac/components/coil_cooling_water_to_air_heat_pump_equation_fit'
+  require_relative 'openstudio-standards/hvac/components/coil_cooling_dx_two_stage'
+  require_relative 'openstudio-standards/hvac/components/coil_cooling_dx_variable_speed'
   require_relative 'openstudio-standards/hvac/components/coil_cooling_water'
+  require_relative 'openstudio-standards/hvac/components/coil_cooling_water_to_air_heat_pump_equation_fit'
+  require_relative 'openstudio-standards/hvac/components/coil_heating_desuperheater'
+  require_relative 'openstudio-standards/hvac/components/coil_heating_dx_multi_speed'
   require_relative 'openstudio-standards/hvac/components/coil_heating_dx_single_speed'
   require_relative 'openstudio-standards/hvac/components/coil_heating_electric'
   require_relative 'openstudio-standards/hvac/components/coil_heating_gas'
   require_relative 'openstudio-standards/hvac/components/coil_heating_gas_multi_stage'
-  require_relative 'openstudio-standards/hvac/components/coil_heating_water_to_air_heat_pump_equation_fit'
   require_relative 'openstudio-standards/hvac/components/coil_heating_water'
+  require_relative 'openstudio-standards/hvac/components/coil_heating_water_to_air_heat_pump_equation_fit'
   require_relative 'openstudio-standards/hvac/components/component'
+  require_relative 'openstudio-standards/hvac/components/evaporative_cooler'
   require_relative 'openstudio-standards/hvac/components/fan'
   require_relative 'openstudio-standards/hvac/components/heat_exchanger_air_to_air'
+  require_relative 'openstudio-standards/hvac/components/heat_exchanger_fluid_to_fluid'
+  require_relative 'openstudio-standards/hvac/components/heat_rejection'
+  require_relative 'openstudio-standards/hvac/components/humidifier'
+  require_relative 'openstudio-standards/hvac/components/pipe'
+  require_relative 'openstudio-standards/hvac/components/plant_heat_pump'
+  require_relative 'openstudio-standards/hvac/components/plant_sources'
   require_relative 'openstudio-standards/hvac/components/pump'
-  require_relative 'openstudio-standards/hvac/controls/radiant_system_controls'
+  require_relative 'openstudio-standards/hvac/components/radiant'
+  require_relative 'openstudio-standards/hvac/components/thermal_storage'
+  require_relative 'openstudio-standards/hvac/components/unitary_system'
+  require_relative 'openstudio-standards/hvac/components/zone_hvac'
   require_relative 'openstudio-standards/hvac/conversions'
+  require_relative 'openstudio-standards/hvac/creator/stated_values'
+  require_relative 'openstudio-standards/hvac/creator/checked_setters'
+  require_relative 'openstudio-standards/hvac/creator/spec_hash'
+  require_relative 'openstudio-standards/hvac/creator/quantities'
+  require_relative 'openstudio-standards/hvac/creator/metadata'
+  require_relative 'openstudio-standards/hvac/creator/zone_groups'
+  require_relative 'openstudio-standards/hvac/creator/coefficients'
+  require_relative 'openstudio-standards/hvac/creator/system_roles'
+  require_relative 'openstudio-standards/hvac/creator/space_outdoor_air'
+  require_relative 'openstudio-standards/hvac/creator/selector'
+  require_relative 'openstudio-standards/hvac/creator/context'
+  require_relative 'openstudio-standards/hvac/creator/component_factory'
+  require_relative 'openstudio-standards/hvac/creator/registry'
+  require_relative 'openstudio-standards/hvac/creator/component_changes'
+  require_relative 'openstudio-standards/hvac/creator/spm_factory'
+  require_relative 'openstudio-standards/hvac/creator/operation_schemes'
+  require_relative 'openstudio-standards/hvac/creator/plant_loop_builder'
+  require_relative 'openstudio-standards/hvac/creator/vrf_builder'
+  require_relative 'openstudio-standards/hvac/creator/air_loop_builder'
+  require_relative 'openstudio-standards/hvac/creator/doas_builder'
+  require_relative 'openstudio-standards/hvac/creator/radiant_slab'
+  require_relative 'openstudio-standards/hvac/creator/radiant_builder'
+  require_relative 'openstudio-standards/hvac/creator/zone_builder'
+  require_relative 'openstudio-standards/hvac/creator/post_steps'
+  require_relative 'openstudio-standards/hvac/creator/ems_builder'
+  require_relative 'openstudio-standards/hvac/creator/source_schedule'
+  require_relative 'openstudio-standards/hvac/creator/energyplus_objects'
+  require_relative 'openstudio-standards/hvac/creator/steam_loop_builder'
+  require_relative 'openstudio-standards/hvac/creator/fault_builder'
+  require_relative 'openstudio-standards/hvac/creator/profile_schedule'
+  require_relative 'openstudio-standards/hvac/creator/connection_ports'
+  require_relative 'openstudio-standards/hvac/creator/retrofit_builder'
+  require_relative 'openstudio-standards/hvac/creator/validation'
+  require_relative 'openstudio-standards/hvac/creator/build_cleanup'
+  require_relative 'openstudio-standards/hvac/creator/trial_context'
+  require_relative 'openstudio-standards/hvac/creator/apply_hvac'
+  require_relative 'openstudio-standards/hvac/creator/composers'
+  require_relative 'openstudio-standards/hvac/creator/model_differences'
+  require_relative 'openstudio-standards/hvac/creator/spec_composer'
   require_relative 'openstudio-standards/hvac/helpers'
   require_relative 'openstudio-standards/hvac/exhaust/create_exhaust_fan'
-  require_relative 'openstudio-standards/hvac/setpoint_managers/information'
+  require_relative 'openstudio-standards/hvac/setpoint_manager_information'
+  require_relative 'openstudio-standards/hvac/plant_loop_controls'
+  require_relative 'openstudio-standards/hvac/plant_loop_information'
+  require_relative 'openstudio-standards/hvac/radiant_system_controls'
 
   # CreateTypical Module
   require_relative 'openstudio-standards/create_typical/enumerations'
@@ -235,6 +293,7 @@ module OpenstudioStandards
   require_relative "#{stds}/Standards.CoilDX"
   require_relative "#{stds}/Standards.CoolingTower"
   require_relative "#{stds}/Standards.Fan"
+  require_relative "#{stds}/Standards.HVACCompatibility"
   require_relative "#{stds}/Standards.Pump"
 
   # Model Objects
@@ -431,62 +490,48 @@ module OpenstudioStandards
   # Building Types
 
   # Model Objects
-  require_relative "#{proto}/common/objects/Prototype.AirTerminalSingleDuctVAVReheat"
-  require_relative "#{proto}/common/objects/Prototype.CoolingTower"
   require_relative "#{proto}/common/objects/Prototype.Fan"
   require_relative "#{proto}/common/objects/Prototype.FanConstantVolume"
   require_relative "#{proto}/common/objects/Prototype.FanOnOff"
   require_relative "#{proto}/common/objects/Prototype.FanVariableVolume"
   require_relative "#{proto}/common/objects/Prototype.FanZoneExhaust"
-  require_relative "#{proto}/common/objects/Prototype.HeatExchangerAirToAirSensibleAndLatent"
-  require_relative "#{proto}/common/objects/Prototype.hvac_systems"
   require_relative "#{proto}/common/objects/Prototype.Model.elevators"
   require_relative "#{proto}/common/objects/Prototype.Model.hvac"
   require_relative "#{proto}/common/objects/Prototype.refrigeration"
   require_relative "#{proto}/common/objects/Prototype.SizingSystem"
-  # 90.1-2004
-  require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2004/ashrae_90_1_2004.AirTerminalSingleDuctVAVReheat"
   # 90.1-2007
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2007/ashrae_90_1_2007.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2007/ashrae_90_1_2007.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2007/ashrae_90_1_2007.FanVariableVolume"
-  require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2007/ashrae_90_1_2007.AirTerminalSingleDuctVAVReheat"
   # 90.1-2010
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2010/ashrae_90_1_2010.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2010/ashrae_90_1_2010.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2010/ashrae_90_1_2010.FanVariableVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2010/ashrae_90_1_2010.Model.elevators"
-  require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2010/ashrae_90_1_2010.AirTerminalSingleDuctVAVReheat"
   # 90.1-2013
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2013/ashrae_90_1_2013.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2013/ashrae_90_1_2013.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2013/ashrae_90_1_2013.FanVariableVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2013/ashrae_90_1_2013.Model.elevators"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2013/ashrae_90_1_2013.hvac_systems"
-  require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2013/ashrae_90_1_2013.AirTerminalSingleDuctVAVReheat"
   # 90.1-2016
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2016/ashrae_90_1_2016.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2016/ashrae_90_1_2016.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2016/ashrae_90_1_2016.FanVariableVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2016/ashrae_90_1_2016.Model.elevators"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2016/ashrae_90_1_2016.hvac_systems"
-  require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2016/ashrae_90_1_2016.AirTerminalSingleDuctVAVReheat"
   # 90.1-2019
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2019/ashrae_90_1_2019.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2019/ashrae_90_1_2019.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2019/ashrae_90_1_2019.FanVariableVolume"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2019/ashrae_90_1_2019.Model.elevators"
   require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2019/ashrae_90_1_2019.hvac_systems"
-  require_relative "#{proto}/ashrae_90_1/ashrae_90_1_2019/ashrae_90_1_2019.AirTerminalSingleDuctVAVReheat"
   # DOE Ref 1980-2004
-  require_relative "#{proto}/ashrae_90_1/doe_ref_1980_2004/doe_ref_1980_2004.AirTerminalSingleDuctVAVReheat"
   require_relative "#{proto}/ashrae_90_1/doe_ref_1980_2004/doe_ref_1980_2004.Model.elevators"
   # DOE Ref Pre-1980
-  require_relative "#{proto}/ashrae_90_1/doe_ref_pre_1980/doe_ref_pre_1980.AirTerminalSingleDuctVAVReheat"
   require_relative "#{proto}/ashrae_90_1/doe_ref_pre_1980/doe_ref_pre_1980.CoilHeatingGas"
   require_relative "#{proto}/ashrae_90_1/doe_ref_pre_1980/doe_ref_pre_1980.Model.elevators"
   # NREL ZNE Ready 2017
-  require_relative "#{proto}/ashrae_90_1/nrel_nze_ready_2017/nrel_zne_ready_2017.AirTerminalSingleDuctVAVReheat"
   require_relative "#{proto}/ashrae_90_1/nrel_nze_ready_2017/nrel_zne_ready_2017.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/nrel_nze_ready_2017/nrel_zne_ready_2017.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/nrel_nze_ready_2017/nrel_zne_ready_2017.FanVariableVolume"
@@ -494,7 +539,6 @@ module OpenstudioStandards
   require_relative "#{proto}/ashrae_90_1/nrel_nze_ready_2017/nrel_zne_ready_2017.Model.elevators"
   require_relative "#{proto}/ashrae_90_1/nrel_nze_ready_2017/nrel_zne_ready_2017.hvac_systems"
   # ZE AEDG Multifamily
-  require_relative "#{proto}/ashrae_90_1/ze_aedg_multifamily/ze_aedg_multifamily.AirTerminalSingleDuctVAVReheat"
   require_relative "#{proto}/ashrae_90_1/ze_aedg_multifamily/ze_aedg_multifamily.FanConstantVolume"
   require_relative "#{proto}/ashrae_90_1/ze_aedg_multifamily/ze_aedg_multifamily.FanOnOff"
   require_relative "#{proto}/ashrae_90_1/ze_aedg_multifamily/ze_aedg_multifamily.FanVariableVolume"

@@ -5,16 +5,16 @@ class TestHVACCoilHeatingDXSingleSpeed < Minitest::Test
     @hvac = OpenstudioStandards::HVAC
   end
 
-  def test_create_coil_heating_dx_single_speed
+  def test_build_coil_heating_dx_single_speed
     model = OpenStudio::Model::Model.new
 
-    coil = @hvac.create_coil_heating_dx_single_speed(model)
+    coil = @hvac.build_component(model, obj_type: 'CoilHeatingDXSingleSpeed', preset: 'default').to_CoilHeatingDXSingleSpeed.get
     assert(coil.is_a?(OpenStudio::Model::CoilHeatingDXSingleSpeed), 'Expected coil to be a CoilHeatingDXSingleSpeed object')
   end
 
   def test_coil_heating_dx_single_speed_get_capacity
     model = OpenStudio::Model::Model.new
-    coil = @hvac.create_coil_heating_dx_single_speed(model)
+    coil = @hvac.build_component(model, obj_type: 'CoilHeatingDXSingleSpeed', preset: 'default').to_CoilHeatingDXSingleSpeed.get
 
     # Set a nominal capacity for the coil
     coil.setRatedTotalHeatingCapacity(10000.0) # W

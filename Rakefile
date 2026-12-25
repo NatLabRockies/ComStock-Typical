@@ -45,7 +45,7 @@ end
 # family, DEER, leaves when Title 24 replaces it. The data:update task and
 # data/standards/manage_OpenStudio_Standards.rb went with it.
 
-# The OpenStudio-installer library export stays with openstudio-standards (decision D9): no test
+# The OpenStudio-installer library export stays with openstudio-standards: no test
 # here invokes it and this gem ships no installer libraries. The library:export task and
 # data/standards/export_OpenStudio_libraries.rb went with it.
 

@@ -7,11 +7,17 @@ require_relative '../../helpers/minitest_helper'
 class TestScheduleBuildingHours < Minitest::Test
   def setup
     @sch = OpenstudioStandards::Schedules
+    # Several tests build a schedule in new_model inline and keep only the schedule. A ModelObject
+    # holds only a weak pointer back to its Model, so nothing would keep that model alive, and the
+    # next collection could leave the schedule dangling: reading it then segfaults, which a
+    # single-process run of the suite did. Hold every model until the test ends.
+    @models = []
     @schedule_data = JSON.parse(File.read("#{File.dirname(__FILE__)}/test_schedules_data.json"), symbolize_names: true)
   end
 
   def new_model
     model = OpenStudio::Model::Model.new
+    @models << model
     model.getTimestep.setNumberOfTimestepsPerHour(4)
     model.getYearDescription.setDayofWeekforStartDay("Sunday")
     model

@@ -5,22 +5,20 @@ class TestHVACCoilCoolingWaterToAirHeatPumpEquationFit < Minitest::Test
     @hvac = OpenstudioStandards::HVAC
   end
 
-  def test_create_coil_cooling_water_to_air_heat_pump_equation_fit
+  def test_build_coil_cooling_water_to_air_heat_pump_equation_fit
     model = OpenStudio::Model::Model.new
-    plant_loop = OpenStudio::Model::PlantLoop.new(model)
-    air_loop_node = OpenStudio::Model::Node.new(model)
+    OpenStudio::Model::PlantLoop.new(model).setName('Condenser Loop')
 
-    coil = @hvac.create_coil_cooling_water_to_air_heat_pump_equation_fit(model, plant_loop, air_loop_node: air_loop_node)
+    coil = @hvac.build_component(model, obj_type: 'CoilCoolingWaterToAirHeatPump', preset: 'default', plant_loop_name: 'Condenser Loop').to_CoilCoolingWaterToAirHeatPumpEquationFit.get
     assert(coil.is_a?(OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit), 'Expected coil to be a CoilCoolingWaterToAirHeatPumpEquationFit object')
     assert_equal('Water-to-Air HP Clg Coil', coil.name.to_s, "Expected coil name to be 'Water-to-Air HP Clg Coil'")
   end
 
   def test_coil_cooling_water_to_air_heat_pump_get_capacity
     model = OpenStudio::Model::Model.new
-    plant_loop = OpenStudio::Model::PlantLoop.new(model)
-    air_loop_node = OpenStudio::Model::Node.new(model)
+    OpenStudio::Model::PlantLoop.new(model).setName('Condenser Loop')
 
-    coil = @hvac.create_coil_cooling_water_to_air_heat_pump_equation_fit(model, plant_loop, air_loop_node: air_loop_node)
+    coil = @hvac.build_component(model, obj_type: 'CoilCoolingWaterToAirHeatPump', preset: 'default', plant_loop_name: 'Condenser Loop').to_CoilCoolingWaterToAirHeatPumpEquationFit.get
     coil.setRatedTotalCoolingCapacity(15000.0) # Set a nominal capacity for the coil
 
     # Get the capacity using the helper method

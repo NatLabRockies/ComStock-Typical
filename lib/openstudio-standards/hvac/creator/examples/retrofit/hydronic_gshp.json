@@ -1,0 +1,110 @@
+{
+  "schema_version": "0.1.0",
+  "custom_system_type": "Hydronic Ground Source Heat Pump Retrofit",
+  "description": "Replaces the boilers and chillers of a building with water to water heat pumps on a ground loop, whatever its systems are called: the loops are selected by role. The heat pumps heat and cool two loops of their own, joined to the building's hot and chilled water loops by ideal heat exchangers, so that each heat pump keeps its own flow. A temperature source stands in for the ground heat exchanger until that is sized from the loads of an annual run. The hot water loop runs cooler than a boiler's would, so its flow and its coils are autosized. Every operation is optional: in a building without a chiller only the heating is replaced.",
+  "plant_loop_info": [
+    {
+      "name": "Ground Loop",
+      "fluid_type": "PropyleneGlycol",
+      "glycol_percent": 0.2,
+      "min_loop_temp_c": 10.0,
+      "max_loop_temp_c": 100.0,
+      "design_info": { "loop_type": "Condenser", "supply_temp_c": 18.75 },
+      "loop_pipes": false,
+      "supply_inlet_components": [
+        { "obj_type": "PumpConstantSpeed", "name": "Ground Loop Pump", "pump_head_pa": 66955.1, "pump_ctrl_type": "Continuous" }
+      ],
+      "supply_branches": [
+        [{ "obj_type": "PlantComponentTemperatureSource", "name": "Ground Heat Exchanger Placeholder", "temp_spec_type": "Constant", "source_temp_c": 18.75 }]
+      ],
+      "controls": [
+        { "spm_type": "ScheduledDual", "name": "Ground Loop Setpoint", "spm_hi_temp_c": 30.0, "spm_lo_temp_c": 7.5 }
+      ]
+    },
+    {
+      "name": "Heat Pump Source Loop",
+      "role": "heat_pump",
+      "min_loop_temp_c": 10.0,
+      "max_loop_temp_c": 100.0,
+      "design_info": { "loop_type": "Condenser", "supply_temp_c": 20.0 },
+      "loop_pipes": false,
+      "supply_inlet_components": [
+        { "obj_type": "PumpVariableSpeed", "name": "Heat Pump Source Loop Pump", "pump_head_pa": 44834.7, "pump_ctrl_type": "Continuous" }
+      ],
+      "supply_branches": [
+        [{ "obj_type": "HeatExchangerFluidToFluid", "name": "Ground Loop Heat Exchanger", "plant_loop_name": "Ground Loop", "hx_mode_type": "Ideal", "control_type": "UncontrolledOn", "hx_end_use": "LoopToLoop" }]
+      ],
+      "controls": [
+        { "spm_type": "ScheduledDual", "name": "Heat Pump Source Loop Setpoint", "spm_hi_temp_c": 35.0, "spm_lo_temp_c": 6.0 }
+      ]
+    },
+    {
+      "name": "Heat Pump Heating Loop",
+      "role": "intermediate",
+      "min_loop_temp_c": 10.0,
+      "max_loop_temp_c": 100.0,
+      "load_distribution_scheme": "SequentialLoad",
+      "design_info": { "loop_type": "Heating", "supply_temp_c": 62.0 },
+      "loop_pipes": false,
+      "supply_inlet_components": [
+        { "obj_type": "PumpConstantSpeed", "name": "Heat Pump Heating Loop Pump", "pump_head_pa": 100.0, "pump_ctrl_type": "Continuous" }
+      ],
+      "supply_branches": [
+        [{ "obj_type": "HeatPumpPlantLoopEIRHeating", "name": "Heating Heat Pump 1", "condenser_type": "WaterSource", "condenser_loop_name": "Heat Pump Source Loop" }]
+      ],
+      "controls": [
+        { "spm_type": "Scheduled", "name": "Heat Pump Heating Loop Setpoint", "spm_temp_c": 62.0 }
+      ]
+    },
+    {
+      "name": "Heat Pump Cooling Loop",
+      "role": "intermediate",
+      "min_loop_temp_c": 3.0,
+      "max_loop_temp_c": 100.0,
+      "load_distribution_scheme": "SequentialLoad",
+      "design_info": { "loop_type": "Cooling", "supply_temp_c": 4.67 },
+      "loop_pipes": false,
+      "supply_inlet_components": [
+        { "obj_type": "PumpConstantSpeed", "name": "Heat Pump Cooling Loop Pump", "pump_head_pa": 100.0, "pump_ctrl_type": "Continuous" }
+      ],
+      "supply_branches": [
+        [{ "obj_type": "HeatPumpPlantLoopEIRCooling", "name": "Cooling Heat Pump 1", "condenser_type": "WaterSource", "condenser_loop_name": "Heat Pump Source Loop" }]
+      ],
+      "controls": [
+        { "spm_type": "Scheduled", "name": "Heat Pump Cooling Loop Setpoint", "spm_temp_c": 4.67 }
+      ]
+    },
+    {
+      "existing": true,
+      "select": { "role": "hot_water" },
+      "optional": true,
+      "design_info": { "loop_type": "Heating", "supply_temp_c": 60.0, "temp_delta_k": 11.1 },
+      "autosize_flows": true,
+      "controls": [
+        { "spm_type": "Scheduled", "name": "Hot Water Supply Setpoint", "spm_temp_c": 60.0 }
+      ]
+    }
+  ],
+  "retrofit_info": [
+    {
+      "operation": "replace",
+      "select": { "what": "component", "role": "boiler", "of": { "what": "plant_loop", "role": "hot_water" }, "side": "supply" },
+      "one_per": "loop",
+      "optional": true,
+      "with": { "obj_type": "HeatExchangerFluidToFluid", "name": "Heating Heat Exchanger", "plant_loop_name": "Heat Pump Heating Loop", "hx_mode_type": "Ideal", "control_type": "UncontrolledOn", "hx_end_use": "LoopToLoop" }
+    },
+    {
+      "operation": "replace",
+      "select": { "what": "component", "role": "chiller", "of": { "what": "plant_loop", "role": "chilled_water" }, "side": "supply" },
+      "one_per": "loop",
+      "optional": true,
+      "with": { "obj_type": "HeatExchangerFluidToFluid", "name": "Cooling Heat Exchanger", "plant_loop_name": "Heat Pump Cooling Loop", "hx_mode_type": "Ideal", "control_type": "UncontrolledOn", "hx_end_use": "LoopToLoop" }
+    },
+    {
+      "operation": "remove",
+      "select": { "what": "plant_loop", "role": "condenser_water" },
+      "optional": true,
+      "only_unused": true
+    }
+  ]
+}

@@ -4,64 +4,6 @@ module OpenstudioStandards
     # @!group Component:Coil
     # Methods to create, modify, and get information about HVAC coil objects
 
-    # Create CoilHeatingGas object
-    #
-    # @param model [OpenStudio::Model::Model] OpenStudio model object
-    # @param air_loop_node [<OpenStudio::Model::Node>] the coil will be placed on this node of the air loop
-    # @param name [String] the name of the system, or nil in which case it will be defaulted
-    # @param schedule [String] name of the availability schedule, or [<OpenStudio::Model::Schedule>] Schedule object, or nil in which case default to always on
-    # @param nominal_capacity [Double] rated nominal capacity
-    # @param efficiency [Double] rated heating efficiency
-    # @return [OpenStudio::Model::CoilHeatingGas] the gas heating coil
-    def self.create_coil_heating_gas(model,
-                                     air_loop_node: nil,
-                                     name: 'Gas Htg Coil',
-                                     schedule: nil,
-                                     nominal_capacity: nil,
-                                     efficiency: 0.80)
-      htg_coil = OpenStudio::Model::CoilHeatingGas.new(model)
-
-      # add to air loop if specified
-      htg_coil.addToNode(air_loop_node) unless air_loop_node.nil?
-
-      # set coil name
-      htg_coil.setName(name)
-
-      # set coil availability schedule
-      if schedule.nil?
-        # default always on
-        coil_availability_schedule = model.alwaysOnDiscreteSchedule
-      elsif schedule.instance_of?(String)
-        coil_availability_schedule = model_add_schedule(model, schedule)
-
-        if coil_availability_schedule.nil? && schedule == 'alwaysOffDiscreteSchedule'
-          coil_availability_schedule = model.alwaysOffDiscreteSchedule
-        elsif coil_availability_schedule.nil?
-          coil_availability_schedule = model.alwaysOnDiscreteSchedule
-        end
-      elsif !schedule.to_Schedule.empty?
-        coil_availability_schedule = schedule
-      end
-      htg_coil.setAvailabilitySchedule(coil_availability_schedule)
-
-      # set capacity
-      htg_coil.setNominalCapacity(nominal_capacity) unless nominal_capacity.nil?
-
-      # set efficiency
-      htg_coil.setGasBurnerEfficiency(efficiency)
-
-      # defaults
-      if model.version < OpenStudio::VersionString.new('3.7.0')
-        htg_coil.setParasiticElectricLoad(0.0)
-        htg_coil.setParasiticGasLoad(0.0)
-      else
-        htg_coil.setOnCycleParasiticElectricLoad(0.0)
-        htg_coil.setOffCycleParasiticGasLoad(0.0)
-      end
-
-      return htg_coil
-    end
-
     # Return the capacity in W of a CoilHeatingGas
     #
     # @param coil_heating_gas [OpenStudio::Model::CoilHeatingGas] coil heating gas object
@@ -85,6 +27,36 @@ module OpenstudioStandards
       end
 
       return capacity_w
+    end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a CoilHeatingGas spec (an optional +plf_curve_coeffs+ four-element cubic
+      #   sets a part-load fraction correlation curve)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilHeatingGas] the coil
+      def self.build_coil_heating_gas(spec, context)
+        coil = OpenStudio::Model::CoilHeatingGas.new(context.model)
+        efficiency = spec[:eff_percent]
+        efficiency /= 100.0 if efficiency && efficiency > 1.0
+        checked(coil, stated: !efficiency.nil?).setGasBurnerEfficiency(efficiency || 0.80)
+        capacity = Quantities.resolve(spec, 'capacity', :capacity)
+        checked(coil).setNominalCapacity(capacity) unless capacity.nil?
+        checked(coil).setFuelType(spec[:fuel_type]) if spec[:fuel_type]
+        if spec[:plf_curve_coeffs]
+          coeffs = spec[:plf_curve_coeffs]
+          curve = OpenStudio::Model::CurveCubic.new(context.model)
+          checked(curve).setCoefficient1Constant(coeffs[0])
+          checked(curve).setCoefficient2x(coeffs[1])
+          checked(curve).setCoefficient3xPOW2(coeffs[2])
+          checked(curve).setCoefficient4xPOW3(coeffs[3])
+          checked(curve).setMinimumValueofx(spec[:plf_curve_min_x] || 0.0)
+          checked(curve).setMaximumValueofx(spec[:plf_curve_max_x] || 1.0)
+          checked(coil).setPartLoadFractionCorrelationCurve(curve)
+        end
+        coil
+      end
     end
   end
 end

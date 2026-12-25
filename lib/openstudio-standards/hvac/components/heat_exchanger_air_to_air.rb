@@ -4,95 +4,6 @@ module OpenstudioStandards
     # @!group Component:HX
     # Methods to create, modify, and get information about heat exchangers
 
-    # creates HeatExchangerAirToAirSensibleAndLatent object with user-input effectiveness values
-    #
-    # @param model [<OpenStudio::Model::Model>] OpenStudio model
-    # @param name [String]
-    # @param type [String] Heat Exchanger Type. One of 'Plate', 'Rotary'
-    # @param economizer_lockout [Boolean] whether heat exchanger is locked out during economizing
-    # @param supply_air_outlet_temperature_control [Boolean]
-    # @param frost_control_type [String] heat exchanger frost control type. One of 'None', 'ExhaustAirRecirculation', 'ExhaustOnly', 'MinimumExhaustTemperature'
-    # @param nominal_electric_power [Float] Nominal electric power
-    # @param sensible_heating_100_eff [Float]
-    # @param sensible_heating_75_eff [Float]
-    # @param latent_heating_100_eff [Float]
-    # @param latent_heating_75_eff [Float]
-    # @param sensible_cooling_100_eff [Float]
-    # @param sensible_cooling_75_eff [Float]
-    # @param latent_cooling_100_eff [Float]
-    # @param latent_cooling_75_eff [Float]
-    # @return [<OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent>] OpenStudio HeatExchangerAirToAirSensibleAndLatent object
-    def self.create_heat_exchanger_air_to_air_sensible_and_latent(model,
-                                                                  name: nil,
-                                                                  type: nil,
-                                                                  economizer_lockout: nil,
-                                                                  supply_air_outlet_temperature_control: nil,
-                                                                  frost_control_type: nil,
-                                                                  nominal_electric_power: nil,
-                                                                  sensible_heating_100_eff: nil,
-                                                                  sensible_heating_75_eff: nil,
-                                                                  latent_heating_100_eff: nil,
-                                                                  latent_heating_75_eff: nil,
-                                                                  sensible_cooling_100_eff: nil,
-                                                                  sensible_cooling_75_eff: nil,
-                                                                  latent_cooling_100_eff: nil,
-                                                                  latent_cooling_75_eff: nil)
-      heat_exchanger = OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.new(model)
-      heat_exchanger.setName(name) unless name.nil?
-
-      unless type.nil?
-        if OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.heatExchangerTypeValues.include?(type)
-          heat_exchanger.setHeatExchangerType(type)
-        else
-          OpenStudio.logFree(OpenStudio::Warn, 'openstudio.standards.HVAC', "Entered heat exchanger type #{type} not a valid type value. Enter one of #{OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.heatExchangerTypeValues}")
-        end
-      end
-
-      unless frost_control_type.nil?
-        if OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.frostControlTypeValues.include?(frost_control_type)
-          heat_exchanger.setFrostControlType(frost_control_type)
-        else
-          OpenStudio.logFree(OpenStudio::Warn, 'openstudio.standards.HVAC', "Entered heat exchanger frost control type #{frost_control_type} not a valid type value. Enter one of #{OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.frostControlTypeValues}")
-        end
-      end
-
-      heat_exchanger.setEconomizerLockout(economizer_lockout) unless economizer_lockout.nil?
-      heat_exchanger.setSupplyAirOutletTemperatureControl(supply_air_outlet_temperature_control) unless supply_air_outlet_temperature_control.nil?
-      heat_exchanger.setNominalElectricPower(nominal_electric_power) unless nominal_electric_power.nil?
-
-      if model.version < OpenStudio::VersionString.new('3.8.0')
-        heat_exchanger.setSensibleEffectivenessat100HeatingAirFlow(sensible_heating_100_eff) unless sensible_heating_100_eff.nil?
-        heat_exchanger.setSensibleEffectivenessat75HeatingAirFlow(sensible_heating_75_eff) unless sensible_heating_75_eff.nil?
-        heat_exchanger.setLatentEffectivenessat100HeatingAirFlow(latent_heating_100_eff) unless latent_heating_100_eff.nil?
-        heat_exchanger.setLatentEffectivenessat75HeatingAirFlow(latent_heating_75_eff) unless latent_heating_75_eff.nil?
-        heat_exchanger.setSensibleEffectivenessat100CoolingAirFlow(sensible_cooling_100_eff) unless sensible_cooling_100_eff.nil?
-        heat_exchanger.setSensibleEffectivenessat75CoolingAirFlow(sensible_cooling_75_eff) unless sensible_cooling_75_eff.nil?
-        heat_exchanger.setLatentEffectivenessat100CoolingAirFlow(latent_cooling_100_eff) unless latent_cooling_100_eff.nil?
-        heat_exchanger.setLatentEffectivenessat75CoolingAirFlow(latent_cooling_75_eff) unless latent_cooling_75_eff.nil?
-      else
-        effectiveness_inputs = Hash.new { |hash, key| hash[key] = {} }
-        effectiveness_inputs['Sensible Heating'][0.75] = sensible_heating_75_eff.to_f unless sensible_heating_75_eff.nil?
-        effectiveness_inputs['Sensible Heating'][1.0] = sensible_heating_100_eff.to_f unless sensible_heating_100_eff.nil?
-        effectiveness_inputs['Latent Heating'][0.75] = latent_heating_75_eff.to_f unless latent_heating_75_eff.nil?
-        effectiveness_inputs['Latent Heating'][1.0] = latent_heating_100_eff.to_f unless latent_heating_100_eff.nil?
-        effectiveness_inputs['Sensible Cooling'][0.75] = sensible_cooling_75_eff.to_f unless sensible_cooling_75_eff.nil?
-        effectiveness_inputs['Sensible Cooling'][1.0] = sensible_cooling_100_eff.to_f unless sensible_cooling_100_eff.nil?
-        effectiveness_inputs['Latent Cooling'][0.75] = latent_cooling_75_eff.to_f unless latent_cooling_75_eff.nil?
-        effectiveness_inputs['Latent Cooling'][1.0] = latent_cooling_100_eff.to_f unless latent_cooling_100_eff.nil?
-
-        if effectiveness_inputs.values.all?(&:empty?)
-          OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.HVAC', 'Creating heat exchanger with historical effectiveness curves')
-          defaults = true
-        else
-          defaults = false
-        end
-
-        OpenstudioStandards::HVAC.heat_exchanger_air_to_air_set_effectiveness_values(heat_exchanger, defaults: defaults, values: effectiveness_inputs)
-      end
-
-      return heat_exchanger
-    end
-
     # creates LookupTable objects to define effectiveness of HeatExchangerAirToAirSensibleAndLatent objects
     #
     # @param heat_exchanger [<OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent>] OpenStudio heat exchanger object to update
@@ -193,11 +104,154 @@ module OpenstudioStandards
 
         lookup_table = OpenstudioStandards::HVAC.create_heat_exchanger_effectiveness_table(heat_exchanger, type, values_hash)
         type_a = type.split
-        heat_exchanger.send("set#{type_a[0]}Effectivenessat100#{type_a[1]}AirFlow", values_hash[1.0])
-        heat_exchanger.send("set#{type_a[0]}Effectivenessof#{type_a[1]}AirFlowCurve", lookup_table)
+        CheckedSetters.checked(heat_exchanger).send("set#{type_a[0]}Effectivenessat100#{type_a[1]}AirFlow", values_hash[1.0])
+        CheckedSetters.checked(heat_exchanger).send("set#{type_a[0]}Effectivenessof#{type_a[1]}AirFlowCurve", lookup_table)
       end
 
       return heat_exchanger
+    end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a HeatExchangerAirToAirSensibleAndLatent spec. When +hx_type+ is given the
+      #   type, frost control, economizer lockout, outlet temperature control and effectiveness tables
+      #   are configured (see {apply_hx_type_fields}); flow, defrost timing and availability apply either way.
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      def self.build_hx_air_to_air(spec, context)
+        hx = OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent.new(context.model)
+        # Named first: the effectiveness tables are named after the heat exchanger.
+        hx.setName(spec[:name]) if spec[:name]
+        apply_hx_type_fields(hx, spec, context) if spec[:hx_type]
+        apply_hx_settings(hx, spec)
+        hx
+      end
+
+      # Change a heat exchanger the model has. Its effectiveness is not one of the settings that can be
+      # changed: it is in tables, which other heat exchangers may have too.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param spec [Hash] what to change
+      # @return [void]
+      def self.change_hx_air_to_air(hx, spec)
+        apply_hx_type_and_controls(hx, spec)
+        apply_hx_settings(hx, spec)
+      end
+
+      # The power, air flow and defrost settings of a heat exchanger spec, whether or not it names a type.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param spec [Hash] the heat exchanger spec
+      # @return [void]
+      def self.apply_hx_settings(hx, spec)
+        nominal_flow = Quantities.resolve(spec, 'nom_flow', :air_flow)
+        checked(hx).setNominalSupplyAirFlowRate(nominal_flow) unless nominal_flow.nil?
+        checked(hx).setNominalElectricPower(spec[:nom_elec_power_w]) unless spec[:nom_elec_power_w].nil?
+        checked(hx).setSupplyAirOutletTemperatureControl(spec[:sa_temp_ctrl] == true) unless spec[:sa_temp_ctrl].nil? || spec[:hx_type]
+        threshold = Quantities.resolve(spec, 'threshold_temp', :temperature)
+        checked(hx).setThresholdTemperature(threshold) unless threshold.nil?
+        checked(hx).setInitialDefrostTimeFraction(spec[:initial_defrost_time_fraction]) if spec[:initial_defrost_time_fraction]
+        checked(hx).setRateofDefrostTimeFractionIncrease(spec[:defrost_time_increase_rate]) if spec[:defrost_time_increase_rate]
+        nil
+      end
+
+      # The effectiveness keys of a heat exchanger spec, by effectiveness type and air flow fraction.
+      HX_EFFECTIVENESS_KEYS = {
+        'Sensible Heating' => { 1.0 => :sens_eff_heat_100, 0.75 => :sens_eff_heat_75 },
+        'Latent Heating' => { 1.0 => :lat_eff_heat_100, 0.75 => :lat_eff_heat_75 },
+        'Sensible Cooling' => { 1.0 => :sens_eff_cool_100, 0.75 => :sens_eff_cool_75 },
+        'Latent Cooling' => { 1.0 => :lat_eff_cool_100, 0.75 => :lat_eff_cool_75 }
+      }.freeze
+
+      # The keys that give the effectiveness at any air flow, over that at 100%, by effectiveness type.
+      HX_EFFECTIVENESS_CURVE_KEYS = {
+        'Sensible Heating' => :sens_eff_heat_ff, 'Latent Heating' => :lat_eff_heat_ff,
+        'Sensible Cooling' => :sens_eff_cool_ff, 'Latent Cooling' => :lat_eff_cool_ff
+      }.freeze
+
+      # The fields a spec that names its heat exchanger type configures: type and frost control
+      # (a value OpenStudio does not accept raises), economizer lockout, supply air outlet
+      # temperature control, and the effectiveness at 100% and 75% air flow, with the air flow it is
+      # held above, or at 100% with a curve of air flow. Effectiveness the spec leaves out entirely takes
+      # the historical effectiveness curves.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param spec [Hash] the heat exchanger spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.apply_hx_type_fields(hx, spec, context)
+        apply_hx_type_and_controls(hx, spec)
+        curves = HX_EFFECTIVENESS_CURVE_KEYS.reject { |_, key| spec[key].nil? }
+        apply_hx_effectiveness_curves(hx, spec, curves, context)
+        values = HX_EFFECTIVENESS_KEYS.reject { |type, _| curves.key?(type) }.each_with_object({}) do |(type, by_flow), result|
+          given = by_flow.each_with_object({}) { |(flow, key), h| h[flow] = spec[key].to_f unless spec[key].nil? }
+          result[type] = given unless given.empty?
+        end
+        unless OpenstudioStandards::HVAC.heat_exchanger_air_to_air_set_effectiveness_values(hx, defaults: values.empty? && curves.empty?, values: values)
+          raise ArgumentError, "heat exchanger '#{spec[:name]}': each effectiveness given needs its value at 100% flow"
+        end
+        limit_hx_effectiveness_flow(hx, spec[:eff_max_flow_frac]) unless spec[:eff_max_flow_frac].nil?
+        nil
+      end
+
+      # Set effectiveness that is given at 100% air flow with a curve for other air flows.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param spec [Hash] the heat exchanger spec
+      # @param curves [Hash{String=>Symbol}] the keys of the curves the spec gives, by effectiveness type
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] when the value at 100% is not given, or a key a curve leaves nothing to do for is
+      def self.apply_hx_effectiveness_curves(hx, spec, curves, context)
+        curves.each do |type, key|
+          full, part = HX_EFFECTIVENESS_KEYS[type].values_at(1.0, 0.75)
+          raise ArgumentError, "heat exchanger '#{spec[:name]}': '#{key}' needs '#{full}'" if spec[full].nil?
+          raise ArgumentError, "heat exchanger '#{spec[:name]}': give '#{key}' or '#{part}', not both" unless spec[part].nil?
+          raise ArgumentError, "heat exchanger '#{spec[:name]}': '#{key}' has its own limits, so 'eff_max_flow_frac' does not go with it" unless spec[:eff_max_flow_frac].nil?
+
+          kind, mode = type.split
+          checked(hx, full.to_s).public_send("set#{kind}Effectivenessat100#{mode}AirFlow", spec[full])
+          checked(hx, key.to_s).public_send("set#{kind}Effectivenessof#{mode}AirFlowCurve", context.curve(spec[key]))
+        end
+        nil
+      end
+
+      # The type, frost control, economizer lockout and supply air outlet temperature control that a
+      # heat exchanger spec states.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param spec [Hash] the heat exchanger spec
+      # @return [void]
+      def self.apply_hx_type_and_controls(hx, spec)
+        klass = OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent
+        unless spec[:hx_type].nil?
+          checked(hx, 'hx_type', hint: "one of #{klass.heatExchangerTypeValues.join(', ')}").setHeatExchangerType(spec[:hx_type])
+        end
+        unless spec[:frost_control_type].nil?
+          checked(hx, 'frost_control_type', hint: "one of #{klass.frostControlTypeValues.join(', ')}").setFrostControlType(spec[:frost_control_type])
+        end
+        checked(hx).setEconomizerLockout(spec[:economizer_lockout]) unless spec[:economizer_lockout].nil?
+        checked(hx).setSupplyAirOutletTemperatureControl(spec[:sa_temp_ctrl]) unless spec[:sa_temp_ctrl].nil?
+        nil
+      end
+
+      # Keep the effectiveness of a heat exchanger at higher air flows at what it is at the given one.
+      # EnergyPlus holds the value of a table outside the limits of its independent variable.
+      #
+      # @param hx [OpenStudio::Model::HeatExchangerAirToAirSensibleAndLatent] the heat exchanger
+      # @param max_flow_frac [Float] fraction of the nominal air flow, at least 1
+      # @return [void]
+      def self.limit_hx_effectiveness_flow(hx, max_flow_frac)
+        raise ArgumentError, "heat exchanger '#{hx.name}': 'eff_max_flow_frac' must be at least 1, not #{max_flow_frac}" if max_flow_frac < 1
+
+        curves = [hx.sensibleEffectivenessofHeatingAirFlowCurve, hx.latentEffectivenessofHeatingAirFlowCurve,
+                  hx.sensibleEffectivenessofCoolingAirFlowCurve, hx.latentEffectivenessofCoolingAirFlowCurve]
+        curves.select(&:is_initialized).each do |curve|
+          curve.get.to_TableLookup.get.independentVariables.each { |variable| checked(variable, 'eff_max_flow_frac').setMaximumValue(max_flow_frac) }
+        end
+        nil
+      end
     end
   end
 end

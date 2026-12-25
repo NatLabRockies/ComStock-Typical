@@ -1,0 +1,1559 @@
+{
+  "_description": "Packaged performance curve sets, selected by a component spec's curve_type and applied by HVAC::Coefficients.apply_curve_set. Per obj_type, sets holds the named sets; a set gives curves as setter => curve definition, in the shape of a user-entered curve in the creator schema. A variable-speed coil set also gives speeds: one setter => curve map per speed, lowest speed first, for a coil with that many speeds. Every curve is named and shared, so components that take the same set use one curve object. A curve set carries curves only; a preset (coil_presets.json) also carries field values, and a curve_type is applied after a preset and before the curve keys of the spec itself. A type may have an empty sets object: its curve_type is declared and no set is packaged for it. A curve_type that names a set this file does not hold gets a warning, and the component keeps its default curves. Converted from the curve tables of OpenStudioModelCreator (lib/hvac/data/*.csv); test_curve_sets.rb checks every set builds.",
+  "ChillerElectricEIR": {
+    "sets": {
+      "AirScroll": {
+        "curves": {
+          "setCoolingCapacityFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "AirScroll CAPfT",
+            "shared": true,
+            "coefficients": [
+              1.02138,
+              0.0370206,
+              0.00023328,
+              -0.0038934,
+              -0.0000648,
+              -0.00026892
+            ],
+            "min_x": 0.0,
+            "max_x": 20.0,
+            "min_y": 0.0,
+            "max_y": 50.0
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "AirScroll EIRfT",
+            "shared": true,
+            "coefficients": [
+              0.702194,
+              -0.0044658,
+              0.0005346,
+              -0.0055062,
+              0.00054432,
+              -0.000729
+            ],
+            "min_x": 0.0,
+            "max_x": 20.0,
+            "min_y": 0.0,
+            "max_y": 50.0
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfPLR": {
+            "type": "Quadratic",
+            "name": "AirScroll EIRfPLR",
+            "shared": true,
+            "coefficients": [
+              0.06369119,
+              0.58488832,
+              0.35280274
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "AirScrew": {
+        "curves": {
+          "setCoolingCapacityFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "AirScrew CAPfT",
+            "shared": true,
+            "coefficients": [
+              0.985959,
+              0.0494874,
+              -0.00029808,
+              -0.0037368,
+              -0.00004536,
+              -0.0005022
+            ],
+            "min_x": 0.0,
+            "max_x": 20.0,
+            "min_y": 0.0,
+            "max_y": 50.0
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "AirScrew EIRfT",
+            "shared": true,
+            "coefficients": [
+              0.570624,
+              0.0119538,
+              -0.00052164,
+              -0.0000324,
+              0.0004212,
+              -0.00060588
+            ],
+            "min_x": 0.0,
+            "max_x": 20.0,
+            "min_y": 0.0,
+            "max_y": 50.0
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfPLR": {
+            "type": "Quadratic",
+            "name": "AirScrew EIRfPLR",
+            "shared": true,
+            "coefficients": [
+              0.03648722,
+              0.73474298,
+              0.21994748
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "AirRecip": {
+        "curves": {
+          "setCoolingCapacityFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "AirRecip CAPfT",
+            "shared": true,
+            "coefficients": [
+              1.12603,
+              0.041571,
+              0.00025272,
+              -0.0105264,
+              0.00000972,
+              -0.00025596
+            ],
+            "min_x": 0.0,
+            "max_x": 20.0,
+            "min_y": 0.0,
+            "max_y": 50.0
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "AirRecip EIRfT",
+            "shared": true,
+            "coefficients": [
+              0.542784,
+              -0.0139068,
+              0.00047628,
+              0.0121968,
+              0.00014904,
+              -0.00033372
+            ],
+            "min_x": 0.0,
+            "max_x": 20.0,
+            "min_y": 0.0,
+            "max_y": 50.0
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfPLR": {
+            "type": "Quadratic",
+            "name": "AirRecip EIRfPLR",
+            "shared": true,
+            "coefficients": [
+              0.11443742,
+              0.5459334,
+              0.34229861
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "WaterPosDispA": {
+        "curves": {
+          "setCoolingCapacityFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "WaterPosDispA CAPfT",
+            "shared": true,
+            "coefficients": [
+              0.96744,
+              0.037082,
+              0.000434,
+              -0.005837,
+              -0.000049,
+              -0.000274
+            ],
+            "min_x": 4.44,
+            "max_x": 12.22,
+            "min_y": 15.56,
+            "max_y": 29.44
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfTemperature": {
+            "type": "Biquadratic",
+            "name": "WaterPosDispA EIRfT",
+            "shared": true,
+            "coefficients": [
+              0.665307,
+              -0.009339,
+              0.000483,
+              0.009492,
+              0.000544,
+              -0.000864
+            ],
+            "min_x": 4.44,
+            "max_x": 12.22,
+            "min_y": 15.56,
+            "max_y": 29.44
+          },
+          "setElectricInputToCoolingOutputRatioFunctionOfPLR": {
+            "type": "Quadratic",
+            "name": "WaterPosDispA EIRfPLR",
+            "shared": true,
+            "coefficients": [
+              0.310965,
+              0.322519,
+              0.372745
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      }
+    }
+  },
+  "CoilCoolingDXSingleSpeed": {
+    "sets": {
+      "Default": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DXSS COOLfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.766956,
+              0.0107756,
+              -0.0000414703,
+              0.00134961,
+              -0.000261144,
+              0.000457488
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "DXSS COOLfFLOW",
+            "shared": true,
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DXSS EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.297145,
+              0.0430933,
+              -0.000748766,
+              0.00597727,
+              0.000482112,
+              -0.000956448
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "DXSS EIRfFLOW",
+            "shared": true,
+            "coefficients": [
+              1.156,
+              -0.1816,
+              0.0256
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "DXSS PLF",
+            "shared": true,
+            "coefficients": [
+              0.75,
+              0.25,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "Carrier_stage1": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Carrier WeatherExpert Stage 1 COOLfTEMP",
+            "shared": true,
+            "coefficients": [
+              1.2786929,
+              -0.03454347,
+              0.00189364,
+              0.00182905,
+              -0.00006086,
+              -0.00042263
+            ],
+            "min_x": 12.22222,
+            "max_x": 26.66667,
+            "min_y": 18.33333,
+            "max_y": 51.66667
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "Carrier WeatherExpert COOLfFLOWFRAC",
+            "shared": true,
+            "coefficients": [
+              0.5076,
+              0.8441,
+              -0.4455,
+              0.0933
+            ],
+            "min_x": 0.7,
+            "max_x": 1.35
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Carrier WeatherExpert Stage 1 EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.12024641,
+              0.05290132,
+              -0.00134409,
+              0.00088481,
+              0.00061278,
+              -0.00063906
+            ],
+            "min_x": 12.22222,
+            "max_x": 26.66667,
+            "min_y": 18.33333,
+            "max_y": 51.66667
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "Carrier WeatherExpert EIRfFLOWFRAC",
+            "shared": true,
+            "coefficients": [
+              1.5863,
+              -1.1467,
+              0.7351,
+              -0.1745
+            ],
+            "min_x": 0.7,
+            "max_x": 1.35
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Carrier WeatherExpert PLF",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "Carrier_stage2": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Carrier WeatherExpert Stage 2 COOLfTEMP",
+            "shared": true,
+            "coefficients": [
+              1.2535512,
+              -0.02698013,
+              0.00175154,
+              -0.00205721,
+              -0.00004257,
+              -0.00037144
+            ],
+            "min_x": 12.22222,
+            "max_x": 26.66667,
+            "min_y": 18.33333,
+            "max_y": 51.66667
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "Carrier WeatherExpert COOLfFLOWFRAC",
+            "shared": true,
+            "coefficients": [
+              0.5076,
+              0.8441,
+              -0.4455,
+              0.0933
+            ],
+            "min_x": 0.7,
+            "max_x": 1.35
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Carrier WeatherExpert Stage 2 EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.19647137,
+              0.04666495,
+              -0.00115613,
+              0.00101834,
+              0.00064868,
+              -0.00073914
+            ],
+            "min_x": 12.22222,
+            "max_x": 26.66667,
+            "min_y": 18.33333,
+            "max_y": 51.66667
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "Carrier WeatherExpert EIRfFLOWFRAC",
+            "shared": true,
+            "coefficients": [
+              1.5863,
+              -1.1467,
+              0.7351,
+              -0.1745
+            ],
+            "min_x": 0.7,
+            "max_x": 1.35
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Carrier WeatherExpert PLF",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "Carrier_stage3": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Carrier WeatherExpert Stage 2 COOLfTEMP",
+            "shared": true,
+            "coefficients": [
+              1.2535512,
+              -0.02698013,
+              0.00175154,
+              -0.00205721,
+              -0.00004257,
+              -0.00037144
+            ],
+            "min_x": 12.22222,
+            "max_x": 26.66667,
+            "min_y": 18.33333,
+            "max_y": 51.66667
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "Carrier WeatherExpert COOLfFLOWFRAC",
+            "shared": true,
+            "coefficients": [
+              0.5076,
+              0.8441,
+              -0.4455,
+              0.0933
+            ],
+            "min_x": 0.7,
+            "max_x": 1.35
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Carrier WeatherExpert Stage 3 EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.29610115,
+              0.03484946,
+              -0.00085866,
+              0.00246552,
+              0.00061379,
+              -0.00071762
+            ],
+            "min_x": 12.22222,
+            "max_x": 26.66667,
+            "min_y": 18.33333,
+            "max_y": 51.66667
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "Carrier WeatherExpert EIRfFLOWFRAC",
+            "shared": true,
+            "coefficients": [
+              1.5863,
+              -1.1467,
+              0.7351,
+              -0.1745
+            ],
+            "min_x": 0.7,
+            "max_x": 1.35
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Carrier WeatherExpert PLF",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "Daikin 17": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin RKB24AXVJU CAPfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.51582166,
+              0.02515844,
+              0.00040532,
+              0.00750493,
+              -0.00018184,
+              -0.00030516
+            ],
+            "min_x": 10.0,
+            "max_x": 25.0,
+            "min_y": 15.0,
+            "max_y": 46.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Daikin RKB24AXVJU CAPfFF",
+            "shared": true,
+            "coefficients": [
+              0.84712612,
+              0.00543469,
+              0.14743919
+            ],
+            "min_x": 0.7,
+            "max_x": 1.2
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin RKB24AXVJU EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.96291461,
+              -0.01957827,
+              0.00040011,
+              -0.0014101,
+              0.0006173,
+              -0.00063118
+            ],
+            "min_x": 10.0,
+            "max_x": 25.0,
+            "min_y": 15.0,
+            "max_y": 46.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Daikin RKB24AXVJU EIRfFF",
+            "shared": true,
+            "coefficients": [
+              1.1556169,
+              -0.10034293,
+              -0.05527397
+            ],
+            "min_x": 0.7,
+            "max_x": 1.2
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "DXSS PLF",
+            "shared": true,
+            "coefficients": [
+              0.75,
+              0.25,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "Daikin VRV REYQ": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolCapfTemp",
+            "shared": true,
+            "coefficients": [
+              -1.69631,
+              0.2072502,
+              -0.00343116,
+              0.0163746,
+              -0.00006804,
+              -0.00084888
+            ],
+            "min_x": 13.88888889,
+            "max_x": 23.88888889,
+            "min_y": -5.0,
+            "max_y": 50.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolCAPfFF",
+            "shared": true,
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.7,
+            "max_x": 1.2
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolEIRfTemp",
+            "shared": true,
+            "coefficients": [
+              -0.17366839,
+              0.06828192,
+              -0.00173178,
+              -0.00905726,
+              0.00042036,
+              0.00038588
+            ],
+            "min_x": 13.88888889,
+            "max_x": 23.88888889,
+            "min_y": -5.0,
+            "max_y": 50.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ TRACE700 CoolEIRfPLR",
+            "shared": true,
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.2,
+            "max_x": 1.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ PLF",
+            "shared": true,
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.2,
+            "max_x": 1.0
+          }
+        }
+      }
+    }
+  },
+  "CoilHeatingDXSingleSpeed": {
+    "sets": {
+      "Daikin VRV REYQ": {
+        "curves": {
+          "setTotalHeatingCapacityFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ HeatCapfTemp",
+            "shared": true,
+            "coefficients": [
+              0.99982,
+              0.0156582,
+              -0.00085212,
+              0.0509346,
+              -0.00051516,
+              -0.0018792
+            ],
+            "min_x": 16.11111111,
+            "max_x": 23.88888889,
+            "min_y": -24.7777777777778,
+            "max_y": 15.5555555555556,
+            "min_out": 0.20275736,
+            "max_out": 1.227608
+          },
+          "setTotalHeatingCapacityFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ TRACE700 HeatCAPfFF",
+            "shared": true,
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.7,
+            "max_x": 1.2
+          },
+          "setEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Daikin IV REYQ HeatEIRfTemp",
+            "shared": true,
+            "coefficients": [
+              0.880948,
+              0.0226944,
+              -0.0003078,
+              0.0053604,
+              -0.00033696,
+              -0.00161676
+            ],
+            "min_x": 16.11111111,
+            "max_x": 23.88888889,
+            "min_y": -24.7777777777778,
+            "max_y": 15.5555555555556,
+            "min_out": 0.648489,
+            "max_out": 1.86472776
+          },
+          "setEnergyInputRatioFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ TRACE700 HeatEIRfPLR",
+            "shared": true,
+            "coefficients": [
+              0.07322,
+              0.654034,
+              0.27277
+            ]
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Daikin IV REYQ Heating PLF",
+            "shared": true,
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      }
+    }
+  },
+  "CoilCoolingDXVariableSpeed": {
+    "sets": {
+      "Daikin Rebel": {
+        "description": "Four speeds. The top speed takes the full-speed energy input ratio curve and the lower three the part-speed one. The part load fraction curve is the Carrier WeatherExpert one, as OpenStudioModelCreator assembles this unit; the table's own Daikin Rebel curve is flat at 1",
+        "curves": {
+          "setEnergyPartLoadFractionCurve": {
+            "type": "Quadratic",
+            "name": "Carrier WeatherExpert PLF",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        },
+        "speeds": [
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling CapFT",
+              "shared": true,
+              "coefficients": [
+                0.766956,
+                0.0107756,
+                -0.0000414703,
+                0.00134961,
+                -0.000261144,
+                0.000457488
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling CapFF",
+              "shared": true,
+              "coefficients": [
+                0.8,
+                0.2,
+                0.0
+              ],
+              "min_x": 0.5,
+              "max_x": 1.5
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFT2",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFF",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 0.0,
+              "max_x": 1.0
+            }
+          },
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling CapFT",
+              "shared": true,
+              "coefficients": [
+                0.766956,
+                0.0107756,
+                -0.0000414703,
+                0.00134961,
+                -0.000261144,
+                0.000457488
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling CapFF",
+              "shared": true,
+              "coefficients": [
+                0.8,
+                0.2,
+                0.0
+              ],
+              "min_x": 0.5,
+              "max_x": 1.5
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFT2",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFF",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 0.0,
+              "max_x": 1.0
+            }
+          },
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling CapFT",
+              "shared": true,
+              "coefficients": [
+                0.766956,
+                0.0107756,
+                -0.0000414703,
+                0.00134961,
+                -0.000261144,
+                0.000457488
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling CapFF",
+              "shared": true,
+              "coefficients": [
+                0.8,
+                0.2,
+                0.0
+              ],
+              "min_x": 0.5,
+              "max_x": 1.5
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFT2",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFF",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 0.0,
+              "max_x": 1.0
+            }
+          },
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling CapFT",
+              "shared": true,
+              "coefficients": [
+                0.766956,
+                0.0107756,
+                -0.0000414703,
+                0.00134961,
+                -0.000261144,
+                0.000457488
+              ],
+              "min_x": 12.77778,
+              "max_x": 23.88889,
+              "min_y": 21.11111,
+              "max_y": 46.11111
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling CapFF",
+              "shared": true,
+              "coefficients": [
+                0.8,
+                0.2,
+                0.0
+              ],
+              "min_x": 0.5,
+              "max_x": 1.5
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFT",
+              "shared": true,
+              "coefficients": [
+                2.287789,
+                -0.1232636,
+                0.004519995,
+                -0.03173624,
+                0.001362708,
+                -0.001652239
+              ],
+              "min_x": 12.0,
+              "max_x": 24.0,
+              "min_y": 18.0,
+              "max_y": 46.0
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Quadratic",
+              "name": "Daikin Rebel RTU Cooling EIRFF",
+              "shared": true,
+              "coefficients": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "min_x": 0.0,
+              "max_x": 1.0
+            }
+          }
+        ]
+      },
+      "Carrier WeatherExpert": {
+        "description": "Three speeds, each with its own capacity and energy input ratio curves of temperature",
+        "curves": {
+          "setEnergyPartLoadFractionCurve": {
+            "type": "Quadratic",
+            "name": "Carrier WeatherExpert PLF",
+            "shared": true,
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        },
+        "speeds": [
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Carrier WeatherExpert Stage 1 COOLfTEMP",
+              "shared": true,
+              "coefficients": [
+                1.2786929,
+                -0.03454347,
+                0.00189364,
+                0.00182905,
+                -0.00006086,
+                -0.00042263
+              ],
+              "min_x": 12.22222,
+              "max_x": 26.66667,
+              "min_y": 18.33333,
+              "max_y": 51.66667
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Cubic",
+              "name": "Carrier WeatherExpert COOLfFLOWFRAC",
+              "shared": true,
+              "coefficients": [
+                0.5076,
+                0.8441,
+                -0.4455,
+                0.0933
+              ],
+              "min_x": 0.7,
+              "max_x": 1.35
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Carrier WeatherExpert Stage 1 EIRfTEMP",
+              "shared": true,
+              "coefficients": [
+                0.12024641,
+                0.05290132,
+                -0.00134409,
+                0.00088481,
+                0.00061278,
+                -0.00063906
+              ],
+              "min_x": 12.22222,
+              "max_x": 26.66667,
+              "min_y": 18.33333,
+              "max_y": 51.66667
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Cubic",
+              "name": "Carrier WeatherExpert EIRfFLOWFRAC",
+              "shared": true,
+              "coefficients": [
+                1.5863,
+                -1.1467,
+                0.7351,
+                -0.1745
+              ],
+              "min_x": 0.7,
+              "max_x": 1.35
+            }
+          },
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Carrier WeatherExpert Stage 2 COOLfTEMP",
+              "shared": true,
+              "coefficients": [
+                1.2535512,
+                -0.02698013,
+                0.00175154,
+                -0.00205721,
+                -0.00004257,
+                -0.00037144
+              ],
+              "min_x": 12.22222,
+              "max_x": 26.66667,
+              "min_y": 18.33333,
+              "max_y": 51.66667
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Cubic",
+              "name": "Carrier WeatherExpert COOLfFLOWFRAC",
+              "shared": true,
+              "coefficients": [
+                0.5076,
+                0.8441,
+                -0.4455,
+                0.0933
+              ],
+              "min_x": 0.7,
+              "max_x": 1.35
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Carrier WeatherExpert Stage 2 EIRfTEMP",
+              "shared": true,
+              "coefficients": [
+                0.19647137,
+                0.04666495,
+                -0.00115613,
+                0.00101834,
+                0.00064868,
+                -0.00073914
+              ],
+              "min_x": 12.22222,
+              "max_x": 26.66667,
+              "min_y": 18.33333,
+              "max_y": 51.66667
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Cubic",
+              "name": "Carrier WeatherExpert EIRfFLOWFRAC",
+              "shared": true,
+              "coefficients": [
+                1.5863,
+                -1.1467,
+                0.7351,
+                -0.1745
+              ],
+              "min_x": 0.7,
+              "max_x": 1.35
+            }
+          },
+          {
+            "setTotalCoolingCapacityFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Carrier WeatherExpert Stage 3 COOLfTEMP",
+              "shared": true,
+              "coefficients": [
+                1.2535512,
+                -0.02698013,
+                0.00175154,
+                -0.00205721,
+                -0.00004257,
+                -0.00037144
+              ],
+              "min_x": 12.22222,
+              "max_x": 26.66667,
+              "min_y": 18.33333,
+              "max_y": 51.66667
+            },
+            "setTotalCoolingCapacityFunctionofAirFlowFractionCurve": {
+              "type": "Cubic",
+              "name": "Carrier WeatherExpert COOLfFLOWFRAC",
+              "shared": true,
+              "coefficients": [
+                0.5076,
+                0.8441,
+                -0.4455,
+                0.0933
+              ],
+              "min_x": 0.7,
+              "max_x": 1.35
+            },
+            "setEnergyInputRatioFunctionofTemperatureCurve": {
+              "type": "Biquadratic",
+              "name": "Carrier WeatherExpert Stage 3 EIRfTEMP",
+              "shared": true,
+              "coefficients": [
+                0.29610115,
+                0.03484946,
+                -0.00085866,
+                0.00246552,
+                0.00061379,
+                -0.00071762
+              ],
+              "min_x": 12.22222,
+              "max_x": 26.66667,
+              "min_y": 18.33333,
+              "max_y": 51.66667
+            },
+            "setEnergyInputRatioFunctionofAirFlowFractionCurve": {
+              "type": "Cubic",
+              "name": "Carrier WeatherExpert EIRfFLOWFRAC",
+              "shared": true,
+              "coefficients": [
+                1.5863,
+                -1.1467,
+                0.7351,
+                -0.1745
+              ],
+              "min_x": 0.7,
+              "max_x": 1.35
+            }
+          }
+        ]
+      }
+    }
+  },
+  "CoilCoolingWaterToAirHeatPump": {
+    "sets": {
+      "Default": {
+        "curves": {
+          "setTotalCoolingCapacityCurve": {
+            "type": "QuadLinear",
+            "name": "OSDefault TotCoolCapCurve",
+            "shared": true,
+            "coefficients": [
+              -0.68126221,
+              1.99529297,
+              -0.93611888,
+              0.02081177,
+              0.008438868
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          },
+          "setSensibleCoolingCapacityCurve": {
+            "type": "QuintLinear",
+            "name": "OSDefault SensCoolCapCurve",
+            "shared": true,
+            "coefficients": [
+              2.24209455,
+              7.28913391,
+              -9.06079896,
+              -0.36729404,
+              0.218826161,
+              0.00901534
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          },
+          "setCoolingPowerConsumptionCurve": {
+            "type": "QuadLinear",
+            "name": "OSDefault CoolPowCurve",
+            "shared": true,
+            "coefficients": [
+              -3.20456384,
+              0.47656454,
+              3.16734236,
+              0.10244637,
+              -0.038132556
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          }
+        }
+      },
+      "EPlus Example 1": {
+        "curves": {
+          "setTotalCoolingCapacityCurve": {
+            "type": "QuadLinear",
+            "name": "EPlus Ex1 TotCoolCapCurve",
+            "shared": true,
+            "coefficients": [
+              -4.30266987344639,
+              7.18536990534372,
+              -2.23946714486189,
+              0.139995928440879,
+              0.102660179888915
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          },
+          "setSensibleCoolingCapacityCurve": {
+            "type": "QuintLinear",
+            "name": "EPlus Ex1 SensCoolCapCurve",
+            "shared": true,
+            "coefficients": [
+              6.0019444814887,
+              22.6300677244073,
+              -26.7960783730934,
+              -1.72374720346819,
+              0.490644802367817,
+              0.0693119353468141
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          },
+          "setCoolingPowerConsumptionCurve": {
+            "type": "QuadLinear",
+            "name": "EPlus Ex1 CoolPowCurve",
+            "shared": true,
+            "coefficients": [
+              -5.67775976415698,
+              0.438988156976704,
+              5.845277342193,
+              0.141605667000125,
+              -0.168727936032429
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          }
+        }
+      }
+    }
+  },
+  "CoilHeatingWaterToAirHeatPump": {
+    "sets": {
+      "Default": {
+        "curves": {
+          "setHeatingCapacityCurve": {
+            "type": "QuadLinear",
+            "name": "OSDefault HeatCapCurve",
+            "shared": true,
+            "coefficients": [
+              -5.50102734,
+              -0.96688754,
+              7.70755007,
+              0.031928881,
+              0.028112522
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          },
+          "setHeatingPowerConsumptionCurve": {
+            "type": "QuadLinear",
+            "name": "OSDefault HeatPowCurve",
+            "shared": true,
+            "coefficients": [
+              -7.47517858,
+              6.40876653,
+              1.99711665,
+              -0.050682973,
+              0.011385145
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          }
+        }
+      },
+      "EPlus Example 1": {
+        "curves": {
+          "setHeatingCapacityCurve": {
+            "type": "QuadLinear",
+            "name": "EPlus Ex1 HeatCapCurve",
+            "shared": true,
+            "coefficients": [
+              0.237847462869254,
+              -3.35823796081626,
+              3.80640467406376,
+              0.179200417311554,
+              0.12860719846082
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0,
+            "min_z": -100.0,
+            "max_z": 100.0
+          },
+          "setHeatingPowerConsumptionCurve": {
+            "type": "QuadLinear",
+            "name": "EPlus Ex1 HeatPowCurve",
+            "shared": true,
+            "coefficients": [
+              -3.79175529243238,
+              3.38799239505527,
+              1.5022612076303,
+              -0.177653510577989,
+              -0.103079864171839
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0
+          }
+        }
+      }
+    }
+  },
+  "CoilCoolingDXTwoSpeed": {
+    "sets": {
+      "Default": {
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DXTS COOLfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.42415,
+              0.04426,
+              -0.00042,
+              0.00333,
+              -0.00008,
+              -0.00021
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "DXTS COOLfFLOW",
+            "shared": true,
+            "coefficients": [
+              0.77136,
+              0.34053,
+              -0.11088
+            ],
+            "min_x": 0.75918,
+            "max_x": 1.13877
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DXTS EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              1.23649,
+              -0.02431,
+              0.00057,
+              -0.01434,
+              0.00063,
+              -0.00038
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "DXTS EIRfFLOW",
+            "shared": true,
+            "coefficients": [
+              1.2055,
+              -0.32953,
+              0.12308
+            ],
+            "min_x": 0.75918,
+            "max_x": 1.13877
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "DXTS PLF",
+            "shared": true,
+            "coefficients": [
+              0.771,
+              0.229,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          },
+          "setLowSpeedTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DXTS LowSpeed COOLfTEMP",
+            "shared": true,
+            "coefficients": [
+              0.42415,
+              0.04426,
+              -0.00042,
+              0.00333,
+              -0.00008,
+              -0.00021
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setLowSpeedEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DXTS LowSpeed EIRfTEMP",
+            "shared": true,
+            "coefficients": [
+              1.23649,
+              -0.02431,
+              0.00057,
+              -0.01434,
+              0.00063,
+              -0.00038
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          }
+        }
+      }
+    }
+  },
+  "HeatPumpPlantLoopEIRCooling": {
+    "sets": {}
+  },
+  "HeatPumpPlantLoopEIRHeating": {
+    "sets": {}
+  },
+  "HeatPumpWaterToWaterEquationFitCooling": {
+    "sets": {}
+  },
+  "HeatPumpWaterToWaterEquationFitHeating": {
+    "sets": {}
+  }
+}

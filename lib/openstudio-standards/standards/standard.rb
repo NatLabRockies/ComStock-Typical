@@ -38,7 +38,8 @@ class Standard
     end
 
     OpenStudio.logFree(OpenStudio::Info, 'openstudio.standards.standard', "Using OpenStudio Standards version #{OpenstudioStandards::VERSION} with template #{name}.")
-    return STANDARDS_LIST[name].new
+    # a value an HVAC creator spec stated stays when the standard is applied to the model
+    return STANDARDS_LIST[name].new.extend(OpenstudioStandards::HVAC::StatedValues::Keeper)
   end
 
   # set up template class variable.

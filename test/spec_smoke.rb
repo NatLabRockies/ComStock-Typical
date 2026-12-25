@@ -1,4 +1,4 @@
-# Second half of the Phase 3 baseline: build a custom building from a specification once per
+# Second half of the test baseline: build a custom building from a specification once per
 # registered template, with HVAC off so no sizing run is needed.
 #
 # Two things the specification has to get right or the template fails for reasons that have

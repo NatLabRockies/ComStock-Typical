@@ -1,5 +1,18 @@
 # A set of methods for testing hvac system methods
 
+# Whether cached simulation results should be ignored and every case re-simulated.
+#
+# These tests reuse a case's eplusout.sql when one is present, which makes a re-run after a code
+# change silently compare the new code against the old results - the test still passes because it
+# never ran. Set RERUN_SIMULATIONS=true to force a fresh run without hunting down and deleting the
+# output directory.
+#
+# @return [Boolean] true when RERUN_SIMULATIONS is set to something other than false/0/no
+def rerun_simulations?
+  value = ENV.fetch('RERUN_SIMULATIONS', nil).to_s.strip.downcase
+  !value.empty? && !%w[false 0 no].include?(value)
+end
+
 # write errors to a log file
 def log_hvac_test_errors(errs)
   File.open("#{__dir__}/../os_stds_methods/output/test_add_hvac_systems.log", 'a') do |file|
@@ -74,7 +87,7 @@ def model_hvac_test(hvac_arguments)
 
   # Load the model if already created
   annual_run_success = false
-  if File.exist?("#{model_dir}/AR/run/eplusout.sql")
+  if File.exist?("#{model_dir}/AR/run/eplusout.sql") && !rerun_simulations?
     puts "test: '#{model_test_name}' results already available. Not re-rerunning energy simulation."
     model = OpenStudio::Model::Model.new
     sql = OpenstudioStandards::SqlFile.sql_file_safe_load("#{model_dir}/AR/run/eplusout.sql")
@@ -116,7 +129,7 @@ def model_hvac_test(hvac_arguments)
     end
 
     # Add the HVAC
-    added_hvac = standard.model_add_hvac_system(model, system_type, main_heat_fuel, zone_heat_fuel, cool_fuel, zones,
+    added_hvac = OpenstudioStandards::HVAC.model_add_hvac_system(model, system_type, main_heat_fuel, zone_heat_fuel, cool_fuel, zones,
                                                 hot_water_loop_type: hot_water_loop_type,
                                                 chilled_water_loop_cooling_type: chilled_water_loop_cooling_type,
                                                 heat_pump_loop_cooling_type: heat_pump_loop_cooling_type,
@@ -311,7 +324,7 @@ def model_radiant_system_test(arguments)
 
   # Load the model if already created
   annual_run_success = false
-  if File.exist?("#{model_dir}/AR/run/eplusout.sql")
+  if File.exist?("#{model_dir}/AR/run/eplusout.sql") && !rerun_simulations?
     puts "test: '#{model_test_name}' results already available. Not re-rerunning energy simulation."
     model = OpenStudio::Model::Model.new
     sql = OpenstudioStandards::SqlFile.sql_file_safe_load("#{model_dir}/AR/run/eplusout.sql")
@@ -334,11 +347,11 @@ def model_radiant_system_test(arguments)
 
     # create plant loops
     zones = model.getThermalZones
-    hot_water_loop = standard.model_get_or_add_hot_water_loop(model, 'DistrictHeating', hot_water_loop_type: 'LowTemperature')
-    chilled_water_loop = standard.model_get_or_add_chilled_water_loop(model, 'DistrictCooling', chilled_water_loop_cooling_type: 'WaterCooled')
+    hot_water_loop = OpenstudioStandards::HVAC.model_get_or_add_hot_water_loop(model, 'DistrictHeating', hot_water_loop_type: 'LowTemperature')
+    chilled_water_loop = OpenstudioStandards::HVAC.model_get_or_add_chilled_water_loop(model, 'DistrictCooling', chilled_water_loop_cooling_type: 'WaterCooled')
 
     # add doas system for ventilation
-    air_loop = standard.model_add_doas(model,
+    air_loop = OpenstudioStandards::HVAC.model_add_doas(model,
                                        zones,
                                        hot_water_loop: hot_water_loop,
                                        chilled_water_loop: chilled_water_loop)
@@ -351,7 +364,7 @@ def model_radiant_system_test(arguments)
     end
 
     # add radiant system
-    radiant_loops = standard.model_add_low_temp_radiant(model,
+    radiant_loops = OpenstudioStandards::HVAC.model_add_low_temp_radiant(model,
                                                         zones,
                                                         hot_water_loop,
                                                         chilled_water_loop,

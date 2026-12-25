@@ -1,0 +1,1119 @@
+{
+  "_description": "Packaged performance presets for coils, resolved by HVAC::Coefficients.apply_preset when a component spec names a preset. Per obj_type: default_name is the name a coil takes when the spec gives none; fields are setter => value pairs applied to every preset of that type; fallback is the set an unlisted preset name resolves to (with a warning); sets holds the named presets. A set may extend another set, list aliases, add fields, and give curves as setter => curve definitions. A curve definition has the shape of a user-entered curve in the creator schema; a curve without a name keeps the name OpenStudio generates, {coil_name} in a name is replaced by the coil name, and shared: true reuses an existing curve of the same name. Explicit keys in the component spec override everything here. Values were extracted from the component creators removed in the component builder refactor; test_presets.rb checks them against those creators at the hvac-creator-pre-cutover tag.",
+  "CoilCoolingDXSingleSpeed": {
+    "default_name": "1spd DX Clg Coil",
+    "fallback": "default",
+    "sets": {
+      "OS default": {
+        "description": "The curves OpenStudio constructs the coil with"
+      },
+      "default": {
+        "description": "Packaged unitary or split DX cooling (also used for Split AC and PTAC)",
+        "aliases": [
+          "Split AC",
+          "PTAC"
+        ],
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.942587793,
+              0.009543347,
+              0.00068377,
+              -0.011042676,
+              0.000005249,
+              -0.00000972
+            ],
+            "min_x": 12.77778,
+            "max_x": 23.88889,
+            "min_y": 23.88889,
+            "max_y": 46.11111
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.342414409,
+              0.034885008,
+              -0.0006237,
+              0.004977216,
+              0.000437951,
+              -0.000728028
+            ],
+            "min_x": 12.77778,
+            "max_x": 23.88889,
+            "min_y": 23.88889,
+            "max_y": 46.11111
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              1.1552,
+              -0.1808,
+              0.0256
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.7,
+            "max_out": 1.0
+          }
+        }
+      },
+      "Heat Pump": {
+        "description": "PSZ-AC unitary package, heat pump cooling",
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.766956,
+              0.0107756,
+              -0.0000414703,
+              0.00134961,
+              -0.000261144,
+              0.000457488
+            ],
+            "min_x": 12.78,
+            "max_x": 23.89,
+            "min_y": 21.1,
+            "max_y": 46.1
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.297145,
+              0.0430933,
+              -0.000748766,
+              0.00597727,
+              0.000482112,
+              -0.000956448
+            ],
+            "min_x": 12.78,
+            "max_x": 23.89,
+            "min_y": 21.1,
+            "max_y": 46.1
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              1.156,
+              -0.1816,
+              0.0256
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          }
+        }
+      },
+      "PSZ-AC": {
+        "description": "DOE Reference DX cooling coil",
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.9712123,
+              -0.015275502,
+              0.0014434524,
+              -0.00039321,
+              -0.0000068364,
+              -0.0002905956
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.28687133,
+              0.023902164,
+              -0.000810648,
+              0.013458546,
+              0.0003389364,
+              -0.0004870044
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.90949556,
+              0.09864773,
+              -0.00819488
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.7,
+            "max_out": 1.0
+          }
+        }
+      },
+      "Window AC": {
+        "description": "Frigidaire 10.7 EER room air conditioner, Winkler et al. (2013) laboratory testing",
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "RoomAC-Cap-fT",
+            "coefficients": [
+              0.6405,
+              0.01568,
+              0.0004531,
+              0.001615,
+              -0.0001825,
+              0.00006614
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "RoomAC-Cap-fFF",
+            "coefficients": [
+              0.887,
+              0.1128,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "RoomAC-EIR-fT",
+            "coefficients": [
+              2.287,
+              -0.1732,
+              0.004745,
+              0.01662,
+              0.000484,
+              -0.001306
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "RoomAC-EIR-fFF",
+            "coefficients": [
+              1.763,
+              -0.6081,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "RoomAC-PLF-fPLR",
+            "coefficients": [
+              0.78,
+              0.22,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          }
+        }
+      },
+      "Residential Central AC": {
+        "description": "Residential central air conditioner (coefficients authored in IP, converted to SI)",
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "AC-Cap-fT",
+            "coefficients": [
+              1.550902001,
+              -0.0750500892,
+              0.00309713544,
+              0.00240111,
+              -0.000050544,
+              -0.00042728148
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "AC-Cap-fFF",
+            "coefficients": [
+              0.718605468,
+              0.410099989,
+              -0.128705457
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "AC-EIR-fT",
+            "coefficients": [
+              -0.304282997,
+              0.1180477062,
+              -0.00342466704,
+              -0.0062619138,
+              0.00069542712,
+              -0.00046997496
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "AC-EIR-fFF",
+            "coefficients": [
+              1.32299905,
+              -0.477711207,
+              0.154712157
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "AC-PLF-fPLR",
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          }
+        }
+      },
+      "Residential Central ASHP": {
+        "description": "Residential central air-source heat pump, cooling (coefficients authored in IP, converted to SI)",
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Cool-Cap-fT",
+            "coefficients": [
+              1.557359706,
+              -0.0744481692,
+              0.00309859668,
+              0.0014595786,
+              -0.000041148,
+              -0.00042671448
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Cool-Cap-fFF",
+            "coefficients": [
+              0.718664047,
+              0.41797409,
+              -0.136638137
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Cool-EIR-fT",
+            "coefficients": [
+              -0.350447695,
+              0.116809893,
+              -0.00339950844,
+              -0.001226088,
+              0.0006008094,
+              -0.000466884
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Cool-EIR-fFF",
+            "coefficients": [
+              1.143487507,
+              -0.13943972,
+              -0.004047787
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Cool-PLF-fPLR",
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          }
+        }
+      }
+    }
+  },
+  "CoilCoolingDXTwoSpeed": {
+    "default_name": "2spd DX Clg Coil",
+    "fallback": "default",
+    "sets": {
+      "OS default": {
+        "description": "The curves OpenStudio constructs the coil with"
+      },
+      "default": {
+        "description": "Packaged two-speed DX cooling (also used for PSZ-AC, Split AC and PTAC)",
+        "aliases": [
+          "PSZ-AC",
+          "Split AC",
+          "PTAC"
+        ],
+        "fields": {
+          "setRatedLowSpeedSensibleHeatRatio": 0.69,
+          "setBasinHeaterCapacity": 10.0,
+          "setBasinHeaterSetpointTemperature": 2.0
+        },
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.42415,
+              0.04426,
+              -0.00042,
+              0.00333,
+              -0.00008,
+              -0.00021
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.77136,
+              0.34053,
+              -0.11088
+            ],
+            "min_x": 0.75918,
+            "max_x": 1.13877
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              1.23649,
+              -0.02431,
+              0.00057,
+              -0.01434,
+              0.00063,
+              -0.00038
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              1.2055,
+              -0.32953,
+              0.12308
+            ],
+            "min_x": 0.75918,
+            "max_x": 1.13877
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "coefficients": [
+              0.771,
+              0.229,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          },
+          "setLowSpeedTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              0.42415,
+              0.04426,
+              -0.00042,
+              0.00333,
+              -0.00008,
+              -0.00021
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          },
+          "setLowSpeedEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "coefficients": [
+              1.23649,
+              -0.02431,
+              0.00057,
+              -0.01434,
+              0.00063,
+              -0.00038
+            ],
+            "min_x": 17.0,
+            "max_x": 22.0,
+            "min_y": 13.0,
+            "max_y": 46.0
+          }
+        }
+      },
+      "Residential Minisplit HP": {
+        "description": "Residential mini-split heat pump, cooling",
+        "fields": {
+          "setRatedLowSpeedSensibleHeatRatio": 0.73,
+          "setCondenserType": "AirCooled"
+        },
+        "curves": {
+          "setTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Cool-Cap-fT",
+            "coefficients": [
+              0.753198349965584,
+              0.00361819390303167,
+              0.0,
+              0.00657438503135154,
+              -0.0000687181191015432,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setTotalCoolingCapacityFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Cool-Cap-fFF",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Cool-EIR-fT",
+            "coefficients": [
+              -0.063769247799823,
+              -0.00133605934703673,
+              0.0000141306057799383,
+              0.0194330764865848,
+              -0.0000491395947154321,
+              -0.0000490934124947531
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionOfFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Cool-EIR-fFF",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Cool-PLF-fPLR",
+            "coefficients": [
+              0.89,
+              0.11,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          },
+          "setLowSpeedTotalCoolingCapacityFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Cool-Cap-fT",
+            "coefficients": [
+              0.753198349965584,
+              0.00361819390303167,
+              0.0,
+              0.00657438503135154,
+              -0.0000687181191015432,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setLowSpeedEnergyInputRatioFunctionOfTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Cool-EIR-fT",
+            "coefficients": [
+              -0.063769247799823,
+              -0.00133605934703673,
+              0.0000141306057799383,
+              0.0194330764865848,
+              -0.0000491395947154321,
+              -0.0000490934124947531
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          }
+        }
+      }
+    }
+  },
+  "CoilHeatingDXSingleSpeed": {
+    "default_name": "1spd DX Htg Coil",
+    "fields": {
+      "setRatedCOP": 3.3,
+      "setDefrostStrategy": "ReverseCycle",
+      "setDefrostControl": "OnDemand"
+    },
+    "fallback": "default",
+    "sets": {
+      "OS default": {
+        "description": "The curves OpenStudio constructs the coil with"
+      },
+      "default": {
+        "description": "Packaged air-source heat pump heating, reverse-cycle defrost",
+        "curves": {
+          "setTotalHeatingCapacityFunctionofTemperatureCurve": {
+            "type": "Cubic",
+            "name": "{coil_name} Htg Cap Func of Temp Curve",
+            "coefficients": [
+              0.758746,
+              0.027626,
+              0.000148716,
+              0.0000034992
+            ],
+            "min_x": -20.0,
+            "max_x": 20.0
+          },
+          "setTotalHeatingCapacityFunctionofFlowFractionCurve": {
+            "type": "Cubic",
+            "name": "{coil_name} Htg Cap Func of Flow Frac Curve",
+            "coefficients": [
+              0.84,
+              0.16,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.5,
+            "max_x": 1.5
+          },
+          "setEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Cubic",
+            "name": "{coil_name} EIR Func of Temp Curve",
+            "coefficients": [
+              1.19248,
+              -0.0300438,
+              0.00103745,
+              -0.000023328
+            ],
+            "min_x": -20.0,
+            "max_x": 20.0
+          },
+          "setEnergyInputRatioFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "{coil_name} EIR Func of Flow Frac Curve",
+            "coefficients": [
+              1.3824,
+              -0.4336,
+              0.0512
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "{coil_name} PLR Correlation Curve",
+            "coefficients": [
+              0.85,
+              0.15,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0
+          },
+          "setDefrostEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "{coil_name} Defrost EIR Func of Temp Curve",
+            "coefficients": [
+              0.297145,
+              0.0430933,
+              -0.000748766,
+              0.00597727,
+              0.000482112,
+              -0.000956448
+            ],
+            "min_x": -23.33333,
+            "max_x": 29.44444,
+            "min_y": -23.33333,
+            "max_y": 29.44444
+          }
+        }
+      },
+      "PSZ-AC": {
+        "description": "PSZ heat pump heating: the default curves with the packaged unit operating limits",
+        "extends": "default",
+        "fields": {
+          "setMinimumOutdoorDryBulbTemperatureforCompressorOperation": -12.2,
+          "setMaximumOutdoorDryBulbTemperatureforDefrostOperation": 1.67,
+          "setCrankcaseHeaterCapacity": 50.0,
+          "setMaximumOutdoorDryBulbTemperatureforCrankcaseHeaterOperation": 4.4
+        }
+      },
+      "Residential Central Air Source HP": {
+        "description": "Residential central air-source heat pump, heating (coefficients authored in IP, converted to SI)",
+        "curves": {
+          "setTotalHeatingCapacityFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Heat-Cap-fT",
+            "coefficients": [
+              0.878143655,
+              -0.0029148552,
+              -0.000033372,
+              0.0223866612,
+              0.000163944,
+              -0.00002187
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setTotalHeatingCapacityFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Heat-Cap-fFF",
+            "coefficients": [
+              0.694045465,
+              0.474207981,
+              -0.168253446
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Heat-EIR-fT",
+            "coefficients": [
+              0.716518071,
+              0.0102759012,
+              0.00046073448,
+              -0.0064803654,
+              0.000456354,
+              -0.00069764004
+            ],
+            "min_x": 0.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Heat-EIR-fFF",
+            "coefficients": [
+              2.185418751,
+              -1.942827919,
+              0.757409168
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Heat-PLF-fPLR",
+            "coefficients": [
+              0.8,
+              0.2,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0
+          },
+          "setDefrostEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "DefrostEIR",
+            "coefficients": [
+              0.1528,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0
+          }
+        }
+      },
+      "Residential Minisplit HP": {
+        "description": "Residential mini-split heat pump, heating",
+        "curves": {
+          "setTotalHeatingCapacityFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Heat-Cap-fT",
+            "coefficients": [
+              1.14715889038462,
+              -0.010386676170938,
+              0.0,
+              0.00865384615384615,
+              0.0,
+              0.0
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0
+          },
+          "setTotalHeatingCapacityFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Heat-Cap-fFF",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Heat-EIR-fT",
+            "coefficients": [
+              0.999994169768703,
+              0.00468459383025438,
+              0.0000590128667583333,
+              -0.0028624467783092,
+              0.0000130411201941358,
+              -0.000161729184787654
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0
+          },
+          "setEnergyInputRatioFunctionofFlowFractionCurve": {
+            "type": "Quadratic",
+            "name": "Heat-EIR-fFF",
+            "coefficients": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 2.0,
+            "min_out": 0.0,
+            "max_out": 2.0
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Quadratic",
+            "name": "Heat-PLF-fPLR",
+            "coefficients": [
+              0.89,
+              0.11,
+              0.0
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.6,
+            "max_out": 1.0
+          },
+          "setDefrostEnergyInputRatioFunctionofTemperatureCurve": {
+            "type": "Biquadratic",
+            "name": "Defrost EIR",
+            "coefficients": [
+              0.1528,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": -100.0,
+            "max_y": 100.0
+          }
+        }
+      }
+    }
+  },
+  "CoilCoolingWaterToAirHeatPump": {
+    "default_name": "Water-to-Air HP Clg Coil",
+    "fields": {
+      "setRatedCoolingCoefficientofPerformance": 3.4
+    },
+    "fallback": "default",
+    "sets": {
+      "OS default": {
+        "description": "The curves OpenStudio constructs the coil with"
+      },
+      "default": {
+        "description": "Water-to-air heat pump cooling; the curves are shared by every coil in the model",
+        "curves": {
+          "setTotalCoolingCapacityCurve": {
+            "type": "QuadLinear",
+            "name": "Water to Air Heat Pump Total Cooling Capacity Curve",
+            "coefficients": [
+              -4.30266987344639,
+              7.18536990534372,
+              -2.23946714486189,
+              0.139995928440879,
+              0.102660179888915
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0,
+            "shared": true
+          },
+          "setSensibleCoolingCapacityCurve": {
+            "type": "QuintLinear",
+            "name": "Water to Air Heat Pump Sensible Cooling Capacity Curve",
+            "coefficients": [
+              6.0019444814887,
+              22.6300677244073,
+              -26.7960783730934,
+              -1.72374720346819,
+              0.490644802367817,
+              0.0693119353468141
+            ],
+            "min_v": -100.0,
+            "max_v": 100.0,
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0,
+            "shared": true
+          },
+          "setCoolingPowerConsumptionCurve": {
+            "type": "QuadLinear",
+            "name": "Water to Air Heat Pump Cooling Power Consumption Curve",
+            "coefficients": [
+              -5.67775976415698,
+              0.438988156976704,
+              5.845277342193,
+              0.141605667000125,
+              -0.168727936032429
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0,
+            "shared": true
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Linear",
+            "name": "Water to Air Heat Pump Part Load Fraction Correlation Curve",
+            "coefficients": [
+              0.833746458696111,
+              0.166253541303889
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0,
+            "shared": true
+          }
+        }
+      }
+    }
+  },
+  "CoilHeatingWaterToAirHeatPump": {
+    "default_name": "Water-to-Air HP Htg Coil",
+    "fields": {
+      "setRatedHeatingCoefficientofPerformance": 4.2
+    },
+    "fallback": "default",
+    "sets": {
+      "OS default": {
+        "description": "The curves OpenStudio constructs the coil with"
+      },
+      "default": {
+        "description": "Water-to-air heat pump heating; the curves are shared by every coil in the model",
+        "curves": {
+          "setHeatingCapacityCurve": {
+            "type": "QuadLinear",
+            "name": "Water to Air Heat Pump Heating Capacity Curve",
+            "coefficients": [
+              0.237847462869254,
+              -3.35823796081626,
+              3.80640467406376,
+              0.179200417311554,
+              0.12860719846082
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0,
+            "shared": true
+          },
+          "setHeatingPowerConsumptionCurve": {
+            "type": "QuadLinear",
+            "name": "Water to Air Heat Pump Heating Power Consumption Curve",
+            "coefficients": [
+              -3.79175529243238,
+              3.38799239505527,
+              1.5022612076303,
+              -0.177653510577989,
+              -0.103079864171839
+            ],
+            "min_w": -100.0,
+            "max_w": 100.0,
+            "min_x": -100.0,
+            "max_x": 100.0,
+            "min_y": 0.0,
+            "max_y": 100.0,
+            "min_z": 0.0,
+            "max_z": 100.0,
+            "shared": true
+          },
+          "setPartLoadFractionCorrelationCurve": {
+            "type": "Linear",
+            "name": "Water to Air Heat Pump Part Load Fraction Correlation Curve",
+            "coefficients": [
+              0.833746458696111,
+              0.166253541303889
+            ],
+            "min_x": 0.0,
+            "max_x": 1.0,
+            "min_out": 0.0,
+            "max_out": 1.0,
+            "shared": true
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,274 +4,6 @@ module OpenstudioStandards
     # @!group Component:Coil
     # Methods to create, modify, and get information about HVAC coil objects
 
-    # Create CoilCoolingDXSingleSpeed object
-    # Enters in default curves for coil by type of coil
-    #
-    # @param model [OpenStudio::Model::Model] OpenStudio model object
-    # @param air_loop_node [<OpenStudio::Model::Node>] the coil will be placed on this node of the air loop
-    # @param name [String] the name of the system, or nil in which case it will be defaulted
-    # @param schedule [String] name of the availability schedule, or [<OpenStudio::Model::Schedule>] Schedule object, or nil in which case default to always on
-    # @param type [String] the type of single speed DX coil to reference the correct curve set
-    # @param cop [Double] rated cooling coefficient of performance
-    # @return [OpenStudio::Model::CoilCoolingDXTwoSpeed] the DX cooling coil
-    def self.create_coil_cooling_dx_single_speed(model,
-                                                 air_loop_node: nil,
-                                                 name: '1spd DX Clg Coil',
-                                                 schedule: nil,
-                                                 type: nil,
-                                                 cop: nil)
-      clg_coil = OpenStudio::Model::CoilCoolingDXSingleSpeed.new(model)
-
-      # add to air loop if specified
-      clg_coil.addToNode(air_loop_node) unless air_loop_node.nil?
-
-      # set coil name
-      clg_coil.setName(name)
-
-      # set coil availability schedule
-      if schedule.nil?
-        # default always on
-        coil_availability_schedule = model.alwaysOnDiscreteSchedule
-      elsif schedule.instance_of?(String)
-        coil_availability_schedule = model_add_schedule(model, schedule)
-
-        if coil_availability_schedule.nil? && schedule == 'alwaysOffDiscreteSchedule'
-          coil_availability_schedule = model.alwaysOffDiscreteSchedule
-        elsif coil_availability_schedule.nil?
-          coil_availability_schedule = model.alwaysOnDiscreteSchedule
-        end
-      elsif !schedule.to_Schedule.empty?
-        coil_availability_schedule = schedule
-      end
-      clg_coil.setAvailabilitySchedule(coil_availability_schedule)
-
-      # set coil cop
-      clg_coil.setRatedCOP(cop) unless cop.nil?
-
-      clg_cap_f_of_temp = nil
-      clg_cap_f_of_flow = nil
-      clg_energy_input_ratio_f_of_temp = nil
-      clg_energy_input_ratio_f_of_flow = nil
-      clg_part_load_ratio = nil
-
-      # curve sets
-      case type
-      when 'OS default'
-        # use OS defaults
-
-      when 'Heat Pump'
-        # "PSZ-AC_Unitary_PackagecoolCapFT"
-        clg_cap_f_of_temp = OpenStudio::Model::CurveBiquadratic.new(model)
-        clg_cap_f_of_temp.setCoefficient1Constant(0.766956)
-        clg_cap_f_of_temp.setCoefficient2x(0.0107756)
-        clg_cap_f_of_temp.setCoefficient3xPOW2(-0.0000414703)
-        clg_cap_f_of_temp.setCoefficient4y(0.00134961)
-        clg_cap_f_of_temp.setCoefficient5yPOW2(-0.000261144)
-        clg_cap_f_of_temp.setCoefficient6xTIMESY(0.000457488)
-        clg_cap_f_of_temp.setMinimumValueofx(12.78)
-        clg_cap_f_of_temp.setMaximumValueofx(23.89)
-        clg_cap_f_of_temp.setMinimumValueofy(21.1)
-        clg_cap_f_of_temp.setMaximumValueofy(46.1)
-
-        clg_cap_f_of_flow = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_cap_f_of_flow.setCoefficient1Constant(0.8)
-        clg_cap_f_of_flow.setCoefficient2x(0.2)
-        clg_cap_f_of_flow.setCoefficient3xPOW2(0.0)
-        clg_cap_f_of_flow.setMinimumValueofx(0.5)
-        clg_cap_f_of_flow.setMaximumValueofx(1.5)
-
-        clg_energy_input_ratio_f_of_temp = OpenStudio::Model::CurveBiquadratic.new(model)
-        clg_energy_input_ratio_f_of_temp.setCoefficient1Constant(0.297145)
-        clg_energy_input_ratio_f_of_temp.setCoefficient2x(0.0430933)
-        clg_energy_input_ratio_f_of_temp.setCoefficient3xPOW2(-0.000748766)
-        clg_energy_input_ratio_f_of_temp.setCoefficient4y(0.00597727)
-        clg_energy_input_ratio_f_of_temp.setCoefficient5yPOW2(0.000482112)
-        clg_energy_input_ratio_f_of_temp.setCoefficient6xTIMESY(-0.000956448)
-        clg_energy_input_ratio_f_of_temp.setMinimumValueofx(12.78)
-        clg_energy_input_ratio_f_of_temp.setMaximumValueofx(23.89)
-        clg_energy_input_ratio_f_of_temp.setMinimumValueofy(21.1)
-        clg_energy_input_ratio_f_of_temp.setMaximumValueofy(46.1)
-
-        clg_energy_input_ratio_f_of_flow = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_energy_input_ratio_f_of_flow.setCoefficient1Constant(1.156)
-        clg_energy_input_ratio_f_of_flow.setCoefficient2x(-0.1816)
-        clg_energy_input_ratio_f_of_flow.setCoefficient3xPOW2(0.0256)
-        clg_energy_input_ratio_f_of_flow.setMinimumValueofx(0.5)
-        clg_energy_input_ratio_f_of_flow.setMaximumValueofx(1.5)
-
-        clg_part_load_ratio = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_part_load_ratio.setCoefficient1Constant(0.85)
-        clg_part_load_ratio.setCoefficient2x(0.15)
-        clg_part_load_ratio.setCoefficient3xPOW2(0.0)
-        clg_part_load_ratio.setMinimumValueofx(0.0)
-        clg_part_load_ratio.setMaximumValueofx(1.0)
-
-      when 'PSZ-AC'
-        # Defaults to "DOE Ref DX Clg Coil Cool-Cap-fT"
-        clg_cap_f_of_temp = OpenStudio::Model::CurveBiquadratic.new(model)
-        clg_cap_f_of_temp.setCoefficient1Constant(0.9712123)
-        clg_cap_f_of_temp.setCoefficient2x(-0.015275502)
-        clg_cap_f_of_temp.setCoefficient3xPOW2(0.0014434524)
-        clg_cap_f_of_temp.setCoefficient4y(-0.00039321)
-        clg_cap_f_of_temp.setCoefficient5yPOW2(-0.0000068364)
-        clg_cap_f_of_temp.setCoefficient6xTIMESY(-0.0002905956)
-        clg_cap_f_of_temp.setMinimumValueofx(-100.0)
-        clg_cap_f_of_temp.setMaximumValueofx(100.0)
-        clg_cap_f_of_temp.setMinimumValueofy(-100.0)
-        clg_cap_f_of_temp.setMaximumValueofy(100.0)
-
-        clg_cap_f_of_flow = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_cap_f_of_flow.setCoefficient1Constant(1.0)
-        clg_cap_f_of_flow.setCoefficient2x(0.0)
-        clg_cap_f_of_flow.setCoefficient3xPOW2(0.0)
-        clg_cap_f_of_flow.setMinimumValueofx(-100.0)
-        clg_cap_f_of_flow.setMaximumValueofx(100.0)
-
-        # "DOE Ref DX Clg Coil Cool-EIR-fT",
-        clg_energy_input_ratio_f_of_temp = OpenStudio::Model::CurveBiquadratic.new(model)
-        clg_energy_input_ratio_f_of_temp.setCoefficient1Constant(0.28687133)
-        clg_energy_input_ratio_f_of_temp.setCoefficient2x(0.023902164)
-        clg_energy_input_ratio_f_of_temp.setCoefficient3xPOW2(-0.000810648)
-        clg_energy_input_ratio_f_of_temp.setCoefficient4y(0.013458546)
-        clg_energy_input_ratio_f_of_temp.setCoefficient5yPOW2(0.0003389364)
-        clg_energy_input_ratio_f_of_temp.setCoefficient6xTIMESY(-0.0004870044)
-        clg_energy_input_ratio_f_of_temp.setMinimumValueofx(-100.0)
-        clg_energy_input_ratio_f_of_temp.setMaximumValueofx(100.0)
-        clg_energy_input_ratio_f_of_temp.setMinimumValueofy(-100.0)
-        clg_energy_input_ratio_f_of_temp.setMaximumValueofy(100.0)
-
-        clg_energy_input_ratio_f_of_flow = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_energy_input_ratio_f_of_flow.setCoefficient1Constant(1.0)
-        clg_energy_input_ratio_f_of_flow.setCoefficient2x(0.0)
-        clg_energy_input_ratio_f_of_flow.setCoefficient3xPOW2(0.0)
-        clg_energy_input_ratio_f_of_flow.setMinimumValueofx(-100.0)
-        clg_energy_input_ratio_f_of_flow.setMaximumValueofx(100.0)
-
-        # "DOE Ref DX Clg Coil Cool-PLF-fPLR"
-        clg_part_load_ratio = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_part_load_ratio.setCoefficient1Constant(0.90949556)
-        clg_part_load_ratio.setCoefficient2x(0.09864773)
-        clg_part_load_ratio.setCoefficient3xPOW2(-0.00819488)
-        clg_part_load_ratio.setMinimumValueofx(0.0)
-        clg_part_load_ratio.setMaximumValueofx(1.0)
-        clg_part_load_ratio.setMinimumCurveOutput(0.7)
-        clg_part_load_ratio.setMaximumCurveOutput(1.0)
-
-      when 'Window AC'
-        # Performance curves
-        # From Frigidaire 10.7 EER unit in Winkler et. al. Lab Testing of Window ACs (2013)
-        # @note These coefficients are in SI UNITS
-        cool_cap_ft_coeffs_si = [0.6405, 0.01568, 0.0004531, 0.001615, -0.0001825, 0.00006614]
-        cool_eir_ft_coeffs_si = [2.287, -0.1732, 0.004745, 0.01662, 0.000484, -0.001306]
-        cool_cap_fflow_coeffs = [0.887, 0.1128, 0]
-        cool_eir_fflow_coeffs = [1.763, -0.6081, 0]
-        cool_plf_fplr_coeffs = [0.78, 0.22, 0]
-
-        # Make the curves
-        clg_cap_f_of_temp = OpenstudioStandards::HVAC.create_curve_biquadratic(model, cool_cap_ft_coeffs_si, name: 'RoomAC-Cap-fT', min_x: 0, max_x: 100, min_y: 0, max_y: 100)
-        clg_cap_f_of_flow = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_cap_fflow_coeffs, name: 'RoomAC-Cap-fFF', min_x: 0, max_x: 2, min_out: 0, max_out: 2, is_dimensionless: true)
-        clg_energy_input_ratio_f_of_temp = OpenstudioStandards::HVAC.create_curve_biquadratic(model, cool_eir_ft_coeffs_si, name: 'RoomAC-EIR-fT', min_x: 0, max_x: 100, min_y: 0, max_y: 100)
-        clg_energy_input_ratio_f_of_flow = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_eir_fflow_coeffs, name: 'RoomAC-EIR-fFF', min_x: 0, max_x: 2, min_out: 0, max_out: 2, is_dimensionless: true)
-        clg_part_load_ratio = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_plf_fplr_coeffs, name: 'RoomAC-PLF-fPLR', min_x: 0, max_x: 1, min_out: 0, max_out: 1, is_dimensionless: true)
-
-      when 'Residential Central AC'
-        # Performance curves
-        # These coefficients are in IP UNITS
-        cool_cap_ft_coeffs_ip = [3.670270705, -0.098652414, 0.000955906, 0.006552414, -0.0000156, -0.000131877]
-        cool_eir_ft_coeffs_ip = [-3.302695861, 0.137871531, -0.001056996, -0.012573945, 0.000214638, -0.000145054]
-        cool_cap_fflow_coeffs = [0.718605468, 0.410099989, -0.128705457]
-        cool_eir_fflow_coeffs = [1.32299905, -0.477711207, 0.154712157]
-        cool_plf_fplr_coeffs = [0.8, 0.2, 0]
-
-        # Convert coefficients from IP to SI
-        cool_cap_ft_coeffs_si = OpenstudioStandards::HVAC.convert_curve_biquadratic(cool_cap_ft_coeffs_ip)
-        cool_eir_ft_coeffs_si = OpenstudioStandards::HVAC.convert_curve_biquadratic(cool_eir_ft_coeffs_ip)
-
-        # Make the curves
-        clg_cap_f_of_temp = OpenstudioStandards::HVAC.create_curve_biquadratic(model, cool_cap_ft_coeffs_si, name: 'AC-Cap-fT', min_x: 0, max_x: 100, min_y: 0, max_y: 100)
-        clg_cap_f_of_flow = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_cap_fflow_coeffs, name: 'AC-Cap-fFF', min_x: 0, max_x: 2, min_out: 0, max_out: 2, is_dimensionless: true)
-        clg_energy_input_ratio_f_of_temp = OpenstudioStandards::HVAC.create_curve_biquadratic(model, cool_eir_ft_coeffs_si, name: 'AC-EIR-fT', min_x: 0, max_x: 100, min_y: 0, max_y: 100)
-        clg_energy_input_ratio_f_of_flow = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_eir_fflow_coeffs, name: 'AC-EIR-fFF', min_x: 0, max_x: 2, min_out: 0, max_out: 2, is_dimensionless: true)
-        clg_part_load_ratio = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_plf_fplr_coeffs, name: 'AC-PLF-fPLR', min_x: 0, max_x: 1, min_out: 0, max_out: 1, is_dimensionless: true)
-
-      when 'Residential Central ASHP'
-        # Performance curves
-        # These coefficients are in IP UNITS
-        cool_cap_ft_coeffs_ip = [3.68637657, -0.098352478, 0.000956357, 0.005838141, -0.0000127, -0.000131702]
-        cool_eir_ft_coeffs_ip = [-3.437356399, 0.136656369, -0.001049231, -0.0079378, 0.000185435, -0.0001441]
-        cool_cap_fflow_coeffs = [0.718664047, 0.41797409, -0.136638137]
-        cool_eir_fflow_coeffs = [1.143487507, -0.13943972, -0.004047787]
-        cool_plf_fplr_coeffs = [0.8, 0.2, 0]
-
-        # Convert coefficients from IP to SI
-        cool_cap_ft_coeffs_si = OpenstudioStandards::HVAC.convert_curve_biquadratic(cool_cap_ft_coeffs_ip)
-        cool_eir_ft_coeffs_si = OpenstudioStandards::HVAC.convert_curve_biquadratic(cool_eir_ft_coeffs_ip)
-
-        # Make the curves
-        clg_cap_f_of_temp = OpenstudioStandards::HVAC.create_curve_biquadratic(model, cool_cap_ft_coeffs_si, name: 'Cool-Cap-fT', min_x: 0, max_x: 100, min_y: 0, max_y: 100)
-        clg_cap_f_of_flow = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_cap_fflow_coeffs, name: 'Cool-Cap-fFF', min_x: 0, max_x: 2, min_out: 0, max_out: 2, is_dimensionless: true)
-        clg_energy_input_ratio_f_of_temp = OpenstudioStandards::HVAC.create_curve_biquadratic(model, cool_eir_ft_coeffs_si, name: 'Cool-EIR-fT', min_x: 0, max_x: 100, min_y: 0, max_y: 100)
-        clg_energy_input_ratio_f_of_flow = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_eir_fflow_coeffs, name: 'Cool-EIR-fFF', min_x: 0, max_x: 2, min_out: 0, max_out: 2, is_dimensionless: true)
-        clg_part_load_ratio = OpenstudioStandards::HVAC.create_curve_quadratic(model, cool_plf_fplr_coeffs, name: 'Cool-PLF-fPLR', min_x: 0, max_x: 1, min_out: 0, max_out: 1, is_dimensionless: true)
-
-      else # default curve set, type == 'Split AC' || 'PTAC'
-        clg_cap_f_of_temp = OpenStudio::Model::CurveBiquadratic.new(model)
-        clg_cap_f_of_temp.setCoefficient1Constant(0.942587793)
-        clg_cap_f_of_temp.setCoefficient2x(0.009543347)
-        clg_cap_f_of_temp.setCoefficient3xPOW2(0.00068377)
-        clg_cap_f_of_temp.setCoefficient4y(-0.011042676)
-        clg_cap_f_of_temp.setCoefficient5yPOW2(0.000005249)
-        clg_cap_f_of_temp.setCoefficient6xTIMESY(-0.00000972)
-        clg_cap_f_of_temp.setMinimumValueofx(12.77778)
-        clg_cap_f_of_temp.setMaximumValueofx(23.88889)
-        clg_cap_f_of_temp.setMinimumValueofy(23.88889)
-        clg_cap_f_of_temp.setMaximumValueofy(46.11111)
-
-        clg_cap_f_of_flow = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_cap_f_of_flow.setCoefficient1Constant(0.8)
-        clg_cap_f_of_flow.setCoefficient2x(0.2)
-        clg_cap_f_of_flow.setCoefficient3xPOW2(0)
-        clg_cap_f_of_flow.setMinimumValueofx(0.5)
-        clg_cap_f_of_flow.setMaximumValueofx(1.5)
-
-        clg_energy_input_ratio_f_of_temp = OpenStudio::Model::CurveBiquadratic.new(model)
-        clg_energy_input_ratio_f_of_temp.setCoefficient1Constant(0.342414409)
-        clg_energy_input_ratio_f_of_temp.setCoefficient2x(0.034885008)
-        clg_energy_input_ratio_f_of_temp.setCoefficient3xPOW2(-0.0006237)
-        clg_energy_input_ratio_f_of_temp.setCoefficient4y(0.004977216)
-        clg_energy_input_ratio_f_of_temp.setCoefficient5yPOW2(0.000437951)
-        clg_energy_input_ratio_f_of_temp.setCoefficient6xTIMESY(-0.000728028)
-        clg_energy_input_ratio_f_of_temp.setMinimumValueofx(12.77778)
-        clg_energy_input_ratio_f_of_temp.setMaximumValueofx(23.88889)
-        clg_energy_input_ratio_f_of_temp.setMinimumValueofy(23.88889)
-        clg_energy_input_ratio_f_of_temp.setMaximumValueofy(46.11111)
-
-        clg_energy_input_ratio_f_of_flow = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_energy_input_ratio_f_of_flow.setCoefficient1Constant(1.1552)
-        clg_energy_input_ratio_f_of_flow.setCoefficient2x(-0.1808)
-        clg_energy_input_ratio_f_of_flow.setCoefficient3xPOW2(0.0256)
-        clg_energy_input_ratio_f_of_flow.setMinimumValueofx(0.5)
-        clg_energy_input_ratio_f_of_flow.setMaximumValueofx(1.5)
-
-        clg_part_load_ratio = OpenStudio::Model::CurveQuadratic.new(model)
-        clg_part_load_ratio.setCoefficient1Constant(0.85)
-        clg_part_load_ratio.setCoefficient2x(0.15)
-        clg_part_load_ratio.setCoefficient3xPOW2(0.0)
-        clg_part_load_ratio.setMinimumValueofx(0.0)
-        clg_part_load_ratio.setMaximumValueofx(1.0)
-        clg_part_load_ratio.setMinimumCurveOutput(0.7)
-        clg_part_load_ratio.setMaximumCurveOutput(1.0)
-      end
-
-      clg_coil.setTotalCoolingCapacityFunctionOfTemperatureCurve(clg_cap_f_of_temp) unless clg_cap_f_of_temp.nil?
-      clg_coil.setTotalCoolingCapacityFunctionOfFlowFractionCurve(clg_cap_f_of_flow) unless clg_cap_f_of_flow.nil?
-      clg_coil.setEnergyInputRatioFunctionOfTemperatureCurve(clg_energy_input_ratio_f_of_temp) unless clg_energy_input_ratio_f_of_temp.nil?
-      clg_coil.setEnergyInputRatioFunctionOfFlowFractionCurve(clg_energy_input_ratio_f_of_flow) unless clg_energy_input_ratio_f_of_flow.nil?
-      clg_coil.setPartLoadFractionCorrelationCurve(clg_part_load_ratio) unless clg_part_load_ratio.nil?
-
-      return clg_coil
-    end
-
     # Return the capacity in W of a CoilCoolingDXSingleSpeed
     #
     # @param coil_cooling_dx_single_speed [OpenStudio::Model::CoilCoolingDXSingleSpeed] coil cooling dx single speed object
@@ -295,6 +27,62 @@ module OpenstudioStandards
       end
 
       return capacity_w
+    end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a CoilCoolingDXSingleSpeed spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilCoolingDXSingleSpeed] the coil (with default performance curves)
+      def self.build_coil_cooling_dx_single_speed(spec, context)
+        # A preset applies a packaged curve set for the coil application (for example PSZ-AC or Heat
+        # Pump); without one the constructor's default curves stand. A curve_type then gives the coil
+        # the five curves of a named unit. Explicit keys apply on top.
+        coil = OpenStudio::Model::CoilCoolingDXSingleSpeed.new(context.model)
+        apply_coil_preset(coil, spec, context)
+        apply_curve_type(coil, spec, context)
+        checked(coil).setRatedCOP(spec[:rated_cop]) if spec[:rated_cop]
+        capacity = Quantities.resolve(spec, 'rated_capacity', :capacity)
+        checked(coil).setRatedTotalCoolingCapacity(capacity) unless capacity.nil?
+        airflow = Quantities.resolve(spec, 'rated_airflow', :air_flow)
+        checked(coil).setRatedAirFlowRate(airflow) unless airflow.nil?
+        min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        # A capacity-vs-temperature curve in the spec (named or user-entered) overrides the preset's.
+        checked(coil).setTotalCoolingCapacityFunctionOfTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
+        checked(coil).setTotalCoolingCapacityFunctionOfFlowFractionCurve(context.curve(spec[:cap_ff])) if spec[:cap_ff]
+        checked(coil).setEnergyInputRatioFunctionOfTemperatureCurve(context.curve(spec[:eir_ft])) if spec[:eir_ft]
+        checked(coil).setEnergyInputRatioFunctionOfFlowFractionCurve(context.curve(spec[:eir_ff])) if spec[:eir_ff]
+        checked(coil).setPartLoadFractionCorrelationCurve(context.curve(spec[:plf_fplr])) if spec[:plf_fplr]
+        apply_dx_single_speed_cooling_overrides(coil, spec)
+        coil
+      end
+
+      # Apply the optional performance/detail overrides shared by all single-speed DX cooling coils
+      # (sensible heat ratio, condenser type, evaporator fan power, latent-degradation parameters,
+      # and crankcase heater). Each is applied only when present so it works on preset and bare coils.
+      #
+      # @param coil [OpenStudio::Model::CoilCoolingDXSingleSpeed] the coil
+      # @param spec [Hash] the coil spec
+      # @return [void]
+      def self.apply_dx_single_speed_cooling_overrides(coil, spec)
+        checked(coil).setRatedSensibleHeatRatio(spec[:sens_heat_ratio]) if spec[:sens_heat_ratio]
+        checked(coil).setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
+        checked(coil).setRatedEvaporatorFanPowerPerVolumeFlowRate(spec[:evap_fan_power_w_per_m3s]) if spec[:evap_fan_power_w_per_m3s]
+        checked(coil).setRatedEvaporatorFanPowerPerVolumeFlowRate2017(spec[:evap_fan_power_2017_w_per_m3s]) unless spec[:evap_fan_power_2017_w_per_m3s].nil?
+        checked(coil).setNominalTimeForCondensateRemovalToBegin(spec[:condensate_removal_time_s]) if spec[:condensate_removal_time_s]
+        checked(coil).setRatioOfInitialMoistureEvaporationRateAndSteadyStateLatentCapacity(spec[:moisture_evap_ratio]) if spec[:moisture_evap_ratio]
+        checked(coil).setMaximumCyclingRate(spec[:max_cycling_rate]) if spec[:max_cycling_rate]
+        checked(coil).setLatentCapacityTimeConstant(spec[:latent_capacity_time_constant_s]) if spec[:latent_capacity_time_constant_s]
+        checked(coil).setCrankcaseHeaterCapacity(spec[:crankcase_heater_capacity_w]) if spec[:crankcase_heater_capacity_w]
+        crankcase_max = Quantities.resolve(spec, 'crankcase_max_oat', :temperature)
+        checked(coil).setMaximumOutdoorDryBulbTemperatureForCrankcaseHeaterOperation(crankcase_max) unless crankcase_max.nil?
+        checked(coil).setEvaporativeCondenserEffectiveness(spec[:evap_condenser_effectiveness]) if spec[:evap_condenser_effectiveness]
+        basin_setpoint = Quantities.resolve(spec, 'basin_heater_setpoint', :temperature)
+        checked(coil).setBasinHeaterSetpointTemperature(basin_setpoint) unless basin_setpoint.nil?
+        nil
+      end
     end
   end
 end

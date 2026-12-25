@@ -1,9 +1,9 @@
-# Phase 3 test baseline
+# Test baseline
 
-This records the state of the kept test suite at the end of the trim phases, when
-NECB/BTAP, DEER, CBES, OEESC, IECC (Phase 1), the Appendix G PRM machinery (Phase 2) and
-the DOE prototype buildings (Phase 3) had been removed. Every later phase compares against
-it, and the Phase 4 parity gate uses it as its reference.
+This records the state of the kept test suite at the end of the trim, when
+NECB/BTAP, DEER, CBES, OEESC, IECC, the Appendix G PRM machinery and
+the DOE prototype buildings had been removed. Later work compares against
+it, and the parity gate uses it as its reference.
 
 ## How to reproduce it
 
@@ -104,8 +104,8 @@ that several templates do not carry, so the smoke builds each template's specifi
 template's own `space_types` table.
 
 The registry holds 60 code templates: 18 in the ASHRAE family and 42 DEER. DEER is kept only
-until the Title 24 data replaces it, which is decision D10 in the fork plan and happens on the
-`retire_deer` branch in Phase 5. Expect the DEER half of these numbers to disappear then.
+until the Title 24 data replaces it, which happens on the
+`retire_deer` branch. Expect the DEER half of these numbers to disappear then.
 
 ## Result
 
@@ -133,7 +133,7 @@ plus the 10 skips.
 removed. D10 brought DEER back, and with it 22 geometry fixtures and every DEER test, so the
 suite is larger than the 664 tests above. The failure list below is still believed complete,
 because each entry was traced to a cause that DEER does not touch, but the counts are not.
-Re-measure end to end before using this as the Phase 4 parity reference.
+Re-measure end to end before using this as the parity reference.
 
 What has been measured since DEER returned: the restored DEER tests and the tests whose fixture
 paths moved, 66 tests with no failures, and the specification smoke across all 60 registered
@@ -143,7 +143,7 @@ The 12 that do not are the forward-looking plain DEER vintages, 2020 through 207
 `RuntimeError: This is not a table` from `model_find_objects`. This is inherited: upstream fails
 the same templates at the same line. Their ComStock counterparts, `ComStock DEER 2020` and later,
 build in both trees, so the fault is in the plain vintages' own data rather than in anything
-shared. They all leave in Phase 5 with the rest of DEER.
+shared. They all leave with the rest of DEER.
 
 ## Known failures
 
@@ -169,13 +169,13 @@ validate the specification schema and the example specifications, use `ajv` outs
 
 ## What the baseline caught
 
-Recorded so the same mistakes are not repeated in later phases.
+Recorded so the same mistakes are not repeated.
 
 1. **The port list must scan the tests, not just the library.** `safe_load_model` lived in the
    deleted prototype file and is called by thirty-four kept test files; `model_add_exhaust` is
    a Standard-level shim that ComStock calls. Both were missed because the script that computed
-   the Phase 3 port list looked only at `lib/`.
-2. **Compare method signatures against upstream after each phase.** Removing NECB quietly took
+   the prototype buildings' port list looked only at `lib/`.
+2. **Compare method signatures against upstream after each removal.** Removing NECB quietly took
    the `necb_ref_hp` argument out of six surviving methods. Callers inside `lib` were updated,
    nine test call sites were not. A diff of the parameter lists of every method present in both
    trees found all six and confirmed there were no others.

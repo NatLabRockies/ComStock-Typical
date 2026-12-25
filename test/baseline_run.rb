@@ -1,4 +1,4 @@
-# Phase 3 baseline: run the kept test set in one OpenStudio CLI process, so the ~52s
+# Test baseline: run the kept test set in one OpenStudio CLI process, so the ~52s
 # interpreter startup is paid once rather than 125 times.
 STDOUT.sync = true
 ROOT = ENV['CHECK_ROOT'] || File.expand_path('..', __dir__)
@@ -25,7 +25,7 @@ files.each do |f|
 end
 
 File.write(OUT, ([
-  'ComStock-Typical baseline test run (end of Phase 3)',
+  'ComStock-Typical baseline test run',
   "test files found:  #{files.size}",
   "loaded cleanly:    #{loaded.size}",
   "failed to load:    #{load_errors.size}",

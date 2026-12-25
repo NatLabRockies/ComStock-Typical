@@ -36,5 +36,57 @@ module OpenstudioStandards
 
       return capacity_w
     end
+
+    # Creator factory builders for this component (see creator/component_factory.rb): each builds
+    # the object from a component spec and returns it disconnected.
+    module ComponentFactory
+      # @param spec [Hash] a CoilCoolingDXMultiSpeed spec with a +stages+ list
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [OpenStudio::Model::CoilCoolingDXMultiSpeed] the coil
+      def self.build_coil_cooling_dx_multi_speed(spec, context)
+        coil = OpenStudio::Model::CoilCoolingDXMultiSpeed.new(context.model)
+        checked(coil).setCondenserType(spec[:condenser_type]) if spec[:condenser_type]
+        checked(coil).setFuelType(spec[:fuel_type]) if spec[:fuel_type]
+        min_oadb = Quantities.resolve(spec, 'min_oadb_temp', :temperature)
+        checked(coil).setMinimumOutdoorDryBulbTemperatureforCompressorOperation(min_oadb) unless min_oadb.nil?
+        checked(coil).setApplyPartLoadFractiontoSpeedsGreaterthan1(spec[:apply_plf_to_speeds_above_1]) unless spec[:apply_plf_to_speeds_above_1].nil?
+        checked(coil).setApplyLatentDegradationtoSpeedsGreaterthan1(spec[:apply_latent_degradation_above_1]) unless spec[:apply_latent_degradation_above_1].nil?
+        apply_crankcase(coil, spec[:crankcase], context) if spec[:crankcase]
+
+        (spec[:stages] || []).each do |raw|
+          stage = symbolize(raw)
+          data = OpenStudio::Model::CoilCoolingDXMultiSpeedStageData.new(context.model)
+          checked(data).setGrossRatedTotalCoolingCapacity(stage[:capacity_w]) if stage[:capacity_w]
+          checked(data).setGrossRatedSensibleHeatRatio(stage[:shr]) if stage[:shr]
+          checked(data).setGrossRatedCoolingCOP(stage[:cop]) if stage[:cop]
+          checked(data).setRatedAirFlowRate(stage[:flow_m3s]) if stage[:flow_m3s]
+          checked(data).setEvaporativeCondenserEffectiveness(stage[:evap_cond_effectiveness]) if stage[:evap_cond_effectiveness]
+          checked(data).setRatedEvaporatorFanPowerPerVolumeFlowRate2017(stage[:evap_fan_power_2017_w_per_m3s]) unless stage[:evap_fan_power_2017_w_per_m3s].nil?
+          # latent degradation: the condensate on the coil re-evaporates when the compressor cycles off
+          checked(data).setNominalTimeforCondensateRemovaltoBegin(stage[:condensate_begin_s]) unless stage[:condensate_begin_s].nil?
+          checked(data).setRatioofInitialMoistureEvaporationRateandSteadyStateLatentCapacity(stage[:init_moisture_ratio]) unless stage[:init_moisture_ratio].nil?
+          checked(data).setLatentCapacityTimeConstant(stage[:latent_time_constant_s]) unless stage[:latent_time_constant_s].nil?
+          apply_cooling_stage_curves(data, stage[:curves], context) if stage[:curves]
+          checked(coil).addStage(data)
+        end
+        coil
+      end
+
+      # Apply the per-stage curves to a cooling multi-speed stage data object.
+      #
+      # @param data [OpenStudio::Model::CoilCoolingDXMultiSpeedStageData] the stage data
+      # @param curves [Hash] the curves spec (cap_ft, cap_ff, eir_ft, eir_ff, plf_fplr)
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      def self.apply_cooling_stage_curves(data, curves, context)
+        curves = symbolize(curves)
+        checked(data).setTotalCoolingCapacityFunctionofTemperatureCurve(context.curve(curves[:cap_ft])) if curves[:cap_ft]
+        checked(data).setTotalCoolingCapacityFunctionofFlowFractionCurve(context.curve(curves[:cap_ff])) if curves[:cap_ff]
+        checked(data).setEnergyInputRatioFunctionofTemperatureCurve(context.curve(curves[:eir_ft])) if curves[:eir_ft]
+        checked(data).setEnergyInputRatioFunctionofFlowFractionCurve(context.curve(curves[:eir_ff])) if curves[:eir_ff]
+        checked(data).setPartLoadFractionCorrelationCurve(context.curve(curves[:plf_fplr])) if curves[:plf_fplr]
+        nil
+      end
+    end
   end
 end

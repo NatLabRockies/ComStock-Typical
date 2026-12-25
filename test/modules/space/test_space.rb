@@ -351,6 +351,6 @@ class TestSpace < Minitest::Test
     assert_equal(2610, @sch.schedule_ruleset_get_equivalent_full_load_hours(occ_sch_annual))
 
     # The tail of this test compared spaces_get_occupancy_schedule against the Appendix G
-    # thermal_zone_get_annual_operating_hours, which went with the PRM machinery in Phase 2.
+    # thermal_zone_get_annual_operating_hours, which went with the PRM machinery.
   end
 end
