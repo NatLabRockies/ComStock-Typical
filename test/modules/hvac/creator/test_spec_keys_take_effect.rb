@@ -222,6 +222,15 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     assert_equal(['Pipe 2'], loop.demandComponents('OS:Pipe:Indoor'.to_IddObjectType).map(&:nameString))
   end
 
+  def test_a_loop_has_the_pipes_its_spec_gives_when_it_opts_out_of_the_usual_ones
+    loop = @hvac::PlantLoopBuilder.build({ name: 'HP', loop_pipes: false, design_info: { loop_type: 'Heating' },
+                                           supply_branches: [[{ obj_type: 'PipeAdiabatic', name: 'Supply Bypass' }], [{ obj_type: 'BoilerHotWater', name: 'Boiler' }]],
+                                           demand_components: [{ obj_type: 'PipeAdiabatic', name: 'Demand Bypass' }] }, @ctx)
+    pipes = 'OS:Pipe:Adiabatic'.to_IddObjectType
+    assert_equal([['Supply Bypass'], ['Demand Bypass']], [loop.supplyComponents(pipes), loop.demandComponents(pipes)].map { |found| found.map(&:nameString) })
+    assert_equal(loop.supplySplitter.outletModelObjects.first.handle, @model.getPipeAdiabaticByName('Supply Bypass').get.inletModelObject.get.handle)
+  end
+
   def test_schedule_on_equipment_without_availability_warns
     @hvac::ComponentFactory.build({ obj_type: 'CoolingTowerSingleSpeed', name: 'T', schedule_name: 'AlwaysOn' }, @ctx)
     assert(@ctx.messages.any? { |m| m[:message].include?('has no availability schedule') })

@@ -43,6 +43,7 @@ class TestHVACCreatorBreadth < Minitest::Test
     ['EvaporativeFluidCoolerTwoSpeed', 'EvaporativeFluidCoolerTwoSpeed', {}],
     ['HeatExchangerFluidToFluid', 'HeatExchangerFluidToFluid', { control_type: 'UncontrolledOn' }],
     ['PlantComponentTemperatureSource', 'PlantComponentTemperatureSource', { source_temp_c: 12.0 }],
+    ['PipeAdiabatic', 'PipeAdiabatic', {}],
     ['PipeIndoor', 'PipeIndoor', { construction_name: 'Pipe Wall', air_temp_sch_name: 'Pipe Air Temperature', air_velocity_sch_name: 'Pipe Air Velocity' }],
     ['HeatPumpPlantLoopEIRCooling', 'HeatPumpPlantLoopEIRCooling', { condenser_type: 'WaterSource', condenser_loop_name: 'Loop1', cop: 3.5 }],
     ['HeatPumpPlantLoopEIRHeating', 'HeatPumpPlantLoopEIRHeating', { condenser_type: 'AirSource', cop: 3.0 }],

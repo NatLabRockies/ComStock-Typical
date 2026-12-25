@@ -979,7 +979,8 @@ is one parallel branch, and the components within a branch are placed in series 
 follow the same idea: `supply_components` are placed in airflow order, inlet-most first.
 
 Loops carry the conventional adiabatic bypass and outlet pipes by default; `loop_pipes: false` opts
-out.
+out. A loop that opts out can have pipes of its own, each a `PipeAdiabatic`: alone on an entry of `supply_branches` or
+in `demand_components` it is a bypass.
 
 ## Components and setpoint managers
 
