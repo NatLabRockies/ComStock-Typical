@@ -906,7 +906,9 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
   or next to the component that `before` or `after` selects. `oa_components` go on the outdoor air
   stream in listed order, from the outdoor air inwards. In a plant loop `supply_components` with `before` or
   `after` go on the branch of the supply component that selects, in series with it: a heat exchanger `before` a
-  boiler preheats its water. `supply_branches` get branches of their own.
+  boiler preheats its water. `supply_branches` get branches of their own. A loop with an operation scheme runs
+  only the equipment the scheme lists, so equipment added to it is a warning. Pipes, pumps and a heat exchanger
+  whose `control_type` is not one of the `OperationScheme` ones run without a scheme.
 - **What follows.** An EnergyManagementSystem program that used a removed object is removed with a
   warning. A loop left with load and no source, and a zone left with no equipment, are warnings too,
   which a strict build refuses.

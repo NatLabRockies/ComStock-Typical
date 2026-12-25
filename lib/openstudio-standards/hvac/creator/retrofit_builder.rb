@@ -770,6 +770,8 @@ module OpenstudioStandards
 
         # Add components next to one a loop has, in the direction of flow. On a plant loop they are on
         # the branch of that one, in series with it.
+        #
+        # @return [Array<OpenStudio::Model::ModelObject>] the components
         def add_beside(loop, spec)
           what = @entry[:select][:what]
           place, where = BESIDE.fetch(what)
@@ -784,6 +786,7 @@ module OpenstudioStandards
           neighbor = fits.first
           node = outlet_node(neighbor) if side == :after
           new = nil
+          added = []
           (spec[:supply_components] || spec[:oa_components]).each do |component_spec|
             if component_spec[:spm_type] && spec[:oa_components]
               AirLoopBuilder.place_oa_setpoint_manager(loop.airLoopHVACOutdoorAirSystem.get, new, component_spec, @context)
@@ -792,21 +795,33 @@ module OpenstudioStandards
             new = ComponentFactory.build(component_spec, @context)
             checked(new, side).addToNode(side == :before ? inlet_node(neighbor) : node)
             node = outlet_node(new)
+            added << new
           end
+          added
+        end
+
+        # Whether EnergyPlus runs a component of a plant loop only when an operation scheme of the loop asks
+        # for it. Pipes and pumps do without, and so does a heat exchanger that is uncontrolled or follows a
+        # setpoint.
+        def needs_scheme?(component)
+          exchanger = component.to_HeatExchangerFluidToFluid
+          return exchanger.get.controlType.start_with?('OperationScheme') if exchanger.is_initialized
+
+          !SystemRoles.type(component).match?(/\A(?:Pipe|Pump|HeaderedPumps)/)
         end
 
         def add_to_plant_loop(plant_loop, spec)
-          add_beside(plant_loop, spec) if spec[:before] || spec[:after]
+          added = { supply_components: spec[:before] || spec[:after] ? add_beside(plant_loop, spec) : [] }
           build = ->(specs) { PlantLoopBuilder.build_all(specs, @context, steam_loop: plant_loop.fluidType == 'Steam') }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_inlet_components]), plant_loop.supplyInletNode)
-          (spec[:supply_branches] || []).each { |branch| PlantLoopBuilder.place_branch(plant_loop, build.call(branch)) }
+          added[:supply_branches] = (spec[:supply_branches] || []).flat_map { |branch| build.call(branch).tap { |components| PlantLoopBuilder.place_branch(plant_loop, components) } }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_outlet_components]), plant_loop.supplyOutletNode)
           build.call(spec[:demand_components]).each { |component| checked(plant_loop, 'demand_components').addDemandBranchForComponent(component) }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:demand_inlet_components]), plant_loop.demandInletNode)
-          added = %i[supply_branches supply_components].reject { |key| (spec[key] || []).empty? }
+          added = added.transform_values { |components| components.select { |component| needs_scheme?(component) } }.reject { |_, components| components.empty? }
           return if added.empty? || SCHEMES.none? { |reader| plant_loop.public_send(reader).is_initialized }
 
-          @context.warn("plant loop '#{plant_loop.nameString}' has an operation scheme that lists its equipment, and what #{added.join(' and ')} adds is not in it, so it never runs")
+          @context.warn("plant loop '#{plant_loop.nameString}' has an operation scheme that lists its equipment, and #{added.map { |key, components| "#{components.map(&:nameString).join(', ')} (#{key})" }.join(' and ')} is not in it, so it never runs")
         end
 
         def add_to_zone(zone, spec)

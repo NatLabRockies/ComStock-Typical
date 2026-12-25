@@ -1047,7 +1047,10 @@
               { "required": ["supply_inlet_components"] }, { "required": ["supply_branches"] }, { "required": ["supply_outlet_components"] }, { "required": ["demand_components"] },
               { "required": ["demand_inlet_components"] }, { "required": ["air_terminal_info"] }, { "required": ["zone_equipment"] }, { "required": ["load_distribution"] },
               { "required": ["zone_sizing"] }, { "required": ["humidistat"] }, { "required": ["air_path"] }
-            ]
+            ],
+            "if": { "properties": { "select": { "properties": { "what": { "const": "plant_loop" } } } } },
+            "then": { "properties": { "supply_components": { "items": { "$ref": "#/$defs/plantComponent" } } } },
+            "else": { "properties": { "supply_components": { "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" } } } }
           }
         }
       ]
@@ -2567,7 +2570,7 @@
         "spm_temp_f": { "type": "number", "description": "Constant temperature setpoint (F). Creates a temperature control variable." },
         "spm_temp_c": { "type": "number" },
         "spm_hr_kgpkg": { "type": "number", "description": "Constant humidity ratio setpoint (kg/kg)" },
-        "ctrl_var": { "type": "string", "enum": ["Temperature", "MaximumTemperature", "MinimumTemperature", "HumidityRatio", "MaximumHumidityRatio", "MinimumHumidityRatio", "MassFlowRate", "MaximumMassFlowRate", "MinimumMassFlowRate"], "description": "Control variable for humidity ratio setpoints. Defaults to MaximumHumidityRatio." }
+        "ctrl_var": { "type": "string", "enum": ["Temperature", "MaximumTemperature", "MinimumTemperature", "HumidityRatio", "MaximumHumidityRatio", "MinimumHumidityRatio", "MassFlowRate", "MaximumMassFlowRate", "MinimumMassFlowRate"], "description": "What of the node the manager sets. The default is Temperature with spm_sch_name and spm_temp, and MaximumHumidityRatio with spm_hr_kgpkg. A node can have a manager for each of several." }
       }
     },
 
