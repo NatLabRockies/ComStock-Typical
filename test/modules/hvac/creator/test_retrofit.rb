@@ -571,7 +571,8 @@ class TestHVACCreatorRetrofit < Minitest::Test
       replace.merge(with: { obj_type: 'FanConstantVolume', name: 'Fan Alone' }) => 'a FanConstantVolume has no heating coil that can be moved',
       replace.merge(select: { what: 'component', role: 'heating_coil' }, with: { obj_type: 'CoilHeatingElectric', name: 'New' }) => 'keep is for a unit on an air stream',
       { operation: 'remove', select: replace[:select], keep: %w[heating_coil] } => "'keep' is not a key of remove" }.each do |entry, message|
-      assert_includes(refused(entry), message)
+      # not strict, where the schema refuses some of these first, if json_schemer is installed
+      assert_includes(refused(entry, strict: false), message)
     end
     @model.getAirLoopHVACUnitarySystems.each(&:resetSupplyFan)
     assert_includes(refused(replace), 'has no supply fan to keep')
