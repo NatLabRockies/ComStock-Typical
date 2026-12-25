@@ -283,7 +283,11 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(1, context.messages.count { |entry| entry[:message].include?('left without HVAC equipment') })
   end
 
-  def test_programs_of_removed_objects_go_with_them
+  # EMS programs of the supply fan and of the hot water pump of a VAV system
+  #
+  # @yield [body] gives the text of a program as the model is to have it
+  # @return [Hash] the operation that replaces the fan
+  def ems_of_fan_and_pump
     vav
     fan = @model.getFanVariableVolumes.first
     pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
@@ -299,12 +303,22 @@ class TestHVACCreatorRetrofit < Minitest::Test
     { 'Fan_Program' => 'SET Fan_Act = Fan_Sensor', 'Pump_Program' => 'SET Pump_Act = Outdoor_Sensor' }.each do |name, body|
       program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
       program.setName(name)
-      program.setBody(body)
+      program.setBody(yield(body))
       manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(@model)
       manager.setName("#{name}_Manager")
       manager.addProgram(program)
     end
-    fan_swap = { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+    { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+  end
+
+  # The text of a program with the handles of its sensors and actuators for their names
+  def with_handles(body)
+    points = @model.getEnergyManagementSystemActuators + @model.getEnergyManagementSystemSensors
+    points.reduce(body) { |text, point| text.gsub(/\b#{point.nameString}\b/, point.handle.to_s) }
+  end
+
+  def test_programs_of_removed_objects_go_with_them
+    fan_swap = ems_of_fan_and_pump { |body| body }
     retrofit(fan_swap)
     assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
     assert_equal(['Pump_Program_Manager'], names(@model.getEnergyManagementSystemProgramCallingManagers))
@@ -316,6 +330,29 @@ class TestHVACCreatorRetrofit < Minitest::Test
     actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
     actuator.setName('Fan_Speed')
     assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  def test_programs_written_with_handles_go_with_removed_objects
+    fan_swap = ems_of_fan_and_pump { |body| with_handles(body) }
+    assert_match(/\ASET \{\h{8}-/, @model.getEnergyManagementSystemPrograms.first.body)
+    retrofit(fan_swap)
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Pump_Act'], names(@model.getEnergyManagementSystemActuators))
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+
+    actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
+    actuator.setName('Fan_Speed')
+    @model.getEnergyManagementSystemPrograms.first.setBody(with_handles("SET Pump_Act = Fan_Speed\nSET Fan_Speed = 1"))
+    assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  def test_ems_that_had_lost_its_object_before_a_retrofit_is_left_alone
+    fan_swap = ems_of_fan_and_pump { |body| body }
+    sensor = @model.getEnergyManagementSystemSensorByName('Outdoor_Sensor').get
+    sensor.setKeyName("{#{'0' * 8}-0000-0000-0000-#{'0' * 12}}")
+    retrofit(fan_swap)
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
   end
 
   # ---- replace ----

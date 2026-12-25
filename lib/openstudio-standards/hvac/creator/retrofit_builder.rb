@@ -843,11 +843,13 @@ module OpenstudioStandards
                        named ||= handles_by_name
                        key.start_with?('{') ? OpenStudio.toUUID(key) : named[key.downcase]
                      end
-            @points[point.handle] = { name: point.nameString, target: target } unless target.nil?
+            # what lost its object before the retrofit is left as it is
+            @points[point.handle] = { name: point.nameString, target: target } unless target.nil? || !held?(target)
           end
           (model.getEnergyManagementSystemPrograms.to_a + model.getEnergyManagementSystemSubroutines.to_a).each do |program|
-            words = program.body.scan(/[A-Za-z_]\w*/).map(&:downcase).uniq
-            @programs[program.handle] = @points.select { |_handle, point| words.include?(point[:name].downcase) }.keys
+            # a program names a sensor or an actuator, or gives its handle
+            words = program.body.scan(/\{\h{8}(?:-\h{4}){3}-\h{12}\}|[A-Za-z_]\w*/).to_set(&:downcase)
+            @programs[program.handle] = @points.select { |handle, point| words.include?(point[:name].downcase) || words.include?(handle.to_s.downcase) }.keys
           end
         end
 
