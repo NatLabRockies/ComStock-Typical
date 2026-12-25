@@ -859,15 +859,19 @@ module OpenstudioStandards
         # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
         # @return [void]
         def sweep(context)
-          dead = @points.reject { |_handle, point| held?(point[:target]) && (!point[:served] || serves_equipment?(point[:target])) }.keys
+          dead = @points.reject { |_handle, point| held?(point[:target]) }.keys
           return if dead.empty?
+
+          # an actuator of a schedule that served what is gone has nothing left to control
+          idle = @points.select { |handle, point| point[:served] && actuator?(handle) && !serves_equipment?(point[:target]) }.keys
 
           @programs.each do |handle, uses|
             gone = uses & dead
             next if gone.empty? || !held?(handle)
 
-            actuators = uses.select { |use| held?(use) && @model.getEnergyManagementSystemActuator(use).is_initialized }
-            if (actuators - dead).empty? then remove_program(handle)
+            if (uses.select { |use| actuator?(use) } - dead - idle).empty?
+              remove_program(handle)
+              dead |= (uses & idle).reject { |use| @programs.any? { |other, used| held?(other) && used.include?(use) } }
             else
               dead -= gone
               context.warn("EnergyManagementSystem program '#{@model.getObject(handle).get.nameString}' uses #{gone.map { |use| @points[use][:name] }.join(', ')}, of objects the retrofit removed, " \
@@ -884,8 +888,11 @@ module OpenstudioStandards
           @model.getObject(handle).is_initialized
         end
 
-        # Whether something other than an EMS object uses a schedule. One that did and no longer does is as
-        # good as gone: a program that sets it has nothing left to control.
+        def actuator?(handle)
+          @model.getEnergyManagementSystemActuator(handle).is_initialized
+        end
+
+        # Whether something other than an EMS object uses a schedule.
         def serves_equipment?(handle)
           schedule = @model.getSchedule(handle)
           schedule.is_initialized && schedule.get.sources.any? { |user| !user.iddObject.name.match?(/\AOS:(EnergyManagementSystem|AdditionalProperties|Schedule)/) }
