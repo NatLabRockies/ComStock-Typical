@@ -275,8 +275,8 @@ class TestHVACCreatorAirSystemPerZone < Minitest::Test
 
   # Keys ending in name that refer to something the entry does not make.
   REFERENCES = %w[
-    availability_sch_name balanced_exhaust_fraction_sch_name chilled_water_loop_name condenser_loop_name control_zone_name
-    controller_mv_sch_name cool_avail_sch_name cooling_control_temp_sch_name cu_name design_oa_name flow_fraction_sch_name heat_avail_sch_name
+    air_temp_sch_name air_velocity_sch_name availability_sch_name balanced_exhaust_fraction_sch_name chilled_water_loop_name condenser_loop_name
+    construction_name control_zone_name controller_mv_sch_name cool_avail_sch_name cooling_control_temp_sch_name cu_name design_oa_name flow_fraction_sch_name heat_avail_sch_name
     heating_control_temp_sch_name heating_setpoint_sch_name hot_water_loop_name max_oa_frac_sch_name min_oa_frac_sch_name
     min_oa_sch_name op_mode_sch_name plant_loop_name schedule_name source_temp_schedule_name spm_hi_sch_name spm_lo_sch_name
     spm_sch_name steam_loop_name
@@ -288,9 +288,10 @@ class TestHVACCreatorAirSystemPerZone < Minitest::Test
     min_oa_flow_cfm min_oa_flow_m3s
   ].freeze
 
-  # Numbers with a flow, capacity or power in their unit that are a rate, and so not split.
+  # Numbers with a flow, capacity or power in their unit that are a rate or a property of a material, and so not split.
   RATES = %w[
-    evap_fan_power_2017_w_per_m3s evap_fan_power_w_per_m3s flow_per_area_m3s supply_fan_power_2017_w_per_m3s
+    evap_fan_power_2017_w_per_m3s evap_fan_power_w_per_m3s flow_per_area_m3s ground_conductivity_w_per_mk
+    grout_conductivity_w_per_mk pipe_conductivity_w_per_mk supply_fan_power_2017_w_per_m3s
     supply_fan_power_w_per_m3s vent_per_area_m3s_m2 vent_per_occupant_m3s w_per_cfm w_per_gpm
   ].freeze
 
