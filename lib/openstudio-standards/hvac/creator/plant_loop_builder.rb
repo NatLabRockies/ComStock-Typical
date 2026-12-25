@@ -185,6 +185,8 @@ module OpenstudioStandards
         checked(loop).setMinimumLoopTemperature(min_temp) unless min_temp.nil?
         max_temp = Quantities.resolve(spec, 'max_loop_temp', :temperature)
         checked(loop).setMaximumLoopTemperature(max_temp) unless max_temp.nil?
+        max_flow = Quantities.resolve(spec, 'max_loop_flow', :water_flow)
+        checked(loop).setMaximumLoopFlowRate(max_flow) unless max_flow.nil?
         # Additional properties are how downstream standards code recognizes a loop's role, so they
         # are part of the loop's declared identity rather than a side note.
         (spec[:additional_properties] || {}).each do |key, value|
@@ -345,10 +347,29 @@ module OpenstudioStandards
         # a self-placing component (e.g. AirSourceHeatPump) already added itself to the loop
         return if components.size == 1 && already_on_plant_loop?(components.first)
 
-        checked(loop).addSupplyBranchForComponent(components.first)
-        components.each_cons(2) do |upstream, downstream|
-          checked(downstream).addToNode(upstream.outletModelObject.get.to_Node.get)
+        keeping_fluid(loop) do
+          checked(loop).addSupplyBranchForComponent(components.first)
+          components.each_cons(2) do |upstream, downstream|
+            checked(downstream).addToNode(upstream.outletModelObject.get.to_Node.get)
+          end
         end
+        nil
+      end
+
+      # Put components on a loop and leave it the fluid it has. OpenStudio makes the fluid of a loop water when a
+      # vertical ground heat exchanger is put on it.
+      #
+      # @param loop [OpenStudio::Model::PlantLoop] the loop
+      # @yield puts the components on it
+      # @return [void]
+      def self.keeping_fluid(loop)
+        fluid = loop.fluidType
+        glycol = loop.glycolConcentration
+        yield
+        return if loop.fluidType == fluid && loop.glycolConcentration == glycol
+
+        checked(loop, 'fluid_type', stated: false).setFluidType(fluid)
+        checked(loop, 'glycol_percent', stated: false).setGlycolConcentration(glycol)
         nil
       end
 

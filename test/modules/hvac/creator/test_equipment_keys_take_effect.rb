@@ -217,6 +217,73 @@ class TestHVACCreatorEquipmentKeysTakeEffect < Minitest::Test
     assert_in_delta(4.0, value(heat_pump.sourceSideReferenceFlowRate), 1e-9)
   end
 
+  def test_plant_loop_heat_pump_takes_its_curves_and_flow_mode
+    curve = ->(name, first) { { name: name, type: 'Biquadratic', coefficients: [first, 0.01, 0.0, 0.02, 0.0, 0.0] } }
+    %w[Heating Cooling].each do |side|
+      heat_pump = build({ obj_type: "HeatPumpPlantLoopEIR#{side}", name: side, condenser_type: 'AirSource', flow_mode: 'VariableSpeedPumping',
+                          cap_ft: curve.call("#{side} Cap", 0.8), eir_ft: curve.call("#{side} EIR", 1.2),
+                          eir_fplr: { name: "#{side} PLR", type: 'Quadratic', coefficients: [1.25, -0.25, 0.0] } })
+      heat_pump = heat_pump.public_send("to_HeatPumpPlantLoopEIR#{side}").get
+      assert_equal('VariableSpeedPumping', heat_pump.flowMode)
+      assert_equal("#{side} Cap", heat_pump.capacityModifierFunctionofTemperatureCurve.nameString)
+      assert_equal("#{side} EIR", heat_pump.electricInputtoOutputRatioModifierFunctionofTemperatureCurve.nameString)
+      assert_in_delta(1.125, heat_pump.electricInputtoOutputRatioModifierFunctionofPartLoadRatioCurve.evaluate(0.5), 1e-9)
+    end
+  end
+
+  def test_heat_pump_has_components_ahead_of_its_source_side
+    source = plant_loop('Source')
+    pump = ->(name) { { obj_type: 'PumpVariableSpeed', name: name } }
+    build({ obj_type: 'HeatPumpPlantLoopEIRHeating', name: 'HP 0', condenser_type: 'WaterSource', condenser_loop_name: 'Source' })
+    heat_pump = build({ obj_type: 'HeatPumpPlantLoopEIRHeating', name: 'HP', condenser_type: 'WaterSource', condenser_loop_name: 'Source',
+                        condenser_inlet_components: [pump.call('First'), pump.call('Second')] }).to_HeatPumpPlantLoopEIRHeating.get
+    second = heat_pump.demandInletModelObject.get.to_Node.get.inletModelObject.get
+    assert_equal('Second', second.nameString)
+    first = second.to_PumpVariableSpeed.get.inletModelObject.get.to_Node.get.inletModelObject.get
+    assert_equal('First', first.nameString)
+    # on the branch of this heat pump, not on the loop
+    assert_equal(source.demandSplitter.handle, first.to_PumpVariableSpeed.get.inletModelObject.get.to_Node.get.inletModelObject.get.handle)
+    error = assert_raises(ArgumentError) do
+      build({ obj_type: 'HeatPumpPlantLoopEIRHeating', name: 'Air', condenser_type: 'AirSource', condenser_inlet_components: [pump.call('Third')] })
+    end
+    assert_match(/heat pump 'Air': condenser_inlet_components needs a condenser_loop_name/, error.message)
+  end
+
+  def test_fluid_heat_exchanger_takes_its_flows_and_temperature_limit
+    exchanger = build({ obj_type: 'HeatExchangerFluidToFluid', name: 'HX', min_operation_temp_f: -40.0, supply_flow_m3s: 0.02, demand_flow_gpm: 100.0 }).to_HeatExchangerFluidToFluid.get
+    assert_in_delta(-40.0, value(exchanger.operationMinimumTemperatureLimit), 1e-6)
+    assert_in_delta(0.02, value(exchanger.loopSupplySideDesignFlowRate), 1e-9)
+    assert_in_delta(OpenStudio.convert(100.0, 'gal/min', 'm^3/s').get, value(exchanger.loopDemandSideDesignFlowRate), 1e-9)
+    default = build({ obj_type: 'HeatExchangerFluidToFluid', name: 'HX 2' }).to_HeatExchangerFluidToFluid.get
+    assert(default.isLoopSupplySideDesignFlowRateAutosized && default.isLoopDemandSideDesignFlowRateAutosized)
+  end
+
+  def test_variable_speed_pump_takes_its_minimum_flow
+    pump = build({ obj_type: 'PumpVariableSpeed', name: 'P', pump_flow_m3s: 0.01, min_flow_m3s: 0.003 }).to_PumpVariableSpeed.get
+    assert_in_delta(0.003, value(pump.minimumFlowRate), 1e-9)
+    # an existing one as well
+    @factory.change(pump, { obj_type: 'PumpVariableSpeed', min_flow_gpm: 10.0 }, @ctx)
+    assert_in_delta(OpenStudio.convert(10.0, 'gal/min', 'm^3/s').get, value(pump.minimumFlowRate), 1e-9)
+    assert_in_delta(0.01, value(pump.ratedFlowRate), 1e-9)
+  end
+
+  def test_ground_heat_exchanger_takes_the_design_of_a_borefield
+    ghx = build({ obj_type: 'GroundHeatExchangerVertical', name: 'Borefield', design_flow_m3s: 0.012, num_boreholes: 48, borehole_length_ft: 400.0,
+                  ground_conductivity_w_per_mk: 2.1, ground_heat_capacity_j_per_m3k: 2.3e6, ground_temp_f: 55.4, grout_conductivity_w_per_mk: 1.1, pipe_conductivity_w_per_mk: 0.4,
+                  pipe_outer_diameter_in: 1.5, pipe_thickness_m: 0.004, u_tube_distance_m: 0.033, g_function_reference_ratio: 0.0006,
+                  g_functions: [[-8.5, 1.5], [-4.0, 3.25], [1, 6.75]] }).to_GroundHeatExchangerVertical.get
+    assert_equal(48, value(ghx.numberofBoreHoles))
+    { designFlowRate: 0.012, boreHoleLength: 121.92, groundThermalConductivity: 2.1, groundThermalHeatCapacity: 2.3e6, groutThermalConductivity: 1.1, pipeThermalConductivity: 0.4,
+      pipeOutDiameter: 0.0381, pipeThickness: 0.004, uTubeDistance: 0.033, gFunctionReferenceRatio: 0.0006, groundTemperature: 13.0 }.each do |reader, expected|
+      assert_in_delta(expected, value(ghx.public_send(reader)), 1e-6 * [1.0, expected].max, reader)
+    end
+    # the one EnergyPlus reads
+    assert_in_delta(13.0, ghx.undisturbedGroundTemperatureModel.to_SiteGroundTemperatureUndisturbedKusudaAchenbach.get.averageSoilSurfaceTemperature.get, 1e-6)
+    assert_equal([[-8.5, 1.5], [-4.0, 3.25], [1.0, 6.75]], ghx.gFunctions.map { |pair| [pair.lnValue, pair.gValue] })
+    error = assert_raises(ArgumentError) { build({ obj_type: 'GroundHeatExchangerVertical', name: 'Bad', g_functions: [[-8.5]] }) }
+    assert_match(/ground heat exchanger 'Bad': g_functions has \[-8.5\], which is not a pair/, error.message)
+  end
+
   def test_water_to_water_heat_pump_takes_its_rated_power
     cooling = build({ obj_type: 'HeatPumpWaterToWaterEquationFitCooling', name: 'HP C', ref_power_w: 12_000.0 }).to_HeatPumpWaterToWaterEquationFitCooling.get
     assert_in_delta(12_000.0, value(cooling.ratedCoolingPowerConsumption), 1e-6)

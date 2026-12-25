@@ -563,6 +563,18 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(['Tower Water'], context.retrofits.last[:removed])
   end
 
+  # once the loads of an annual run have sized it, the borefield takes the place of what stood in for it
+  def test_ground_heat_exchanger_takes_the_place_of_a_temperature_source
+    vav
+    HVAC.apply_hvac(@model, JSON.parse(File.read(EXAMPLE)), strict: true)
+    HVAC.apply_hvac(@model, { retrofit_info: [{ operation: 'replace', select: { what: 'component', name: 'Ground Heat Exchanger Placeholder' },
+                                                with: { obj_type: 'GroundHeatExchangerVertical', name: 'Borefield', num_boreholes: 24 } }] }, strict: true)
+    ground_loop = @model.getPlantLoopByName('Ground Loop').get
+    assert_empty(@model.getPlantComponentTemperatureSources)
+    assert_equal(['Borefield', 'Ground Loop Pump'], names(ground_loop.supplyComponents.reject { |component| component.iddObject.name.match?(/Node|Connector/) }))
+    assert_equal(['PropyleneGlycol', 20], [ground_loop.fluidType, ground_loop.glycolConcentration])
+  end
+
   def test_hydronic_gshp_example_without_a_chiller
     model_with('PVAV Reheat', 'NaturalGas', 'NaturalGas')
     context = HVAC.apply_hvac(@model, JSON.parse(File.read(EXAMPLE)), strict: true)

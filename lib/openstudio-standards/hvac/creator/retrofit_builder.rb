@@ -675,6 +675,8 @@ module OpenstudioStandards
         def put(component, node, plant_loop)
           return if plant_loop && PlantLoopBuilder.already_on_plant_loop?(component) && component.plantLoop.get.handle == plant_loop.handle
 
+          return PlantLoopBuilder.keeping_fluid(plant_loop) { checked(component, 'with').addToNode(node) } if plant_loop
+
           checked(component, 'with').addToNode(node)
         end
 

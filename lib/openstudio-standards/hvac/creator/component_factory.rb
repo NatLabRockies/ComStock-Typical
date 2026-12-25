@@ -133,6 +133,10 @@ module OpenstudioStandards
         end
         if spec[:condenser_loop_name] && on_plant
           checked(context.plant_loop(spec[:condenser_loop_name]), 'condenser_loop_name').addDemandBranchForComponent(object)
+          if spec[:condenser_inlet_components]
+            components = PlantLoopBuilder.build_all(spec[:condenser_inlet_components], context)
+            PlantLoopBuilder.place_series_on_node(components, object.demandInletModelObject.get.to_Node.get)
+          end
         end
 
         if spec[:preset] && !PRESET_OBJ_TYPES.include?(spec[:obj_type].to_s)

@@ -604,6 +604,8 @@
         "min_loop_temp_c": { "type": "number" },
         "max_loop_temp_f": { "type": "number", "description": "Maximum loop temperature (F)" },
         "max_loop_temp_c": { "type": "number" },
+        "max_loop_flow_gpm": { "type": "number", "description": "Maximum loop flow rate, which EnergyPlus takes as the design flow (GPM). Autosized when left out" },
+        "max_loop_flow_m3s": { "type": "number" },
         "ground_hx_loop": { "type": "boolean", "description": "Treat this loop as a ground heat exchanger loop, driving its temperature-source component from the loop inlet temperature using ems_params." },
         "ems_params": { "type": "object", "description": "Parameters for the ground heat exchanger temperature-source control (used when ground_hx_loop is true).", "additionalProperties": true },
         "interconnection": {
@@ -1284,7 +1286,7 @@
         "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
         "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
         "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
-        "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource",
+        "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "GroundHeatExchangerVertical",
         "HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating",
         "HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating",
         "ThermalStorageIceDetailed"
@@ -1394,7 +1396,7 @@
             "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
             "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
             "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
-            "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource",
+            "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "GroundHeatExchangerVertical",
             "HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating",
             "HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating",
             "ThermalStorageIceDetailed"
@@ -1464,6 +1466,7 @@
         { "if": { "properties": { "obj_type": { "enum": ["EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed"] } } }, "then": { "$ref": "#/$defs/evapFluidCoolerObj" } },
         { "if": { "properties": { "obj_type": { "const": "HeatExchangerFluidToFluid" } } }, "then": { "$ref": "#/$defs/hxFluidToFluidObj" } },
         { "if": { "properties": { "obj_type": { "const": "PlantComponentTemperatureSource" } } }, "then": { "$ref": "#/$defs/plantTempSourceObj" } },
+        { "if": { "properties": { "obj_type": { "const": "GroundHeatExchangerVertical" } } }, "then": { "$ref": "#/$defs/groundHXVerticalObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating"] } } }, "then": { "$ref": "#/$defs/hpPlantLoopEIRObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating"] } } }, "then": { "$ref": "#/$defs/hpWWEFObj" } },
         { "if": { "properties": { "obj_type": { "const": "ThermalStorageIceDetailed" } } }, "then": { "$ref": "#/$defs/iceStorageObj" } },
@@ -2192,7 +2195,9 @@
         "pump_ctrl_type": { "type": "string", "enum": ["Intermittent", "Continuous"] },
         "vsd_control_type": { "type": "string", "description": "Selects part-load ratio curve coefficients when plr_coeffs is absent", "enum": ["Constant Flow", "Riding Curve", "VSD No Reset", "VSD DP Reset"] },
         "plr_coeffs": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "Part-load ratio curve coefficients" },
-        "frac_motor_to_fluid": { "type": "number", "description": "Fraction of motor inefficiencies to the fluid stream (0-1)" }
+        "frac_motor_to_fluid": { "type": "number", "description": "Fraction of motor inefficiencies to the fluid stream (0-1)" },
+        "min_flow_gpm": { "type": "number", "description": "The least flow the pump runs at (GPM). A Continuous pump gives it whenever its loop runs. Default 0" },
+        "min_flow_m3s": { "type": "number" }
       }
     },
 
@@ -2397,7 +2402,13 @@
         "hx_mode_type": { "type": "string", "enum": ["CrossFlowBothUnMixed", "CrossFlowBothMixed", "CrossFlowSupplyMixedDemandUnMixed", "CrossFlowSupplyUnMixedDemandMixed", "ParallelFlow", "CounterFlow", "Ideal"] },
         "control_type": { "type": "string", "enum": ["UncontrolledOn", "OperationSchemeModulated", "OperationSchemeOnOff", "HeatingSetpointModulated", "HeatingSetpointOnOff", "CoolingSetpointModulated", "CoolingSetpointOnOff", "DualDeadbandSetpointModulated", "DualDeadbandSetpointOnOff", "CoolingDifferentialOnOff", "CoolingSetpointOnOffWithComponentOverride"] },
         "hx_end_use": { "type": "string", "enum": ["FreeCooling", "HeatRecovery", "HeatRejection", "HeatRecoveryForCooling", "HeatRecoveryForHeating", "LoopToLoop"] },
-        "component_override_temp_mode": { "type": "string", "enum": ["WetBulbTemperature", "DryBulbTemperature", "Loop"] }
+        "component_override_temp_mode": { "type": "string", "enum": ["WetBulbTemperature", "DryBulbTemperature", "Loop"] },
+        "min_operation_temp_f": { "type": "number", "description": "Inlet temperature below which the heat exchanger is off (F). The OpenStudio default, 32 F, stops one between loops of an antifreeze mixture" },
+        "min_operation_temp_c": { "type": "number" },
+        "supply_flow_gpm": { "type": "number", "description": "Design flow on the side of the loop it heats or cools (GPM). Autosized when left out" },
+        "supply_flow_m3s": { "type": "number" },
+        "demand_flow_gpm": { "type": "number", "description": "Design flow on the side of plant_loop_name, the loop it draws on (GPM). Autosized when left out" },
+        "demand_flow_m3s": { "type": "number" }
       }
     },
 
@@ -2415,6 +2426,11 @@
         "source_flow_gpm": { "type": "number" },
         "load_flow_m3s": { "type": "number", "description": "Load side reference flow rate (m3/s)" },
         "load_flow_gpm": { "type": "number" },
+        "flow_mode": { "type": "string", "enum": ["ConstantFlow", "VariableSpeedPumping"], "description": "Whether the flow through the heat pump is constant or follows its load. Default ConstantFlow" },
+        "condenser_inlet_components": { "type": "array", "items": { "$ref": "#/$defs/plantComponent" }, "description": "Components in series ahead of the source side, on the heat pump's own branch of condenser_loop_name, in flow order: a pump of its own" },
+        "cap_ft": { "$ref": "#/$defs/curveRef", "description": "Capacity as a function of the load side leaving and the source side entering temperature" },
+        "eir_ft": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio as a function of the load side leaving and the source side entering temperature" },
+        "eir_fplr": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio as a function of part-load ratio" },
         "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. No set is packaged for these heat pumps" }
       }
     },
@@ -2441,6 +2457,31 @@
         "source_temp_f": { "type": "number", "description": "Constant source temperature (F)" },
         "source_temp_c": { "type": "number" },
         "source_temp_schedule_name": { "type": "string", "description": "Source temperature schedule name (created as a constant schedule if missing)" }
+      }
+    },
+
+    "groundHXVerticalObj": {
+      "description": "GroundHeatExchangerVertical: a borefield, as a design made with other software gives it. What is left out has the OpenStudio default, and g-functions belong to one borefield, so a real one gives all of it.",
+      "properties": {
+        "design_flow_gpm": { "type": "number", "description": "Design flow of the whole borefield (GPM)" },
+        "design_flow_m3s": { "type": "number" },
+        "num_boreholes": { "type": "integer", "minimum": 1, "description": "Number of boreholes" },
+        "borehole_length_ft": { "type": "number", "description": "Active length of one borehole (ft)" },
+        "borehole_length_m": { "type": "number" },
+        "ground_conductivity_w_per_mk": { "type": "number", "description": "Thermal conductivity of the ground (W/m-K)" },
+        "ground_heat_capacity_j_per_m3k": { "type": "number", "description": "Volumetric heat capacity of the ground (J/m3-K)" },
+        "ground_temp_f": { "type": "number", "description": "Undisturbed ground temperature (F)" },
+        "ground_temp_c": { "type": "number" },
+        "grout_conductivity_w_per_mk": { "type": "number", "description": "Thermal conductivity of the grout (W/m-K)" },
+        "pipe_conductivity_w_per_mk": { "type": "number", "description": "Thermal conductivity of the pipe (W/m-K)" },
+        "pipe_outer_diameter_in": { "type": "number", "description": "Outer diameter of the pipe (in)" },
+        "pipe_outer_diameter_m": { "type": "number" },
+        "pipe_thickness_in": { "type": "number", "description": "Wall thickness of the pipe (in)" },
+        "pipe_thickness_m": { "type": "number" },
+        "u_tube_distance_in": { "type": "number", "description": "Distance between the legs of the U-tube (in)" },
+        "u_tube_distance_m": { "type": "number" },
+        "g_function_reference_ratio": { "type": "number", "description": "Borehole radius over active length the g-functions are for" },
+        "g_functions": { "type": "array", "minItems": 1, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "The g-functions, as pairs of ln(t/ts) and the value there" }
       }
     },
 

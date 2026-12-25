@@ -606,6 +606,14 @@ class SchemaKeyProbe
     end
   end
 
+  # What is ahead of the source side of a heat pump is on its condenser loop, so only a water source one has it.
+  def plant_heat_pump
+    lambda do |spec|
+      water_cooled('WaterSource', 'AirSource').call(spec)
+      spec.delete('condenser_inlet_components') unless spec['condenser_loop_name']
+    end
+  end
+
   # A curve_type is a free string in the schema; a set the packaged data does not hold only warns. So
   # that the curves are really applied, a variant names a set packaged for the component's type, when
   # there is one.
@@ -633,8 +641,8 @@ class SchemaKeyProbe
         water_cooled('WaterCooled', 'AirCooled').call(spec)
         own_curve_type('ChillerElectricEIR').call(spec)
       end,
-      'HeatPumpPlantLoopEIRCooling' => water_cooled('WaterSource', 'AirSource'),
-      'HeatPumpPlantLoopEIRHeating' => water_cooled('WaterSource', 'AirSource'),
+      'HeatPumpPlantLoopEIRCooling' => plant_heat_pump,
+      'HeatPumpPlantLoopEIRHeating' => plant_heat_pump,
       'CoilCoolingDXSingleSpeed' => own_curve_type('CoilCoolingDXSingleSpeed'),
       'CoilHeatingDXSingleSpeed' => own_curve_type('CoilHeatingDXSingleSpeed'),
       'CoilCoolingDXTwoSpeed' => own_curve_type('CoilCoolingDXTwoSpeed'),

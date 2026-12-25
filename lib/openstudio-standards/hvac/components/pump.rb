@@ -195,6 +195,8 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::PumpVariableSpeed] the pump
       def self.apply_pump_variable_speed(pump, spec)
         apply_pump_common(pump, spec)
+        minimum = Quantities.resolve(spec, 'min_flow', :water_flow)
+        checked(pump).setMinimumFlowRate(minimum) unless minimum.nil?
         if spec[:plr_coeffs]
           set_pump_plr_coefficients(pump, spec[:plr_coeffs])
         elsif spec[:vsd_control_type]
