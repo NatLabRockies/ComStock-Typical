@@ -672,6 +672,80 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(['Standby'], context.retrofits.first[:added])
   end
 
+  # the supply equipment of a loop in series with a component, in the direction of flow
+  def branch_of(component)
+    up = ->(part) { part.inletModelObject.get.to_Node.get.inletModelObject.get }
+    down = ->(part) { part.outletModelObject.get.to_Node.get.outletModelObject.get }
+    parts = { up => [], down => [] }
+    parts.each do |step, found|
+      part = component
+      found << part while (part = concrete_exchanger(step.call(part)))
+    end
+    (parts[up].reverse + [component] + parts[down]).map(&:nameString)
+  end
+
+  def concrete_exchanger(part)
+    exchanger = part.to_HeatExchangerFluidToFluid
+    return nil if exchanger.empty?
+
+    # with the ports of its supply side
+    exchanger = exchanger.get
+    Struct.new(:inletModelObject, :outletModelObject, :nameString).new(exchanger.supplyInletModelObject, exchanger.supplyOutletModelObject, exchanger.nameString)
+  end
+
+  def test_add_to_the_branch_of_a_component_of_a_plant_loop
+    vav
+    exchanger = ->(name) { { obj_type: 'HeatExchangerFluidToFluid', name: name, plant_loop_name: 'Heat Pump Loop', hx_mode_type: 'Ideal', control_type: 'UncontrolledOn' } }
+    hot = plant('hot_water')
+    branches = hot.supplySplitter.outletModelObjects.size
+    context = retrofit({ operation: 'add_to', select: HOT_WATER, before: { role: 'boiler' }, supply_components: [exchanger.call('Preheat 1'), exchanger.call('Preheat 2')] },
+                       { operation: 'add_to', select: HOT_WATER, after: { role: 'boiler' }, supply_components: [exchanger.call('Reheat 1'), exchanger.call('Reheat 2')] },
+                       plant_loop_info: [{ name: 'Heat Pump Loop', role: 'intermediate', design_info: { loop_type: 'Heating', supply_temp_c: 60.0 },
+                                           supply_branches: [[{ obj_type: 'HeatPumpPlantLoopEIRHeating', name: 'Heat Pump 1', condenser_type: 'AirSource' }]] }])
+    assert_equal(['Preheat 1', 'Preheat 2', @model.getBoilerHotWaters.first.nameString, 'Reheat 1', 'Reheat 2'], branch_of(@model.getBoilerHotWaters.first))
+    assert_equal(branches, hot.supplySplitter.outletModelObjects.size, 'no branch of its own')
+    assert_equal([['Preheat 1', 'Preheat 2'], ['Reheat 1', 'Reheat 2']], context.retrofits.map { |done| done[:added] })
+    @model.getHeatExchangerFluidToFluids.each do |added|
+      assert_equal(hot.handle, added.plantLoop.get.handle)
+      assert_equal('Heat Pump Loop', added.secondaryPlantLoop.get.nameString)
+    end
+  end
+
+  def test_add_beside_a_component_of_a_plant_loop_is_refused_where_it_has_no_place
+    vav
+    add = ->(**keys) { { operation: 'add_to', select: HOT_WATER, supply_components: [{ obj_type: 'BoilerHotWater', name: 'Second' }] }.merge(keys) }
+    { add.call => /supply_components on a plant loop needs before or after/,
+      add.call(before: { role: 'boiler' }, after: { role: 'boiler' }) => /gives both before and after/,
+      add.call(before: { role: 'boiler' }).reject { |key, _| key == :supply_components }.merge(supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Second' }]]) => /before places supply_components$/,
+      # a coil of the demand side, and a chiller that is on another loop
+      add.call(before: { role: 'heating_coil' }) => /has no such component on its supply side/,
+      add.call(before: { role: 'chiller' }) => /has no such component on its supply side/ }.each do |operation, message|
+      error = assert_raises(ArgumentError) { retrofit(operation) }
+      assert_match(message, error.message)
+    end
+    retrofit({ operation: 'add_to', select: HOT_WATER, supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Second' }]] })
+    assert_match(/before selects 2 components of plant loop/, assert_raises(ArgumentError) { retrofit(add.call(before: { role: 'boiler' })) }.message)
+  end
+
+  # A loop with an operation scheme runs what the scheme lists, and nothing that is added beside it, but for what runs by itself:
+  # a pipe, and a heat exchanger with a control of its own.
+  def test_add_to_a_plant_loop_with_an_operation_scheme_warns_of_what_needs_the_scheme
+    exchanger = ->(control) { { obj_type: 'HeatExchangerFluidToFluid', name: 'Added', plant_loop_name: 'Source Loop', control_type: control } }
+    boiler = { obj_type: 'BoilerHotWater', name: 'Added' }
+    { boiler => true, exchanger.call('OperationSchemeModulated') => true, exchanger.call('OperationSchemeOnOff') => true, exchanger.call('UncontrolledOn') => false,
+      exchanger.call('HeatingSetpointModulated') => false, { obj_type: 'PipeAdiabatic', name: 'Added' } => false }.each do |component, warned|
+      { supply_components: { before: { role: 'boiler' }, supply_components: [component] }, supply_branches: { supply_branches: [[component]] } }.each do |key, place|
+        vav
+        plant('hot_water').setPlantEquipmentOperationHeatingLoad(OpenStudio::Model::PlantEquipmentOperationHeatingLoad.new(@model))
+        source = { name: 'Source Loop', role: 'intermediate', design_info: { loop_type: 'Heating' } }
+        context = retrofit({ operation: 'add_to', select: HOT_WATER, **place }, strict: false, plant_loop_info: [source])
+        found = context.messages.select { |message| message[:message].include?('never runs') }.map { |message| message[:message] }
+        assert_equal(warned ? 1 : 0, found.size, "#{component} as #{key}: #{found}")
+        assert_includes(found.first, "and Added (#{key}) is not in it, so it never runs") if warned
+      end
+    end
+  end
+
   # ---- existing loops by selector ----
 
   def test_change_the_loops_a_selector_selects
@@ -698,6 +772,18 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert(coil.isUFactorTimesAreaValueAutosized)
     refute(boiler.isNominalCapacityAutosized)
     assert(plant('hot_water').isPlantLoopVolumeAutocalculated)
+  end
+
+  # a node can have a manager for each control variable, and controls give all of them again
+  def test_change_several_setpoint_managers_of_a_loop
+    vav
+    HVAC.apply_hvac(@model, { schedules: [{ name: 'Low HW', value_f: 120.0, type_limits: 'Temperature' }],
+                              plant_loop_info: [{ existing: true, select: { role: 'hot_water' },
+                                                  controls: [{ spm_type: 'Scheduled', name: 'Setpoint', spm_sch_name: 'Low HW' },
+                                                             { spm_type: 'Scheduled', name: 'Limit', spm_sch_name: 'Low HW', ctrl_var: 'MaximumTemperature' },
+                                                             { spm_type: 'Scheduled', name: 'Floor', spm_temp_f: 100.0, ctrl_var: 'MinimumTemperature' }] }] }, strict: true)
+    managers = plant('hot_water').supplyOutletNode.setpointManagers.to_h { |manager| [manager.nameString, manager.to_SetpointManagerScheduled.get.controlVariable] }
+    assert_equal({ 'Setpoint' => 'Temperature', 'Limit' => 'MaximumTemperature', 'Floor' => 'MinimumTemperature' }, managers)
   end
 
   # ---- the hydronic ground source heat pump example ----

@@ -118,6 +118,7 @@ module OpenstudioStandards
   require_relative 'openstudio-standards/hvac/components/heat_exchanger_fluid_to_fluid'
   require_relative 'openstudio-standards/hvac/components/heat_rejection'
   require_relative 'openstudio-standards/hvac/components/humidifier'
+  require_relative 'openstudio-standards/hvac/components/pipe'
   require_relative 'openstudio-standards/hvac/components/plant_heat_pump'
   require_relative 'openstudio-standards/hvac/components/plant_sources'
   require_relative 'openstudio-standards/hvac/components/pump'

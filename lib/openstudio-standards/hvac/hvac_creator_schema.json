@@ -987,9 +987,9 @@
           "else": { "$ref": "#/$defs/spaceSettings" }
         },
         "autosize": { "type": "boolean", "default": false, "description": "change, on components: first autosize every size the component has (its capacity, its flows, its power), so that a size set does not state is found in the next sizing run and not kept" },
-        "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
-        "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
-        "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },
+        "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops and plant loops: put supply_components, or oa_components of an air loop, just upstream of this component" },
+        "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops and plant loops: put supply_components, or oa_components of an air loop, just downstream of this component" },
+        "supply_components": { "type": "array", "minItems": 1, "items": { "anyOf": [ { "$ref": "#/$defs/airSupplyComponentOrSpm" }, { "$ref": "#/$defs/plantComponent" } ] }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where. On plant loops: with before or after, in series with that component on its branch, such as a heat exchanger that preheats the water of a boiler. For a branch of its own give supply_branches" },
         "oa_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponentOrSpm" }, "description": "add_to, on air loops: on the outdoor air stream, as in the entry of a new loop" },
         "relief_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
         "return_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
@@ -1051,7 +1051,10 @@
               { "required": ["supply_inlet_components"] }, { "required": ["supply_branches"] }, { "required": ["supply_outlet_components"] }, { "required": ["demand_components"] },
               { "required": ["demand_inlet_components"] }, { "required": ["air_terminal_info"] }, { "required": ["zone_equipment"] }, { "required": ["load_distribution"] },
               { "required": ["zone_sizing"] }, { "required": ["humidistat"] }, { "required": ["air_path"] }
-            ]
+            ],
+            "if": { "properties": { "select": { "properties": { "what": { "const": "plant_loop" } } } } },
+            "then": { "properties": { "supply_components": { "items": { "$ref": "#/$defs/plantComponent" } } } },
+            "else": { "properties": { "supply_components": { "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" } } } }
           }
         }
       ]
@@ -1295,7 +1298,7 @@
         "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
         "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
         "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
-        "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource",
+        "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "PipeAdiabatic", "PipeIndoor",
         "HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating",
         "HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating",
         "ThermalStorageIceDetailed"
@@ -1405,7 +1408,7 @@
             "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
             "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
             "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
-            "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource",
+            "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "PipeAdiabatic", "PipeIndoor",
             "HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating",
             "HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating",
             "ThermalStorageIceDetailed"
@@ -1475,6 +1478,7 @@
         { "if": { "properties": { "obj_type": { "enum": ["EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed"] } } }, "then": { "$ref": "#/$defs/evapFluidCoolerObj" } },
         { "if": { "properties": { "obj_type": { "const": "HeatExchangerFluidToFluid" } } }, "then": { "$ref": "#/$defs/hxFluidToFluidObj" } },
         { "if": { "properties": { "obj_type": { "const": "PlantComponentTemperatureSource" } } }, "then": { "$ref": "#/$defs/plantTempSourceObj" } },
+        { "if": { "properties": { "obj_type": { "const": "PipeIndoor" } } }, "then": { "$ref": "#/$defs/pipeIndoorObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating"] } } }, "then": { "$ref": "#/$defs/hpPlantLoopEIRObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating"] } } }, "then": { "$ref": "#/$defs/hpWWEFObj" } },
         { "if": { "properties": { "obj_type": { "const": "ThermalStorageIceDetailed" } } }, "then": { "$ref": "#/$defs/iceStorageObj" } },
@@ -2428,6 +2432,20 @@
       }
     },
 
+    "pipeIndoorObj": {
+      "description": "PipeIndoor: a pipe that loses heat to the air around it, such as one that keeps the heat of a pump from building up in a loop of adiabatic pipes.",
+      "required": ["construction_name", "air_temp_sch_name", "air_velocity_sch_name"],
+      "properties": {
+        "construction_name": { "type": "string", "description": "Construction of the pipe wall and its insulation, from the outside in: the name of one in the model" },
+        "air_temp_sch_name": { "type": "string", "description": "Schedule of the temperature of the air around the pipe (C)" },
+        "air_velocity_sch_name": { "type": "string", "description": "Schedule of the velocity of the air around the pipe (m/s)" },
+        "inside_diameter_in": { "type": "number", "description": "Inside diameter of the pipe (in)" },
+        "inside_diameter_m": { "type": "number" },
+        "length_ft": { "type": "number", "description": "Length of the pipe (ft)" },
+        "length_m": { "type": "number" }
+      }
+    },
+
     "hpPlantLoopEIRObj": {
       "description": "HeatPumpPlantLoopEIRCooling and HeatPumpPlantLoopEIRHeating.",
       "required": ["condenser_type"],
@@ -2442,6 +2460,9 @@
         "source_flow_gpm": { "type": "number" },
         "load_flow_m3s": { "type": "number", "description": "Load side reference flow rate (m3/s)" },
         "load_flow_gpm": { "type": "number" },
+        "cap_ft": { "$ref": "#/$defs/curveRef", "description": "Capacity as a function of the leaving water and the entering source temperature (C)" },
+        "eir_ft": { "$ref": "#/$defs/curveRef", "description": "Electric input to output ratio as a function of the leaving water and the entering source temperature (C)" },
+        "eir_fplr": { "$ref": "#/$defs/curveRef", "description": "Electric input to output ratio as a function of part load ratio" },
         "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and EIR curves of temperature and the EIR curve of part load ratio. No set is packaged for these heat pumps" }
       }
     },
@@ -2553,7 +2574,7 @@
         "spm_temp_f": { "type": "number", "description": "Constant temperature setpoint (F). Creates a temperature control variable." },
         "spm_temp_c": { "type": "number" },
         "spm_hr_kgpkg": { "type": "number", "description": "Constant humidity ratio setpoint (kg/kg)" },
-        "ctrl_var": { "type": "string", "enum": ["Temperature", "MaximumTemperature", "MinimumTemperature", "HumidityRatio", "MaximumHumidityRatio", "MinimumHumidityRatio", "MassFlowRate", "MaximumMassFlowRate", "MinimumMassFlowRate"], "description": "Control variable for humidity ratio setpoints. Defaults to MaximumHumidityRatio." }
+        "ctrl_var": { "type": "string", "enum": ["Temperature", "MaximumTemperature", "MinimumTemperature", "HumidityRatio", "MaximumHumidityRatio", "MinimumHumidityRatio", "MassFlowRate", "MaximumMassFlowRate", "MinimumMassFlowRate"], "description": "What of the node the manager sets. The default is Temperature with spm_sch_name and spm_temp, and MaximumHumidityRatio with spm_hr_kgpkg. A node can have a manager for each of several." }
       }
     },
 

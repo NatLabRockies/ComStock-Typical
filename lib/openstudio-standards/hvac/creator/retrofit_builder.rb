@@ -36,7 +36,7 @@ module OpenstudioStandards
       # The keys that say what +add_to+ adds, by the kind of object it adds to.
       ADD_KEYS = {
         'air_loop' => %i[supply_components supply_inlet_components oa_components relief_components return_components before after],
-        'plant_loop' => %i[supply_inlet_components supply_branches supply_outlet_components demand_components demand_inlet_components],
+        'plant_loop' => %i[supply_components before after supply_inlet_components supply_branches supply_outlet_components demand_components demand_inlet_components],
         'zone' => %i[air_loop_name air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]
       }.freeze
 
@@ -103,10 +103,11 @@ module OpenstudioStandards
         errors = extra_keys(entry, ADD_KEYS[what])
         errors << "adds nothing; give one of #{(ADD_KEYS[what] - %i[before after]).join(', ')}" if (entry.keys & ADD_KEYS[what] - %i[before after]).empty?
         errors << 'gives both before and after' if entry.key?(:before) && entry.key?(:after)
+        errors << 'supply_components on a plant loop needs before or after, which say where' if what == 'plant_loop' && entry.key?(:supply_components) && (entry.keys & %i[before after]).empty?
         %i[before after].each do |key|
           next unless entry.key?(key)
 
-          errors << "#{key} places supply_components or oa_components, one or the other" unless (entry.keys & %i[supply_components oa_components]).size == 1
+          errors << "#{key} places supply_components#{' or oa_components, one or the other' if what == 'air_loop'}" unless (entry.keys & %i[supply_components oa_components]).size == 1
           errors.concat(Selector.problems(entry[key], what: 'component').map { |problem| "#{key}: #{problem}" })
         end
         errors
@@ -798,39 +799,64 @@ module OpenstudioStandards
           AirLoopBuilder.place_oa_components(outdoor_air.get, specs, @context)
         end
 
-        # Add components next to one the air loop has, in airflow order.
-        def add_beside(air_loop, spec)
+        # Where on a loop {add_beside} puts components: which of the places of a component is the one
+        # beside which they can go, and what that is called.
+        BESIDE = { 'air_loop' => [:air_loop, 'by itself on an air stream'], 'plant_loop' => [:supply, 'on its supply side'] }.freeze
+
+        # Add components next to one a loop has, in the direction of flow. On a plant loop they are on
+        # the branch of that one, in series with it.
+        #
+        # @return [Array<OpenStudio::Model::ModelObject>] the components
+        def add_beside(loop, spec)
+          what = @entry[:select][:what]
+          place, where = BESIDE.fetch(what)
+          kind = what.tr('_', ' ')
           side = spec[:before] ? :before : :after
           fits = @context.selector.select(spec[side], what: 'component').select do |component|
-            SystemRoles.container(component).nil? && live?(component) && @context.selector.places(component)[:air_loop].include?(air_loop.handle.to_s)
+            SystemRoles.container(component).nil? && live?(component) && @context.selector.places(component)[place].include?(loop.handle.to_s)
           end
-          raise ArgumentError, "#{side} #{@context.selector.describe(spec[side])}: air loop '#{air_loop.nameString}' has no such component by itself on an air stream" if fits.empty?
-          raise ArgumentError, "#{side} selects #{fits.size} components of air loop '#{air_loop.nameString}' (#{fits.map(&:nameString).join(', ')}) where one is meant" if fits.size > 1
+          raise ArgumentError, "#{side} #{@context.selector.describe(spec[side])}: #{kind} '#{loop.nameString}' has no such component #{where}" if fits.empty?
+          raise ArgumentError, "#{side} selects #{fits.size} components of #{kind} '#{loop.nameString}' (#{fits.map(&:nameString).join(', ')}) where one is meant" if fits.size > 1
 
           neighbor = fits.first
           node = outlet_node(neighbor) if side == :after
           new = nil
+          added = []
           (spec[:supply_components] || spec[:oa_components]).each do |component_spec|
             if component_spec[:spm_type] && spec[:oa_components]
-              AirLoopBuilder.place_oa_setpoint_manager(air_loop.airLoopHVACOutdoorAirSystem.get, new, component_spec, @context)
+              AirLoopBuilder.place_oa_setpoint_manager(loop.airLoopHVACOutdoorAirSystem.get, new, component_spec, @context)
               next
             end
             new = ComponentFactory.build(component_spec, @context)
             checked(new, side).addToNode(side == :before ? inlet_node(neighbor) : node)
             node = outlet_node(new)
+            added << new
           end
+          added
+        end
+
+        # Whether EnergyPlus runs a component of a plant loop only when an operation scheme of the loop asks
+        # for it. Pipes and pumps do without, and so does a heat exchanger that is uncontrolled or follows a
+        # setpoint.
+        def needs_scheme?(component)
+          exchanger = component.to_HeatExchangerFluidToFluid
+          return exchanger.get.controlType.start_with?('OperationScheme') if exchanger.is_initialized
+
+          !SystemRoles.type(component).match?(/\A(?:Pipe|Pump|HeaderedPumps)/)
         end
 
         def add_to_plant_loop(plant_loop, spec)
+          added = { supply_components: spec[:before] || spec[:after] ? add_beside(plant_loop, spec) : [] }
           build = ->(specs) { PlantLoopBuilder.build_all(specs, @context, steam_loop: plant_loop.fluidType == 'Steam') }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_inlet_components]), plant_loop.supplyInletNode)
-          (spec[:supply_branches] || []).each { |branch| PlantLoopBuilder.place_branch(plant_loop, build.call(branch)) }
+          added[:supply_branches] = (spec[:supply_branches] || []).flat_map { |branch| build.call(branch).tap { |components| PlantLoopBuilder.place_branch(plant_loop, components) } }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_outlet_components]), plant_loop.supplyOutletNode)
           build.call(spec[:demand_components]).each { |component| checked(plant_loop, 'demand_components').addDemandBranchForComponent(component) }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:demand_inlet_components]), plant_loop.demandInletNode)
-          return if (spec[:supply_branches] || []).empty? || SCHEMES.none? { |reader| plant_loop.public_send(reader).is_initialized }
+          added = added.transform_values { |components| components.select { |component| needs_scheme?(component) } }.reject { |_, components| components.empty? }
+          return if added.empty? || SCHEMES.none? { |reader| plant_loop.public_send(reader).is_initialized }
 
-          @context.warn("plant loop '#{plant_loop.nameString}' has an operation scheme that lists its equipment, and what supply_branches adds is not in it, so it never runs")
+          @context.warn("plant loop '#{plant_loop.nameString}' has an operation scheme that lists its equipment, and #{added.map { |key, components| "#{components.map(&:nameString).join(', ')} (#{key})" }.join(' and ')} is not in it, so it never runs")
         end
 
         def add_to_zone(zone, spec)

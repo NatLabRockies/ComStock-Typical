@@ -909,7 +909,11 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
 - **Place.** The setpoint managers at the outlet of the old component stay, and an operation scheme
   that offered it offers the new one. In an air loop `add_to` puts `supply_components` at the outlet,
   or next to the component that `before` or `after` selects. `oa_components` go on the outdoor air
-  stream in listed order, from the outdoor air inwards.
+  stream in listed order, from the outdoor air inwards. In a plant loop `supply_components` with `before` or
+  `after` go on the branch of the supply component that selects, in series with it: a heat exchanger `before` a
+  boiler preheats its water. `supply_branches` get branches of their own. A loop with an operation scheme runs
+  only the equipment the scheme lists, so equipment added to it is a warning. Pipes, pumps and a heat exchanger
+  whose `control_type` is not one of the `OperationScheme` ones run without a scheme.
 - **What follows.** An EnergyManagementSystem program that used a removed object is removed with a
   warning. A loop left with load and no source, and a zone left with no equipment, are warnings too,
   which a strict build refuses.
@@ -995,7 +999,8 @@ is one parallel branch, and the components within a branch are placed in series 
 follow the same idea: `supply_components` are placed in airflow order, inlet-most first.
 
 Loops carry the conventional adiabatic bypass and outlet pipes by default; `loop_pipes: false` opts
-out.
+out. A loop that opts out can have pipes of its own, each a `PipeAdiabatic`: alone on an entry of `supply_branches` or
+in `demand_components` it is a bypass.
 
 ## Components and setpoint managers
 
@@ -1073,6 +1078,11 @@ By default a setpoint manager is placed on its loop's supply outlet node. `spm_n
 elsewhere, naming the component whose outlet it should sit on. A `FollowSystemNode` manager
 follows the node its `reference_node` names: a plant or air loop (its supply outlet node) or a
 component on a loop (its outlet node), which must be built before the loop the manager is on.
+
+A `PipeIndoor` loses heat to the air around it, which has the temperature and the velocity of the schedules
+`air_temp_sch_name` and `air_velocity_sch_name`. Its `construction_name` is a construction in the model. A loop whose
+other pipes are adiabatic needs one in `demand_inlet_components` if the heat of its pump is not to build up while
+nothing takes heat from it.
 
 A setpoint manager can also stand in `oa_components`, where it goes on the outlet of the component
 listed before it. This is how a heat exchanger gets the `OAPretreat` manager that controls it. The
