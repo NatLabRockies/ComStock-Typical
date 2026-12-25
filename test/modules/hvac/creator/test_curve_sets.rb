@@ -199,6 +199,19 @@ class TestHVACCreatorCurveSets < Minitest::Test
     assert_equal('Daikin RKB24AXVJU EIRfTEMP', coil.energyInputRatioFunctionOfTemperatureCurve.name.get)
   end
 
+  def test_a_plant_loop_heat_pump_takes_its_curves_from_the_spec
+    flat = { type: 'Biquadratic', coefficients: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0], min_x: -40.0, max_x: 100.0, min_y: -40.0, max_y: 100.0 }
+    %w[HeatPumpPlantLoopEIRHeating HeatPumpPlantLoopEIRCooling].each do |obj_type|
+      plain = @factory.build({ obj_type: obj_type, name: "#{obj_type} plain", condenser_type: 'AirSource' }, @ctx).public_send("to_#{obj_type}").get
+      heat_pump = @factory.build({ obj_type: obj_type, name: "#{obj_type} own", condenser_type: 'AirSource', cap_ft: flat.merge(name: "#{obj_type} Cap"), eir_ft: flat.merge(name: "#{obj_type} EIR"),
+                                   eir_fplr: { type: 'Quadratic', name: "#{obj_type} PLR", coefficients: [1.25, -0.25, 0.0] } }, @ctx).public_send("to_#{obj_type}").get
+      curves = ->(unit) { [unit.capacityModifierFunctionofTemperatureCurve, unit.electricInputtoOutputRatioModifierFunctionofTemperatureCurve, unit.electricInputtoOutputRatioModifierFunctionofPartLoadRatioCurve] }
+      assert_equal(["#{obj_type} Cap", "#{obj_type} EIR", "#{obj_type} PLR"], curves.call(heat_pump).map { |curve| curve.name.get })
+      assert_empty(curves.call(plain).map { |curve| curve.name.get } & curves.call(heat_pump).map { |curve| curve.name.get })
+    end
+    assert_empty(@ctx.messages)
+  end
+
   def test_no_curve_type_leaves_the_constructor_curves
     plain = @factory.build({ obj_type: 'ChillerElectricEIR', name: 'CH-1' }, @ctx).to_ChillerElectricEIR.get
     refute_match(/CAPfT/, plain.coolingCapacityFunctionOfTemperature.name.get)

@@ -8,8 +8,13 @@ module OpenstudioStandards
       # @return [OpenStudio::Model::ModelObject] the plant-loop EIR heat pump
       def self.build_hp_plant_loop_eir(spec, context)
         heat_pump = spec[:obj_type] == 'HeatPumpPlantLoopEIRHeating' ? OpenStudio::Model::HeatPumpPlantLoopEIRHeating.new(context.model) : OpenStudio::Model::HeatPumpPlantLoopEIRCooling.new(context.model)
-        # a curve_type names a packaged curve set (none is packaged for these heat pumps at present)
+        # a curve_type names a packaged curve set (none is packaged for these heat pumps at present); the
+        # spec's own curves override it
         apply_curve_type(heat_pump, spec, context)
+        checked(heat_pump, 'cap_ft').setCapacityModifierFunctionofTemperatureCurve(context.curve(spec[:cap_ft])) if spec[:cap_ft]
+        checked(heat_pump, 'eir_ft').setElectricInputtoOutputRatioModifierFunctionofTemperatureCurve(context.curve(spec[:eir_ft])) if spec[:eir_ft]
+        checked(heat_pump, 'eir_fplr').setElectricInputtoOutputRatioModifierFunctionofPartLoadRatioCurve(context.curve(spec[:eir_fplr])) if spec[:eir_fplr]
+        checked(heat_pump).setFlowMode(spec[:flow_mode]) if spec[:flow_mode]
         checked(heat_pump).setReferenceCoefficientofPerformance(spec[:cop]) if spec[:cop]
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         checked(heat_pump).setReferenceCapacity(capacity) unless capacity.nil?
@@ -25,6 +30,9 @@ module OpenstudioStandards
         if spec[:condenser_type] && (spec[:condenser_type] == 'WaterSource') != !spec[:condenser_loop_name].nil?
           needs = spec[:condenser_loop_name] ? 'cannot have' : 'needs'
           raise ArgumentError, "heat pump '#{spec[:name]}': condenser_type '#{spec[:condenser_type]}' #{needs} a condenser_loop_name"
+        end
+        if spec[:condenser_inlet_components] && spec[:condenser_loop_name].nil?
+          raise ArgumentError, "heat pump '#{spec[:name]}': condenser_inlet_components needs a condenser_loop_name, the loop they are on"
         end
         if spec[:condenser_type] && spec[:condenser_type] != 'WaterSource' && heat_pump.respond_to?(:setCondenserType)
           checked(heat_pump, 'condenser_type').setCondenserType(spec[:condenser_type])

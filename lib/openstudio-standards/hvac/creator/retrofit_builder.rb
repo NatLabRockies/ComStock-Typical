@@ -36,7 +36,7 @@ module OpenstudioStandards
       # The keys that say what +add_to+ adds, by the kind of object it adds to.
       ADD_KEYS = {
         'air_loop' => %i[supply_components supply_inlet_components oa_components relief_components return_components before after],
-        'plant_loop' => %i[supply_inlet_components supply_branches supply_outlet_components demand_components demand_inlet_components],
+        'plant_loop' => %i[supply_components before after supply_inlet_components supply_branches supply_outlet_components demand_components demand_inlet_components],
         'zone' => %i[air_loop_name air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]
       }.freeze
 
@@ -47,6 +47,10 @@ module OpenstudioStandards
       # The parts of a unit that can be exchanged: its reader, and the ending of its set and reset methods.
       UNIT_PARTS = { coolingCoil: 'CoolingCoil', heatingCoil: 'HeatingCoil', supplementalHeatingCoil: 'SupplementalHeatingCoil', reheatCoil: 'ReheatCoil',
                      supplyFan: 'SupplyFan', supplyAirFan: 'SupplyAirFan', exhaustAirFan: 'ExhaustAirFan', fan: 'Fan', heatExchanger: 'HeatExchanger' }.freeze
+
+      # The parts a new unit can keep of the one it replaces, as +keep+ names them.
+      KEPT_PARTS = { 'cooling_coil' => :coolingCoil, 'heating_coil' => :heatingCoil, 'supplemental_heating_coil' => :supplementalHeatingCoil,
+                     'supply_fan' => :supplyFan }.freeze
 
       # What is on the demand side of a plant loop and is not a load on it.
       NOT_A_LOAD = /\A(?:Node|Connector|Pipe|Pump|HeaderedPumps|Duct|TemperingValve)/.freeze
@@ -83,9 +87,11 @@ module OpenstudioStandards
       def self.replace_problems(entry, what)
         return ["replace takes components; to replace a whole #{what.tr('_', ' ')}, remove it and give the new one in its own section"] unless what == 'component'
 
-        errors = extra_keys(entry, %i[with one_per])
+        errors = extra_keys(entry, %i[with one_per keep])
         errors << "is missing required key 'with'" if entry[:with].nil? || entry[:with].empty?
         errors << "one_per '#{entry[:one_per]}' is not one of #{ONE_PER.join(', ')}" unless entry[:one_per].nil? || ONE_PER.include?(entry[:one_per])
+        keep = entry[:keep]
+        errors << "keep is a list of #{KEPT_PARTS.keys.join(', ')}, got #{Metadata.plain(keep).inspect}" unless keep.nil? || (keep.is_a?(Array) && keep.any? && (keep.to_a - KEPT_PARTS.keys).empty?)
         errors
       end
       private_class_method :replace_problems
@@ -97,10 +103,11 @@ module OpenstudioStandards
         errors = extra_keys(entry, ADD_KEYS[what])
         errors << "adds nothing; give one of #{(ADD_KEYS[what] - %i[before after]).join(', ')}" if (entry.keys & ADD_KEYS[what] - %i[before after]).empty?
         errors << 'gives both before and after' if entry.key?(:before) && entry.key?(:after)
+        errors << 'supply_components on a plant loop needs before or after, which say where' if what == 'plant_loop' && entry.key?(:supply_components) && (entry.keys & %i[before after]).empty?
         %i[before after].each do |key|
           next unless entry.key?(key)
 
-          errors << "#{key} places supply_components or oa_components, one or the other" unless (entry.keys & %i[supply_components oa_components]).size == 1
+          errors << "#{key} places supply_components#{' or oa_components, one or the other' if what == 'air_loop'}" unless (entry.keys & %i[supply_components oa_components]).size == 1
           errors.concat(Selector.problems(entry[key], what: 'component').map { |problem| "#{key}: #{problem}" })
         end
         errors
@@ -411,7 +418,32 @@ module OpenstudioStandards
           return unless object.is_initialized
 
           object = object.get
-          object.remove if !block_given? || yield(object)
+          return if block_given? && !yield(object)
+
+          remove_own_pumps(object)
+          object.remove
+        end
+
+        # The pumps a heat pump has on its branch of the source loop (see condenser_inlet_components), which go with it:
+        # alone on the branch, they would move water past the other heat pumps.
+        def remove_own_pumps(object)
+          heat_pump = [@model.getHeatPumpPlantLoopEIRHeating(object.handle), @model.getHeatPumpPlantLoopEIRCooling(object.handle)].find(&:is_initialized)&.get
+          return if heat_pump.nil? || heat_pump.secondaryPlantLoop.empty?
+
+          source_loop = heat_pump.secondaryPlantLoop.get
+          branch = source_loop.demandComponents(source_loop.demandSplitter, heat_pump) + source_loop.demandComponents(heat_pump, source_loop.demandMixer)
+          others = branch.reject { |component| SystemRoles.type(component).match?(/\A(?:Node|Connector)/) || component.handle == heat_pump.handle }
+          pumps, rest = others.partition { |component| SystemRoles.type(component).match?(/\A(?:Pump|HeaderedPumps)/) }
+          # with other equipment on the branch, the pumps still have a use
+          return if pumps.empty? || rest.any? { |component| !SystemRoles.type(component).match?(/\A(?:Pipe|TemperingValve)/) }
+
+          if rest.empty?
+            @record[:removed].concat(pumps.map(&:nameString))
+            pumps.each(&:remove)
+          else
+            @context.warn("#{pumps.map { |pump| "'#{pump.nameString}'" }.join(', ')} on the branch of '#{heat_pump.nameString}' of plant loop '#{source_loop.nameString}' " \
+                          "stays there with #{rest.map { |component| "'#{component.nameString}'" }.join(', ')}, without the heat pump")
+          end
         end
 
         # A zone whose dedicated outdoor air system is gone is sized for its own ventilation again.
@@ -455,7 +487,9 @@ module OpenstudioStandards
           if unit then empty_part(SystemRoles.concrete(unit), component)
           elsif terminal?(component)
             detach_terminal(*terminal_place(component))
-          else component.remove
+          else
+            remove_own_pumps(component)
+            component.remove
           end
           raise ArgumentError, "OpenStudio does not remove '#{name}' from where it is" if live?(component)
 
@@ -564,6 +598,10 @@ module OpenstudioStandards
         # @return [Array<OpenStudio::Model::ModelObject>] the new components
         def place_new(old, specs)
           unit = SystemRoles.container(old)
+          if @entry[:keep] && (unit || terminal?(old) || zone_equipment?(old))
+            raise ArgumentError, "keep is for a unit on an air stream, and '#{old.nameString}' is #{unit ? "a part of '#{unit.nameString}'" : 'none'}"
+          end
+
           if unit then [replace_part(SystemRoles.concrete(unit), old, single(specs, 'a unit has one of each part'))]
           elsif terminal?(old) then [replace_terminal(old, single(specs, 'a zone has one terminal of an air loop'))]
           elsif zone_equipment?(old) then replace_zone_equipment(old, specs)
@@ -654,6 +692,7 @@ module OpenstudioStandards
           plant_loop = on_air ? nil : supply_loop(old)
           specs = specs.map { |spec| with_control_zone(spec, old) } if on_air
           components = specs.map { |spec| ComponentFactory.build(spec, @context) }
+          keep_parts(old, components) if @entry[:keep]
           managers = OutletManagers.new(outlet_node(old))
           offered = plant_loop ? scheme_ranges(plant_loop, old) : []
           put(components.first, inlet_node(old), plant_loop)
@@ -661,11 +700,36 @@ module OpenstudioStandards
             plant_loop ? PlantLoopBuilder.place_branch(plant_loop, [downstream]) : checked(downstream, 'with').addToNode(outlet_node(upstream))
           end
           old_name = old.nameString
+          remove_own_pumps(old)
           old.remove
           components.each { |component| check_place(component, old_name, plant_loop, on_air) }
           managers.restore(outlet_node(plant_loop ? components.first : components.last))
           offered.each { |scheme, limit| components.each { |component| offer(scheme, limit, component) } }
           components
+        end
+
+        # Move parts of a unit to the one that replaces it. They are not built anew, so they keep their
+        # sizes, their curves, their schedules and their place on a plant loop.
+        def keep_parts(old, components)
+          new = SystemRoles.concrete(single(components, 'one unit takes the place of the one whose parts it keeps'))
+          old_unit = SystemRoles.concrete(old)
+          @entry[:keep].each do |name|
+            reader = KEPT_PARTS.fetch(name)
+            part = UNIT_PARTS.fetch(reader)
+            label = name.tr('_', ' ')
+            [old_unit, new].each { |unit| raise ArgumentError, "a #{SystemRoles.type(unit)} has no #{label} that can be moved" unless unit.respond_to?("reset#{part}") && unit.respond_to?("set#{part}") }
+            held = old_unit.public_send(reader)
+            raise ArgumentError, "'#{old.nameString}' has no #{label} to keep" if held.empty?
+            raise ArgumentError, "'#{new.nameString}' keeps the old unit's #{label} and has one of its own in components: leave that out, or give it another role" if new.public_send(reader).is_initialized
+            raise ArgumentError, "'#{new.nameString}' cannot keep the multispeed coil '#{held.get.nameString}' and have a multispeed_performance, which would not count its stages" if multispeed?(held.get) && new.designSpecificationMultispeedObject.is_initialized
+
+            old_unit.public_send("reset#{part}")
+            checked(new, 'keep').public_send("set#{part}", held.get)
+          end
+        end
+
+        def multispeed?(component)
+          SystemRoles.type(component).end_with?('MultiSpeed')
         end
 
         # OpenStudio can accept a component and still leave it off the loop.
@@ -679,6 +743,8 @@ module OpenstudioStandards
 
         def put(component, node, plant_loop)
           return if plant_loop && PlantLoopBuilder.already_on_plant_loop?(component) && component.plantLoop.get.handle == plant_loop.handle
+
+          return PlantLoopBuilder.keeping_fluid(plant_loop) { checked(component, 'with').addToNode(node) } if plant_loop
 
           checked(component, 'with').addToNode(node)
         end
@@ -763,39 +829,65 @@ module OpenstudioStandards
           AirLoopBuilder.place_oa_components(outdoor_air.get, specs, @context)
         end
 
-        # Add components next to one the air loop has, in airflow order.
-        def add_beside(air_loop, spec)
+        # Where on a loop {add_beside} puts components: which of the places of a component is the one
+        # beside which they can go, and what that is called.
+        BESIDE = { 'air_loop' => [:air_loop, 'by itself on an air stream'], 'plant_loop' => [:supply, 'on its supply side'] }.freeze
+
+        # Add components next to one a loop has, in the direction of flow. On a plant loop they are on
+        # the branch of that one, in series with it.
+        #
+        # @return [Array<OpenStudio::Model::ModelObject>] the components
+        def add_beside(loop, spec)
+          what = @entry[:select][:what]
+          place, where = BESIDE.fetch(what)
+          kind = what.tr('_', ' ')
           side = spec[:before] ? :before : :after
           fits = @context.selector.select(spec[side], what: 'component').select do |component|
-            SystemRoles.container(component).nil? && live?(component) && @context.selector.places(component)[:air_loop].include?(air_loop.handle.to_s)
+            SystemRoles.container(component).nil? && live?(component) && @context.selector.places(component)[place].include?(loop.handle.to_s)
           end
-          raise ArgumentError, "#{side} #{@context.selector.describe(spec[side])}: air loop '#{air_loop.nameString}' has no such component by itself on an air stream" if fits.empty?
-          raise ArgumentError, "#{side} selects #{fits.size} components of air loop '#{air_loop.nameString}' (#{fits.map(&:nameString).join(', ')}) where one is meant" if fits.size > 1
+          raise ArgumentError, "#{side} #{@context.selector.describe(spec[side])}: #{kind} '#{loop.nameString}' has no such component #{where}" if fits.empty?
+          raise ArgumentError, "#{side} selects #{fits.size} components of #{kind} '#{loop.nameString}' (#{fits.map(&:nameString).join(', ')}) where one is meant" if fits.size > 1
 
           neighbor = fits.first
           node = outlet_node(neighbor) if side == :after
           new = nil
+          added = []
           (spec[:supply_components] || spec[:oa_components]).each do |component_spec|
             if component_spec[:spm_type] && spec[:oa_components]
-              AirLoopBuilder.place_oa_setpoint_manager(air_loop.airLoopHVACOutdoorAirSystem.get, new, component_spec, @context)
+              AirLoopBuilder.place_oa_setpoint_manager(loop.airLoopHVACOutdoorAirSystem.get, new, component_spec, @context)
               next
             end
             new = ComponentFactory.build(component_spec, @context)
             checked(new, side).addToNode(side == :before ? inlet_node(neighbor) : node)
             node = outlet_node(new)
+            added << new
           end
+          added
+        end
+
+        # Whether EnergyPlus runs a component of a plant loop only when an operation scheme of the loop asks
+        # for it. Pipes and pumps do without, and so does a heat exchanger that is uncontrolled or follows a
+        # setpoint.
+        def needs_scheme?(component)
+          exchanger = component.to_HeatExchangerFluidToFluid
+          return exchanger.get.controlType.start_with?('OperationScheme') if exchanger.is_initialized
+
+          !SystemRoles.type(component).match?(/\A(?:Pipe|Pump|HeaderedPumps)/)
         end
 
         def add_to_plant_loop(plant_loop, spec)
+          added = { supply_components: [] }
+          PlantLoopBuilder.keeping_fluid(plant_loop) { added[:supply_components] = add_beside(plant_loop, spec) } if spec[:before] || spec[:after]
           build = ->(specs) { PlantLoopBuilder.build_all(specs, @context, steam_loop: plant_loop.fluidType == 'Steam') }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_inlet_components]), plant_loop.supplyInletNode)
-          (spec[:supply_branches] || []).each { |branch| PlantLoopBuilder.place_branch(plant_loop, build.call(branch)) }
+          added[:supply_branches] = (spec[:supply_branches] || []).flat_map { |branch| build.call(branch).tap { |components| PlantLoopBuilder.place_branch(plant_loop, components) } }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_outlet_components]), plant_loop.supplyOutletNode)
           build.call(spec[:demand_components]).each { |component| checked(plant_loop, 'demand_components').addDemandBranchForComponent(component) }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:demand_inlet_components]), plant_loop.demandInletNode)
-          return if (spec[:supply_branches] || []).empty? || SCHEMES.none? { |reader| plant_loop.public_send(reader).is_initialized }
+          added = added.transform_values { |components| components.select { |component| needs_scheme?(component) } }.reject { |_, components| components.empty? }
+          return if added.empty? || SCHEMES.none? { |reader| plant_loop.public_send(reader).is_initialized }
 
-          @context.warn("plant loop '#{plant_loop.nameString}' has an operation scheme that lists its equipment, and what supply_branches adds is not in it, so it never runs")
+          @context.warn("plant loop '#{plant_loop.nameString}' has an operation scheme that lists its equipment, and #{added.map { |key, components| "#{components.map(&:nameString).join(', ')} (#{key})" }.join(' and ')} is not in it, so it never runs")
         end
 
         def add_to_zone(zone, spec)

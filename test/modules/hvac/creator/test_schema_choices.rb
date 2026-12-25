@@ -37,6 +37,7 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
     %w[highTempRadiantObj heating_type] => ['OS:ZoneHVAC:HighTemperatureRadiant', 'Fuel Type'],
     %w[hxAirToAirObj frost_control_type] => ['OS:HeatExchanger:AirToAir:SensibleAndLatent', 'Frost Control Type'],
     %w[hxAirToAirObj hx_type] => ['OS:HeatExchanger:AirToAir:SensibleAndLatent', 'Heat Exchanger Type'],
+    %w[hpPlantLoopEIRObj flow_mode] => ['OS:HeatPump:PlantLoop:EIR:Heating', 'Flow Mode'],
     %w[idealAirLoadsObj cool_limit_type] => ['OS:ZoneHVAC:IdealLoadsAirSystem', 'Cooling Limit'],
     %w[idealAirLoadsObj heat_limit_type] => ['OS:ZoneHVAC:IdealLoadsAirSystem', 'Heating Limit'],
     %w[idealAirLoadsObj dcv_type] => ['OS:ZoneHVAC:IdealLoadsAirSystem', 'Demand Controlled Ventilation Type'],
@@ -138,6 +139,16 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
     assert_empty(schema_errors(spec.call({ obj_type: 'CoilCoolingDXSingleSpeed', name: 'Coil', preset: 'PSZ-AC' })))
     refute_empty(schema_errors(spec.call({ obj_type: 'CoilCoolingDXSingleSpeed', name: 'Coil', preset: 'PSZ_AC' })))
     refute_empty(schema_errors(spec.call({ obj_type: 'CoilHeatingGas', name: 'Coil', preset: 'PSZ-AC' })))
+  end
+
+  # supply_components of add_to are those of the kind of loop it adds to
+  def test_the_schema_tells_the_components_of_air_and_plant_loops_apart
+    spec = ->(what, component) { { retrofit_info: [{ operation: 'add_to', select: { what: what, name: 'Loop' }, before: { role: 'boiler' }, supply_components: [component] }] } }
+    boiler = { obj_type: 'BoilerHotWater', name: 'B' }
+    coil = { obj_type: 'CoilHeatingElectric', name: 'C' }
+    manager = { spm_type: 'Scheduled', spm_temp_f: 55.0 }
+    [['plant_loop', boiler], ['air_loop', coil], ['air_loop', manager]].each { |what, component| assert_empty(schema_errors(spec.call(what, component)), "#{what} #{component}") }
+    [['air_loop', boiler], ['plant_loop', coil], ['plant_loop', manager]].each { |what, component| refute_empty(schema_errors(spec.call(what, component)), "#{what} #{component}") }
   end
 
   # The choices a builder interprets itself are enums too, and the builder refuses anything else:

@@ -297,6 +297,8 @@ class SchemaKeyProbe
     when /zone_names?\z/, /control_zone/, /plenum/, 'mixing_source' then 'Zone 2'
     when /air_loop/ then 'Air Loop 1'
     when 'cu_name' then 'CU 1'
+    when 'construction_name' then 'Construction 1'
+    when 'air_velocity_sch_name' then 'Velocity Sched 1'
     when /chilled_water_loop|chw_loop/ then 'Loop B'
     when /condenser_loop/ then 'Loop C'
     when /loop_name\z/ then 'Loop A'
@@ -448,7 +450,7 @@ class SchemaKeyProbe
 
   # A model with what the generated names refer to: two zones (the first the one zone of a zone
   # group, on the first of two stories), three plant loops, an air loop with an outdoor air system,
-  # a VRF condensing unit and a schedule.
+  # a VRF condensing unit, a construction and a schedule.
   def fixture_model
     model = OpenStudio::Model::Model.new
     stories = ['Story 1', 'Story 2'].map { |name| OpenStudio::Model::BuildingStory.new(model).tap { |story| story.setName(name) } }
@@ -475,8 +477,11 @@ class SchemaKeyProbe
     air_loop.setName('Air Loop 1')
     OpenStudio::Model::AirConditionerVariableRefrigerantFlow.new(model).setName('CU 1')
     OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(model, OpenStudio::Model::ControllerOutdoorAir.new(model)).addToNode(air_loop.supplyInletNode)
+    OpenStudio::Model::Construction.new(model).setName('Construction 1')
     # a schedule with no type limits fits any schedule field
     OpenStudio::Model::ScheduleRuleset.new(model).setName('Sched 1')
+    # the first use of a schedule gives it type limits, so one that is a velocity is of its own
+    OpenStudio::Model::ScheduleRuleset.new(model).setName('Velocity Sched 1')
     model
   end
 
@@ -606,6 +611,14 @@ class SchemaKeyProbe
     end
   end
 
+  # What is ahead of the source side of a heat pump is on its condenser loop, so only a water source one has it.
+  def plant_heat_pump
+    lambda do |spec|
+      water_cooled('WaterSource', 'AirSource').call(spec)
+      spec.delete('condenser_inlet_components') unless spec['condenser_loop_name']
+    end
+  end
+
   # A curve_type is a free string in the schema; a set the packaged data does not hold only warns. So
   # that the curves are really applied, a variant names a set packaged for the component's type, when
   # there is one.
@@ -645,8 +658,8 @@ class SchemaKeyProbe
         water_cooled('WaterCooled', 'AirCooled').call(spec)
         own_curve_type('ChillerElectricEIR').call(spec)
       end,
-      'HeatPumpPlantLoopEIRCooling' => water_cooled('WaterSource', 'AirSource'),
-      'HeatPumpPlantLoopEIRHeating' => water_cooled('WaterSource', 'AirSource'),
+      'HeatPumpPlantLoopEIRCooling' => plant_heat_pump,
+      'HeatPumpPlantLoopEIRHeating' => plant_heat_pump,
       'CoilCoolingDXSingleSpeed' => own_curve_type('CoilCoolingDXSingleSpeed'),
       'CoilHeatingDXSingleSpeed' => own_curve_type('CoilHeatingDXSingleSpeed'),
       'CoilCoolingDXTwoSpeed' => own_curve_type('CoilCoolingDXTwoSpeed'),
@@ -708,6 +721,11 @@ class SchemaKeyProbe
     fan = OpenStudio::Model::FanConstantVolume.new(model)
     fan.setName('Fan 1')
     fan.addToNode(model.getAirLoopHVACByName('Air Loop 1').get.supplyOutletNode)
+    unit = OpenStudio::Model::AirLoopHVACUnitarySystem.new(model)
+    unit.setName('Unit 1')
+    unit.setHeatingCoil(OpenStudio::Model::CoilHeatingElectric.new(model))
+    unit.setCoolingCoil(OpenStudio::Model::CoilCoolingDXSingleSpeed.new(model))
+    unit.addToNode(model.getAirLoopHVACByName('Air Loop 1').get.supplyOutletNode)
   end
 
   RETROFIT_COMMON = %w[operation select optional metadata].freeze
@@ -724,7 +742,7 @@ class SchemaKeyProbe
     own = spec.keys - RETROFIT_COMMON
     adds = RETROFIT_ADDS.find { |_, (_, keys)| own.any? && (own - keys).empty? } || RETROFIT_ADDS.first
     if own.size == 1
-      spec['operation'] = own.first == 'only_unused' ? 'remove' : ({ 'with' => 'replace', 'one_per' => 'replace', 'set' => 'change', 'autosize' => 'change' }[own.first] || 'add_to')
+      spec['operation'] = own.first == 'only_unused' ? 'remove' : ({ 'with' => 'replace', 'one_per' => 'replace', 'keep' => 'replace', 'set' => 'change', 'autosize' => 'change' }[own.first] || 'add_to')
     end
     case spec['operation']
     when 'remove'
@@ -733,7 +751,11 @@ class SchemaKeyProbe
     when 'replace'
       spec['select'] = { 'what' => 'component', 'role' => 'boiler' }
       spec['with'] = { 'obj_type' => 'BoilerHotWater' }
-      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[with one_per]).include?(key) }
+      if spec.key?('keep')
+        spec['select'] = { 'what' => 'component', 'name' => 'Unit 1' }
+        spec['with'] = { 'obj_type' => 'AirLoopHVACUnitarySystem', 'components' => [{ 'obj_type' => 'FanOnOff', 'name' => 'Probe Fan' }] }
+      end
+      spec.delete_if { |key, _| !(RETROFIT_COMMON + %w[with one_per keep]).include?(key) }
     when 'change'
       spec['select'] = { 'what' => 'space', 'of' => { 'what' => 'zone', 'name' => 'Zone 1' } }
       spec['set'] = { 'outdoor_air' => { 'method' => 'Sum', 'per_person_cfm' => 5.0, 'per_area_m3s_per_m2' => 0.0003, 'schedule_name' => 'Sched 1' } }
@@ -818,9 +840,11 @@ class SchemaKeyProbe
         # which is not one for an existing loop
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
         if spec.key?('zone_group')
-          %w[existing select optional].each { |key| spec.delete(key) }
+          %w[existing select optional autosize].each { |key| spec.delete(key) }
           next
         end
+        # to autosize is for a loop the model holds
+        spec['existing'] = true if spec.key?('autosize') && !spec.key?('existing')
         selected_loops(spec, 'Air Loop 1')
         # a retrofit air loop entry must name a loop the model holds, or select it
         next unless spec['existing']
