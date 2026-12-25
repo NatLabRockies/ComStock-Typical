@@ -720,7 +720,8 @@ class TestHVACCreatorRetrofit < Minitest::Test
       # a coil of the demand side, and a chiller that is on another loop
       add.call(before: { role: 'heating_coil' }) => /has no such component on its supply side/,
       add.call(before: { role: 'chiller' }) => /has no such component on its supply side/ }.each do |operation, message|
-      error = assert_raises(ArgumentError) { retrofit(operation) }
+      # not strict, where the schema refuses some of these first, if json_schemer is installed
+      error = assert_raises(ArgumentError) { retrofit(operation, strict: false) }
       assert_match(message, error.message)
     end
     retrofit({ operation: 'add_to', select: HOT_WATER, supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Second' }]] })
