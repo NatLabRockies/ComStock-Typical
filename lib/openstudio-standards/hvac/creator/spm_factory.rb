@@ -54,14 +54,14 @@ module OpenstudioStandards
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [Array(OpenStudio::Model::Schedule, String)] the schedule and control variable
       def self.scheduled_setpoint(spec, context)
-        return [context.schedule(spec[:spm_sch_name]), 'Temperature'] if spec[:spm_sch_name]
+        return [context.schedule(spec[:spm_sch_name]), spec[:ctrl_var] || 'Temperature'] if spec[:spm_sch_name]
 
         temperature = Quantities.resolve(spec, 'spm_temp', :temperature)
         unless temperature.nil?
           schedule = OpenstudioStandards::Schedules.create_constant_schedule_ruleset(context.model, temperature,
                                                                                      name: "SPM Temperature #{temperature.round(1)}C",
                                                                                      schedule_type_limit: 'Temperature')
-          return [schedule, 'Temperature']
+          return [schedule, spec[:ctrl_var] || 'Temperature']
         end
 
         unless spec[:spm_hr_kgpkg].nil?

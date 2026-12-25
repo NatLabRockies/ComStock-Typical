@@ -201,6 +201,36 @@ class TestHVACCreatorSpecKeysTakeEffect < Minitest::Test
     assert_equal('DryBulbTemperature', hx.componentOverrideCoolingControlTemperatureMode)
   end
 
+  def test_indoor_pipe_fields
+    wall = OpenStudio::Model::Construction.new(@model)
+    wall.setName('Pipe Wall')
+    assert(wall.insertLayer(0, OpenStudio::Model::StandardOpaqueMaterial.new(@model)))
+    schedule('Room Temperature', 21.0, 'Temperature')
+    schedule('Air Velocity', 0.3, nil)
+    spec = { obj_type: 'PipeIndoor', name: 'Pipe', construction_name: 'Pipe Wall', air_temp_sch_name: 'Room Temperature', air_velocity_sch_name: 'Air Velocity' }
+    pipe = @hvac::ComponentFactory.build(spec.merge(inside_diameter_in: 2.0, length_ft: 100.0), @ctx).to_PipeIndoor.get
+    assert_equal(['Pipe', 'Pipe Wall', 'Schedule'], [pipe.nameString, pipe.construction.get.nameString, pipe.environmentType])
+    assert_equal(['Room Temperature', 'Air Velocity'], [pipe.ambientTemperatureSchedule, pipe.ambientAirVelocitySchedule].map { |found| found.get.nameString })
+    assert_in_delta(0.0508, pipe.pipeInsideDiameter, 1e-9)
+    assert_in_delta(30.48, pipe.pipeLength, 1e-9)
+    %i[construction_name air_temp_sch_name air_velocity_sch_name].each do |key|
+      assert_match(/'Nothing' is not present in the model/, assert_raises(ArgumentError) { @hvac::ComponentFactory.build(spec.merge(key => 'Nothing'), @ctx) }.message)
+    end
+
+    # on a loop
+    loop = @hvac::PlantLoopBuilder.build({ name: 'HP', design_info: { loop_type: 'Heating' }, demand_inlet_components: [spec.merge(name: 'Pipe 2')] }, @ctx)
+    assert_equal(['Pipe 2'], loop.demandComponents('OS:Pipe:Indoor'.to_IddObjectType).map(&:nameString))
+  end
+
+  def test_a_loop_has_the_pipes_its_spec_gives_when_it_opts_out_of_the_usual_ones
+    loop = @hvac::PlantLoopBuilder.build({ name: 'HP', loop_pipes: false, design_info: { loop_type: 'Heating' },
+                                           supply_branches: [[{ obj_type: 'PipeAdiabatic', name: 'Supply Bypass' }], [{ obj_type: 'BoilerHotWater', name: 'Boiler' }]],
+                                           demand_components: [{ obj_type: 'PipeAdiabatic', name: 'Demand Bypass' }] }, @ctx)
+    pipes = 'OS:Pipe:Adiabatic'.to_IddObjectType
+    assert_equal([['Supply Bypass'], ['Demand Bypass']], [loop.supplyComponents(pipes), loop.demandComponents(pipes)].map { |found| found.map(&:nameString) })
+    assert_equal(loop.supplySplitter.outletModelObjects.first.handle, @model.getPipeAdiabaticByName('Supply Bypass').get.inletModelObject.get.handle)
+  end
+
   def test_schedule_on_equipment_without_availability_warns
     @hvac::ComponentFactory.build({ obj_type: 'CoolingTowerSingleSpeed', name: 'T', schedule_name: 'AlwaysOn' }, @ctx)
     assert(@ctx.messages.any? { |m| m[:message].include?('has no availability schedule') })

@@ -359,7 +359,7 @@ module OpenstudioStandards
       end
 
       # Put components on a loop and leave it the fluid it has. OpenStudio makes the fluid of a loop water when a
-      # vertical ground heat exchanger is put on it.
+      # vertical ground heat exchanger or a hot water boiler is put on its supply side.
       #
       # @param loop [OpenStudio::Model::PlantLoop] the loop
       # @yield puts the components on it

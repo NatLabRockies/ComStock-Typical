@@ -59,6 +59,8 @@ module OpenstudioStandards
         'HeatExchangerFluidToFluid' => ->(spec, context) { ComponentFactory.build_hx_fluid_to_fluid(spec, context) },
         'PlantComponentTemperatureSource' => ->(spec, context) { ComponentFactory.build_plant_temperature_source(spec, context) },
         'GroundHeatExchangerVertical' => ->(spec, context) { ComponentFactory.build_ground_heat_exchanger_vertical(spec, context) },
+        'PipeAdiabatic' => ->(_spec, context) { OpenStudio::Model::PipeAdiabatic.new(context.model) },
+        'PipeIndoor' => ->(spec, context) { ComponentFactory.build_pipe_indoor(spec, context) },
         'HeatPumpPlantLoopEIRCooling' => ->(spec, context) { ComponentFactory.build_hp_plant_loop_eir(spec, context) },
         'HeatPumpPlantLoopEIRHeating' => ->(spec, context) { ComponentFactory.build_hp_plant_loop_eir(spec, context) },
         'HeatPumpWaterToWaterEquationFitCooling' => ->(spec, context) { ComponentFactory.build_hp_water_to_water(spec, context) },

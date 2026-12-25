@@ -886,7 +886,13 @@ A selector can also stand for the name of a loop, as in
 `"hot_water_loop_name": { "role": "hot_water" }`, where it has to select one. An `existing: true`
 entry takes `select` in place of `name` and changes every loop it selects. With `autosize_flows: true`
 a plant loop's entry also autosizes the loop's flow, its pumps and the coils it serves, as is needed
-once it has another `supply_temp`.
+once it has another `supply_temp`. With `autosize: true` an air loop's entry autosizes the loop's design
+air flow, the design outdoor air flow and both design capacities of its system sizing, and its
+terminals, as is needed once it serves its zones with another air flow, such as outdoor air alone.
+The outdoor air controller, the fans, the coils and unitary systems keep their sizes. A terminal is
+autosized as a whole, so one with variable volume or a fan loses the fractions it has too: the
+minimum air flow and the maximum flow during reheat, or the minimum primary air flow and the
+"fan on" flow. They become autosized, and are to be set again where they matter.
 
 Selectors see the model as it was before the build, so what an operation selects does not depend on
 where it stands in the list, or on what the spec adds. What a spec adds is referred to by name.
@@ -909,7 +915,11 @@ where it stands in the list, or on what the spec adds. What a spec adds is refer
 - **Place.** The setpoint managers at the outlet of the old component stay, and an operation scheme
   that offered it offers the new one. In an air loop `add_to` puts `supply_components` at the outlet,
   or next to the component that `before` or `after` selects. `oa_components` go on the outdoor air
-  stream in listed order, from the outdoor air inwards.
+  stream in listed order, from the outdoor air inwards. In a plant loop `supply_components` with `before` or
+  `after` go on the branch of the supply component that selects, in series with it: a heat exchanger `before` a
+  boiler preheats its water. `supply_branches` get branches of their own. A loop with an operation scheme runs
+  only the equipment the scheme lists, so equipment added to it is a warning. Pipes, pumps and a heat exchanger
+  whose `control_type` is not one of the `OperationScheme` ones run without a scheme.
 - **What follows.** An EnergyManagementSystem program that used a removed object is removed with a
   warning. A loop left with load and no source, and a zone left with no equipment, are warnings too,
   which a strict build refuses.
@@ -942,7 +952,8 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 
 - **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
   that is selected has to be of. Boilers, chillers, pumps, headered pumps, cooling towers, hot water
-  coils and variable volume fans (`FanVariableVolume`) can be changed; another type is an error that says to
+  coils, air to air heat exchangers (all but their effectiveness) and variable volume fans
+  (`FanVariableVolume`) can be changed; another type is an error that says to
   replace it. A key that says what a component is called or where it is (`name`, `condenser_loop_name`,
   `plant_loop_name`) is refused.
 - **Sizes.** A component keeps the sizes it has. `"autosize": true` beside `set` autosizes them all first,
@@ -950,7 +961,9 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
   stated is then no longer kept by a standard. EnergyPlus cannot size a cooling tower that is given by
   its nominal capacity, so a single or two speed tower goes back to the air flow and the UA a new one has.
   A hot water coil is given by its capacity, or by its water flow and UA: stating either kind on a coil
-  that has the other changes which one EnergyPlus reads.
+  that has the other changes which one EnergyPlus reads. The fractions, ratios and sizing factors of
+  these components stay. Air terminals, which lose fractions when they are autosized, cannot be
+  changed this way; `"autosize": true` on the entry of an air loop autosizes them.
 - **Curves.** A curve in `set` (`eff_curve` of a boiler, `eir_ft` of a chiller) is made once, and all the
   components that are changed have it.
 - **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces
@@ -996,7 +1009,8 @@ is one parallel branch, and the components within a branch are placed in series 
 follow the same idea: `supply_components` are placed in airflow order, inlet-most first.
 
 Loops carry the conventional adiabatic bypass and outlet pipes by default; `loop_pipes: false` opts
-out.
+out. A loop that opts out can have pipes of its own, each a `PipeAdiabatic`: alone on an entry of `supply_branches` or
+in `demand_components` it is a bypass.
 
 ## Components and setpoint managers
 
@@ -1074,6 +1088,11 @@ By default a setpoint manager is placed on its loop's supply outlet node. `spm_n
 elsewhere, naming the component whose outlet it should sit on. A `FollowSystemNode` manager
 follows the node its `reference_node` names: a plant or air loop (its supply outlet node) or a
 component on a loop (its outlet node), which must be built before the loop the manager is on.
+
+A `PipeIndoor` loses heat to the air around it, which has the temperature and the velocity of the schedules
+`air_temp_sch_name` and `air_velocity_sch_name`. Its `construction_name` is a construction in the model. A loop whose
+other pipes are adiabatic needs one in `demand_inlet_components` if the heat of its pump is not to build up while
+nothing takes heat from it.
 
 A setpoint manager can also stand in `oa_components`, where it goes on the outlet of the component
 listed before it. This is how a heat exchanger gets the `OAPretreat` manager that controls it. The

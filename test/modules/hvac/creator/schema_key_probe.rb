@@ -297,6 +297,8 @@ class SchemaKeyProbe
     when /zone_names?\z/, /control_zone/, /plenum/, 'mixing_source' then 'Zone 2'
     when /air_loop/ then 'Air Loop 1'
     when 'cu_name' then 'CU 1'
+    when 'construction_name' then 'Construction 1'
+    when 'air_velocity_sch_name' then 'Velocity Sched 1'
     when /chilled_water_loop|chw_loop/ then 'Loop B'
     when /condenser_loop/ then 'Loop C'
     when /loop_name\z/ then 'Loop A'
@@ -448,7 +450,7 @@ class SchemaKeyProbe
 
   # A model with what the generated names refer to: two zones (the first the one zone of a zone
   # group, on the first of two stories), three plant loops, an air loop with an outdoor air system,
-  # a VRF condensing unit and a schedule.
+  # a VRF condensing unit, a construction and a schedule.
   def fixture_model
     model = OpenStudio::Model::Model.new
     stories = ['Story 1', 'Story 2'].map { |name| OpenStudio::Model::BuildingStory.new(model).tap { |story| story.setName(name) } }
@@ -475,8 +477,11 @@ class SchemaKeyProbe
     air_loop.setName('Air Loop 1')
     OpenStudio::Model::AirConditionerVariableRefrigerantFlow.new(model).setName('CU 1')
     OpenStudio::Model::AirLoopHVACOutdoorAirSystem.new(model, OpenStudio::Model::ControllerOutdoorAir.new(model)).addToNode(air_loop.supplyInletNode)
+    OpenStudio::Model::Construction.new(model).setName('Construction 1')
     # a schedule with no type limits fits any schedule field
     OpenStudio::Model::ScheduleRuleset.new(model).setName('Sched 1')
+    # the first use of a schedule gives it type limits, so one that is a velocity is of its own
+    OpenStudio::Model::ScheduleRuleset.new(model).setName('Velocity Sched 1')
     model
   end
 
@@ -818,9 +823,11 @@ class SchemaKeyProbe
         # which is not one for an existing loop
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
         if spec.key?('zone_group')
-          %w[existing select optional].each { |key| spec.delete(key) }
+          %w[existing select optional autosize].each { |key| spec.delete(key) }
           next
         end
+        # to autosize is for a loop the model holds
+        spec['existing'] = true if spec.key?('autosize') && !spec.key?('existing')
         selected_loops(spec, 'Air Loop 1')
         # a retrofit air loop entry must name a loop the model holds, or select it
         next unless spec['existing']
