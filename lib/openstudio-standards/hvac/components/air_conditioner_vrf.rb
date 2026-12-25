@@ -49,7 +49,8 @@ module OpenstudioStandards
       #
       # The packaged preset named by curve_type (default 'default') supplies the performance curves,
       # rated COPs, operating temperature limits and piping correction lengths; explicit keys apply on
-      # top.
+      # top. A curve for low temperatures or low part load ratios that is given without the boundary and
+      # the high curve is the one for the whole range, so those of the preset are removed.
       #
       # @param spec [Hash] a vrfSystem spec
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
@@ -77,6 +78,9 @@ module OpenstudioStandards
         end
         apply_vrf_capacities(unit, spec)
         apply_vrf_temperatures(unit, spec)
+        apply_vrf_curves(unit, spec, context)
+        apply_vrf_heat_recovery(unit, symbolize(spec[:heat_recovery_transition])) if spec[:heat_recovery_transition]
+        apply_vrf_piping(unit, spec)
         unit
       end
 
@@ -93,7 +97,7 @@ module OpenstudioStandards
         nil
       end
 
-      # Apply minimum outdoor operating temperatures.
+      # Apply the outdoor operating temperatures and the lowest part load ratio the compressor runs at.
       #
       # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
       # @param spec [Hash] the vrfSystem spec
@@ -105,6 +109,102 @@ module OpenstudioStandards
         checked(unit).setMinimumOutdoorTemperatureinHeatingMode(heating) unless heating.nil?
         recovery = Quantities.resolve(spec, 'min_oa_temp_hr', :temperature)
         checked(unit).setMinimumOutdoorTemperatureinHeatRecoveryMode(recovery) unless recovery.nil?
+        max_cooling = Quantities.resolve(spec, 'max_oa_temp_cooling', :temperature)
+        checked(unit).setMaximumOutdoorTemperatureinCoolingMode(max_cooling) unless max_cooling.nil?
+        max_heating = Quantities.resolve(spec, 'max_oa_temp_heating', :temperature)
+        checked(unit).setMaximumOutdoorTemperatureinHeatingMode(max_heating) unless max_heating.nil?
+        max_recovery = Quantities.resolve(spec, 'max_oa_temp_hr', :temperature)
+        checked(unit).setMaximumOutdoorTemperatureinHeatRecoveryMode(max_recovery) unless max_recovery.nil?
+        checked(unit).setMinimumHeatPumpPartLoadRatio(spec[:min_plr]) if spec[:min_plr]
+        nil
+      end
+
+      # The curves of a condensing unit, by the keys of a vrfSystem spec that give them.
+      VRF_CURVES = {
+        cooling_cap_ft: 'CoolingCapacityRatioModifierFunctionofLowTemperatureCurve',
+        cooling_cap_ft_boundary: 'CoolingCapacityRatioBoundaryCurve',
+        cooling_cap_ft_high: 'CoolingCapacityRatioModifierFunctionofHighTemperatureCurve',
+        cooling_eir_ft: 'CoolingEnergyInputRatioModifierFunctionofLowTemperatureCurve',
+        cooling_eir_ft_boundary: 'CoolingEnergyInputRatioBoundaryCurve',
+        cooling_eir_ft_high: 'CoolingEnergyInputRatioModifierFunctionofHighTemperatureCurve',
+        cooling_eir_fplr: 'CoolingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve',
+        cooling_eir_fplr_high: 'CoolingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve',
+        cooling_cap_fcr: 'CoolingCombinationRatioCorrectionFactorCurve',
+        cooling_plf_fplr: 'CoolingPartLoadFractionCorrelationCurve',
+        heating_cap_ft: 'HeatingCapacityRatioModifierFunctionofLowTemperatureCurve',
+        heating_cap_ft_boundary: 'HeatingCapacityRatioBoundaryCurve',
+        heating_cap_ft_high: 'HeatingCapacityRatioModifierFunctionofHighTemperatureCurve',
+        heating_eir_ft: 'HeatingEnergyInputRatioModifierFunctionofLowTemperatureCurve',
+        heating_eir_ft_boundary: 'HeatingEnergyInputRatioBoundaryCurve',
+        heating_eir_ft_high: 'HeatingEnergyInputRatioModifierFunctionofHighTemperatureCurve',
+        heating_eir_fplr: 'HeatingEnergyInputRatioModifierFunctionofLowPartLoadRatioCurve',
+        heating_eir_fplr_high: 'HeatingEnergyInputRatioModifierFunctionofHighPartLoadRatioCurve',
+        heating_cap_fcr: 'HeatingCombinationRatioCorrectionFactorCurve',
+        heating_plf_fplr: 'HeatingPartLoadFractionCorrelationCurve',
+        defrost_eir_ft: 'DefrostEnergyInputRatioModifierFunctionofTemperatureCurve'
+      }.freeze
+
+      # The curves that go on where another ends: the high range one, and the boundary of the two.
+      VRF_RANGES = {
+        cooling_cap_ft: %i[cooling_cap_ft_boundary cooling_cap_ft_high], cooling_eir_ft: %i[cooling_eir_ft_boundary cooling_eir_ft_high],
+        cooling_eir_fplr: %i[cooling_eir_fplr_high],
+        heating_cap_ft: %i[heating_cap_ft_boundary heating_cap_ft_high], heating_eir_ft: %i[heating_eir_ft_boundary heating_eir_ft_high],
+        heating_eir_fplr: %i[heating_eir_fplr_high]
+      }.freeze
+
+      # Apply the performance curves the spec gives, on top of those of the preset.
+      #
+      # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
+      # @param spec [Hash] the vrfSystem spec
+      # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
+      # @return [void]
+      # @raise [ArgumentError] when a boundary or high range curve is given without the low range one,
+      #   or one of temperature without the other, so that it would go with a curve of another unit
+      def self.apply_vrf_curves(unit, spec, context)
+        VRF_RANGES.each do |low, others|
+          given = others.reject { |key| spec[key].nil? }
+          missing = [low, *others].select { |key| spec[key].nil? }
+          next if given.empty? || missing.empty?
+
+          raise ArgumentError, "VRF condensing unit '#{unit.name}' gives #{given.join(' and ')} without #{missing.join(' and ')}"
+        end
+        VRF_CURVES.each { |key, curve| checked(unit, key.to_s).public_send("set#{curve}", context.curve(spec[key])) if spec[key] }
+        VRF_RANGES.each { |low, others| others.each { |key| unit.public_send("reset#{VRF_CURVES[key]}") if spec[low] && spec[key].nil? } }
+        checked(unit).setHeatingPerformanceCurveOutdoorTemperatureType(spec[:heating_curve_oa_temp_type]) if spec[:heating_curve_oa_temp_type]
+        nil
+      end
+
+      # Apply what the unit delivers and uses just after it changes to heat recovery, over what it will
+      # in steady state, and how long it takes to get there.
+      #
+      # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
+      # @param spec [Hash] the heat_recovery_transition of a vrfSystem spec
+      # @return [void]
+      def self.apply_vrf_heat_recovery(unit, spec)
+        checked(unit).setInitialHeatRecoveryCoolingCapacityFraction(spec[:cooling_cap_fraction]) if spec[:cooling_cap_fraction]
+        checked(unit).setHeatRecoveryCoolingCapacityTimeConstant(spec[:cooling_cap_time_constant_hr]) if spec[:cooling_cap_time_constant_hr]
+        checked(unit).setInitialHeatRecoveryCoolingEnergyFraction(spec[:cooling_energy_fraction]) if spec[:cooling_energy_fraction]
+        checked(unit).setHeatRecoveryCoolingEnergyTimeConstant(spec[:cooling_energy_time_constant_hr]) if spec[:cooling_energy_time_constant_hr]
+        checked(unit).setInitialHeatRecoveryHeatingCapacityFraction(spec[:heating_cap_fraction]) if spec[:heating_cap_fraction]
+        checked(unit).setHeatRecoveryHeatingCapacityTimeConstant(spec[:heating_cap_time_constant_hr]) if spec[:heating_cap_time_constant_hr]
+        checked(unit).setInitialHeatRecoveryHeatingEnergyFraction(spec[:heating_energy_fraction]) if spec[:heating_energy_fraction]
+        checked(unit).setHeatRecoveryHeatingEnergyTimeConstant(spec[:heating_energy_time_constant_hr]) if spec[:heating_energy_time_constant_hr]
+        nil
+      end
+
+      # Apply the length and height of the refrigerant pipes, which the capacity is corrected for.
+      #
+      # @param unit [OpenStudio::Model::AirConditionerVariableRefrigerantFlow] the condensing unit
+      # @param spec [Hash] the vrfSystem spec
+      # @return [void]
+      def self.apply_vrf_piping(unit, spec)
+        length = Quantities.resolve(spec, 'equivalent_pipe_length', :length)
+        unless length.nil?
+          checked(unit, 'equivalent_pipe_length').setEquivalentPipingLengthusedforPipingCorrectionFactorinCoolingMode(length)
+          checked(unit, 'equivalent_pipe_length').setEquivalentPipingLengthusedforPipingCorrectionFactorinHeatingMode(length)
+        end
+        height = Quantities.resolve(spec, 'vertical_pipe_height', :length)
+        checked(unit, 'vertical_pipe_height').setVerticalHeightusedforPipingCorrectionFactor(height) unless height.nil?
         nil
       end
     end

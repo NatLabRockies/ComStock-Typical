@@ -161,6 +161,7 @@ module OpenstudioStandards
           checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
         end
         apply_supply_airflow(air_loop, design, clear_nulls)
+        checked(air_loop).setDesignReturnAirFlowFractionofSupplyAirFlow(design[:des_return_airflow_frac]) unless design[:des_return_airflow_frac].nil?
         apply_sizing_fields(air_loop, design)
         nil
       end

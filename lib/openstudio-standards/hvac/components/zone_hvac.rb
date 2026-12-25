@@ -367,7 +367,8 @@ module OpenstudioStandards
       #   outdoor air flows. The supply fan is the built-in on/off fan, whose name, pressure rise and
       #   efficiencies a +fan+ sub-hash overrides, or with +fan_type+ 'SystemModel' a FanSystemModel
       #   described by +fan_data+. The coils take +cooling_cap_total+, +cooling_cap_sens+ and
-      #   +heating_cap+; +cooling_only+ and +heating_only+ leave the other coil out.
+      #   +heating_cap+; +cooling_only+ and +heating_only+ leave the other coil out. A
+      #   +supplemental_heating_coil+ heats what the heating coil cannot.
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
       # @return [OpenStudio::Model::ZoneHVACTerminalUnitVariableRefrigerantFlow] the terminal
       def self.build_vrf_terminal(spec, context)
@@ -383,6 +384,7 @@ module OpenstudioStandards
         checked(terminal).setSupplyAirFanOperatingModeSchedule(context.schedule(spec[:op_mode_sch_name])) if spec[:op_mode_sch_name]
         apply_zone_hvac_no_ventilation(terminal, spec)
         apply_vrf_terminal_fan(terminal, ComponentFactory.symbolize(spec[:fan])) if spec[:fan]
+        checked(terminal).setSupplementalHeatingCoil(build(symbolize(spec[:supplemental_heating_coil]), context)) if spec[:supplemental_heating_coil]
         # attach the terminal to its condensing unit (built earlier, resolved by name)
         checked(context.vrf_cu(spec[:cu_name])).addTerminal(terminal)
         terminal
