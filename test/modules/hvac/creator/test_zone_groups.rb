@@ -190,6 +190,7 @@ class TestHVACCreatorZoneGroups < Minitest::Test
   # name, fails here until it is put on the right side.
   SPLIT = %w[
     air_flow_cfm air_flow_m3s basin_heater_capacity_w capacity_btuh capacity_gj capacity_w chw_flow_gpm chw_flow_m3s
+    clg_min_airflow_cfm clg_min_airflow_m3s
     cooling_cap_sens_btuh cooling_cap_sens_w cooling_cap_total_btuh cooling_cap_total_w cooling_cfm cooling_m3s
     crankcase_heater_capacity_w cw_flow_gpm cw_flow_m3s design_air_flow_cfm design_air_flow_m3s design_flow_cfm design_flow_m3s
     design_high_fan_speed_air_flow_cfm design_high_fan_speed_air_flow_m3s design_low_fan_speed_air_flow_cfm
@@ -209,6 +210,7 @@ class TestHVACCreatorZoneGroups < Minitest::Test
 
   # Numbers with a flow, capacity or power in their unit that are a rate, and so not split.
   RATES = %w[
+    clg_min_airflow_per_area_cfm_per_ft2 clg_min_airflow_per_area_m3s_per_m2
     evap_fan_power_2017_w_per_m3s evap_fan_power_w_per_m3s flow_per_area_m3s supply_fan_power_2017_w_per_m3s
     supply_fan_power_w_per_m3s vent_per_area_m3s_m2 vent_per_occupant_m3s w_per_cfm w_per_gpm
   ].freeze
