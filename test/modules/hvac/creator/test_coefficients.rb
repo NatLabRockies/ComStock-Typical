@@ -38,6 +38,50 @@ class TestHVACCreatorCoefficients < Minitest::Test
     assert(curve.to_CurveBicubic.is_initialized)
   end
 
+  # OpenStudio's default limits are 0 to 1, so a function of temperatures would be evaluated at its edge
+  def test_a_curve_of_two_variables_without_limits_is_a_warning
+    limits = { min_x: 10.0, max_x: 40.0, min_y: 5.0, max_y: 35.0 }
+    strict = OpenstudioStandards::HVAC::BuildContext.new(@model, strict: true)
+    { 'Biquadratic' => [1.0, 0.01, 0.0, 0.02, 0.0, 0.0], 'Bicubic' => [1.0, 0.01, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }.each do |type, coefficients|
+      spec = { type: type, coefficients: coefficients, name: 'Of T' }
+      assert_in_delta(1.8, @coef.build_user_curve(strict, spec.merge(limits)).evaluate(20.0, 30.0), 1e-9)
+
+      context = OpenstudioStandards::HVAC::BuildContext.new(@model)
+      assert_in_delta(1.03, @coef.build_user_curve(context, spec).evaluate(20.0, 30.0), 1e-9)
+      assert_equal(1, context.messages.size)
+      assert_match(/curve 'Of T' does not state min_x, max_x, min_y, max_y: the default limits are 0 to 1/, context.messages.first[:message])
+      limits.each_key do |key|
+        error = assert_raises(ArgumentError) { @coef.build_user_curve(strict, spec.merge(limits).reject { |name, _| name == key }) }
+        assert_match(/does not state #{key}:/, error.message)
+        assert_raises(ArgumentError) { @coef.build_named_curve(strict, spec.merge(limits, name: "Of T #{type} #{key}").reject { |name, _| name == key }) }
+      end
+    end
+
+    # one variable is mostly a fraction, for which the defaults are right
+    %w[Linear Quadratic Cubic Quartic Exponent].each do |type|
+      curve = @coef.build_user_curve(strict, { type: type, coefficients: Array.new(@coef::CURVE_TYPES[type.downcase][:setters].size, 0.1) })
+      typed = curve.public_send("to_Curve#{type}").get
+      assert_equal([0.0, 1.0], [typed.minimumValueofx, typed.maximumValueofx], "#{type}: the limits docs/HVACCreator.md gives")
+    end
+  end
+
+  # what the library packages states its limits, so a strict build takes it
+  def test_every_packaged_curve_of_two_variables_states_its_limits
+    found = 0
+    look = lambda do |node, path|
+      node.each_with_index { |child, index| look.call(child, "#{path}[#{index}]") } if node.is_a?(Array)
+      next unless node.is_a?(Hash)
+
+      if node.key?('coefficients') && node['type'].to_s.match?(/\A(?:curve)?bi(?:quadratic|cubic)\z/i)
+        found += 1
+        assert_empty(%w[min_x max_x min_y max_y].select { |key| node[key].nil? }, path)
+      end
+      node.each { |key, child| look.call(child, "#{path}/#{key}") }
+    end
+    [@coef.preset_data, @coef.curve_set_data].each { |data| look.call(data, '') }
+    assert_operator(found, :>, 50)
+  end
+
   def test_build_user_exponent
     curve = @coef.build_user_curve(@ctx, { type: 'Exponent', coefficients: [0.0, 1.0, 3.0] })
     assert(curve.to_CurveExponent.is_initialized)

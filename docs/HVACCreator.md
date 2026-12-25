@@ -399,6 +399,11 @@ A curve is given by its `coefficients` or, with the type `TableLookup`, by the p
 values of each independent variable in ascending order, and an output for every combination of them,
 the last variable changing fastest. Both can also be given on a component in place of a name.
 
+The independent variables of every curve given by coefficients have default limits of 0 to 1
+(`min_x`, `max_x`, `min_y`, `max_y`), and beyond its limits a curve has the value at the limit. A
+function of temperature therefore has to state them. A `Biquadratic` or `Bicubic` curve that leaves
+out any of the four gives a warning, which a strict build refuses.
+
 ## Air loop availability
 
 `availability` on an `air_system_info` entry says when the loop may run: by a schedule
@@ -933,10 +938,18 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 ```
 
 - **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
-  that is selected has to be of. Chillers, pumps, headered pumps and cooling towers can be changed;
-  another type is an error that says to replace it. A key that says what a component is called or where
-  it is (`name`, `condenser_loop_name`) is refused.
-- **Curves.** A curve in `set` is made once, and all the components that are changed have it.
+  that is selected has to be of. Boilers, chillers, pumps, headered pumps, cooling towers, hot water
+  coils and variable volume fans (`FanVariableVolume`) can be changed; another type is an error that says to
+  replace it. A key that says what a component is called or where it is (`name`, `condenser_loop_name`,
+  `plant_loop_name`) is refused.
+- **Sizes.** A component keeps the sizes it has. `"autosize": true` beside `set` autosizes them all first,
+  so that the next sizing run finds each size `set` does not state. A size an earlier spec or entry
+  stated is then no longer kept by a standard. EnergyPlus cannot size a cooling tower that is given by
+  its nominal capacity, so a single or two speed tower goes back to the air flow and the UA a new one has.
+  A hot water coil is given by its capacity, or by its water flow and UA: stating either kind on a coil
+  that has the other changes which one EnergyPlus reads.
+- **Curves.** A curve in `set` (`eff_curve` of a boiler, `eir_ft` of a chiller) is made once, and all the
+  components that are changed have it.
 - **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces
   usually share that object. It is changed itself when all the spaces that use it are selected.
   Otherwise the selected ones get a changed copy, and the others keep what they have.

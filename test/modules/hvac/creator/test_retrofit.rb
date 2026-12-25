@@ -283,7 +283,11 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(1, context.messages.count { |entry| entry[:message].include?('left without HVAC equipment') })
   end
 
-  def test_programs_of_removed_objects_go_with_them
+  # EMS programs of the supply fan and of the hot water pump of a VAV system
+  #
+  # @yield [body] gives the text of a program as the model is to have it
+  # @return [Hash] the operation that replaces the fan
+  def ems_of_fan_and_pump
     vav
     fan = @model.getFanVariableVolumes.first
     pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
@@ -299,12 +303,22 @@ class TestHVACCreatorRetrofit < Minitest::Test
     { 'Fan_Program' => 'SET Fan_Act = Fan_Sensor', 'Pump_Program' => 'SET Pump_Act = Outdoor_Sensor' }.each do |name, body|
       program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
       program.setName(name)
-      program.setBody(body)
+      program.setBody(yield(body))
       manager = OpenStudio::Model::EnergyManagementSystemProgramCallingManager.new(@model)
       manager.setName("#{name}_Manager")
       manager.addProgram(program)
     end
-    fan_swap = { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+    { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+  end
+
+  # The text of a program with the handles of its sensors and actuators for their names
+  def with_handles(body)
+    points = @model.getEnergyManagementSystemActuators + @model.getEnergyManagementSystemSensors
+    points.reduce(body) { |text, point| text.gsub(/\b#{point.nameString}\b/, point.handle.to_s) }
+  end
+
+  def test_programs_of_removed_objects_go_with_them
+    fan_swap = ems_of_fan_and_pump { |body| body }
     retrofit(fan_swap)
     assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
     assert_equal(['Pump_Program_Manager'], names(@model.getEnergyManagementSystemProgramCallingManagers))
@@ -316,6 +330,112 @@ class TestHVACCreatorRetrofit < Minitest::Test
     actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
     actuator.setName('Fan_Speed')
     assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  def test_programs_written_with_handles_go_with_removed_objects
+    fan_swap = ems_of_fan_and_pump { |body| with_handles(body) }
+    assert_match(/\ASET \{\h{8}-/, @model.getEnergyManagementSystemPrograms.first.body)
+    retrofit(fan_swap)
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Pump_Act'], names(@model.getEnergyManagementSystemActuators))
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+
+    actuator = OpenStudio::Model::EnergyManagementSystemActuator.new(@model.getFanVariableVolumes.first, 'Fan', 'Fan Mass Flow Rate')
+    actuator.setName('Fan_Speed')
+    @model.getEnergyManagementSystemPrograms.first.setBody(with_handles("SET Pump_Act = Fan_Speed\nSET Fan_Speed = 1"))
+    assert_includes(refused(fan_swap), "program 'Pump_Program' uses Fan_Speed")
+  end
+
+  # a schedule nothing uses any more is still there for the programs that lost nothing else
+  def test_programs_of_a_schedule_without_users_stay
+    vav
+    schedule = OpenStudio::Model::ScheduleConstant.new(@model)
+    manager = OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule)
+    manager.addToNode(@model.getAirLoopHVACs.first.supplyOutletNode)
+    pump = select({ what: 'component', role: 'pump', of: HOT_WATER }).first
+    OpenStudio::Model::EnergyManagementSystemActuator.new(pump, 'Pump', 'Pump Mass Flow Rate').setName('Pump_Act')
+    OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Constant', 'Schedule Value').setName('Schedule_Act')
+    sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Schedule Value')
+    sensor.setName('Schedule_Sensor')
+    sensor.setKeyName(schedule.handle.to_s)
+    OpenStudio::Model::EnergyManagementSystemGlobalVariable.new(@model, 'Shared')
+    bodies = { 'Reader' => 'SET Pump_Act = Schedule_Sensor', 'Giver' => 'SET Shared = Schedule_Sensor', 'Taker' => 'SET Pump_Act = Shared', 'Setter' => 'SET Schedule_Act = 1' }
+    bodies.each do |name, body|
+      program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+      program.setName(name)
+      program.setBody(body)
+    end
+    # one that also uses something the retrofit removes
+    fan_sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Fan Electricity Rate')
+    fan_sensor.setName('Fan_Sensor')
+    fan_sensor.setKeyName(@model.getFanVariableVolumes.first.handle.to_s)
+    program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+    program.setName('Fan_Setter')
+    program.setBody('SET Schedule_Act = Fan_Sensor')
+
+    retrofit({ operation: 'remove', select: { what: 'air_loop' } }, strict: false)
+    assert_empty(manager.sources.to_a + @model.getSetpointManagerScheduleds.select { |other| other.schedule.handle == schedule.handle })
+    assert_equal(bodies.keys.sort, names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Pump_Act', 'Schedule_Act'], names(@model.getEnergyManagementSystemActuators), 'another program sets the schedule too')
+    assert_equal(['Schedule_Sensor'], names(@model.getEnergyManagementSystemSensors))
+  end
+
+  # a program that also sets the schedule of something that stays has lost nothing
+  def test_a_program_of_the_schedules_of_two_loops_stays_when_one_goes
+    vav
+    schedules = { select({ what: 'air_loop' }).first => 'Air_Act', plant('hot_water') => 'Water_Act' }.map do |loop, name|
+      schedule = OpenStudio::Model::ScheduleConstant.new(@model)
+      OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule).addToNode(loop.supplyOutletNode)
+      OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Constant', 'Schedule Value').setName(name)
+      schedule
+    end
+    program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+    program.setName('Both')
+    program.setBody("SET Air_Act = 13\nSET Water_Act = 60")
+    retrofit({ operation: 'remove', select: { what: 'air_loop' } }, strict: false)
+    assert_equal(['Both'], names(@model.getEnergyManagementSystemPrograms))
+    assert_equal(['Air_Act', 'Water_Act'], names(@model.getEnergyManagementSystemActuators))
+    assert(schedules.all? { |schedule| @model.getSchedule(schedule.handle).is_initialized })
+  end
+
+  def test_a_program_of_a_schedule_goes_with_all_that_used_the_schedule
+    vav
+    loop = @model.getAirLoopHVACs.first
+    schedule = OpenStudio::Model::ScheduleRuleset.new(@model, 13.0)
+    schedule.setName('Supply Setpoint')
+    OpenStudio::Model::ScheduleRule.new(schedule)
+    OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule).addToNode(loop.supplyOutletNode)
+    OpenStudio::Model::EnergyManagementSystemActuator.new(schedule, 'Schedule:Year', 'Schedule Value').setName('Setpoint_Act')
+    sensor = OpenStudio::Model::EnergyManagementSystemSensor.new(@model, 'Fan Electricity Rate')
+    sensor.setName('Fan_Sensor')
+    sensor.setKeyName(@model.getFanVariableVolumes.first.handle.to_s)
+    program = OpenStudio::Model::EnergyManagementSystemProgram.new(@model)
+    program.setName('Setpoint_Program')
+    program.setBody('SET Setpoint_Act = Fan_Sensor')
+
+    # the schedule is in use as long as the air loop is there
+    fan_swap = { operation: 'replace', select: { what: 'component', role: 'fan', of: { what: 'air_loop' } }, with: { obj_type: 'FanVariableVolume', pressure_rise_inh2o: 4.0 } }
+    assert_includes(refused(fan_swap), "program 'Setpoint_Program' uses Fan_Sensor")
+
+    # and as long as anything else uses it
+    other = OpenStudio::Model::SetpointManagerScheduled.new(@model, schedule)
+    assert_includes(refused({ operation: 'remove', select: { what: 'air_loop' } }), "program 'Setpoint_Program' uses Fan_Sensor")
+
+    other.remove
+    retrofit({ operation: 'remove', select: { what: 'air_loop' } }, strict: false)
+    assert(@model.getSchedule(schedule.handle).is_initialized)
+    assert_empty(@model.getEnergyManagementSystemPrograms)
+    assert_empty(@model.getEnergyManagementSystemActuators)
+    assert_empty(@model.getEnergyManagementSystemSensors)
+  end
+
+  def test_ems_that_had_lost_its_object_before_a_retrofit_is_left_alone
+    fan_swap = ems_of_fan_and_pump { |body| body }
+    sensor = @model.getEnergyManagementSystemSensorByName('Outdoor_Sensor').get
+    sensor.setKeyName("{#{'0' * 8}-0000-0000-0000-#{'0' * 12}}")
+    retrofit(fan_swap)
+    assert_equal(['Outdoor_Sensor'], names(@model.getEnergyManagementSystemSensors))
+    assert_equal(['Pump_Program'], names(@model.getEnergyManagementSystemPrograms))
   end
 
   # ---- replace ----
@@ -713,8 +833,9 @@ class TestHVACCreatorRetrofit < Minitest::Test
 
   # ---- change ----
 
-  CURVES = { cap_ft: { type: 'Biquadratic', name: 'New Cap fT', coefficients: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
-             eir_ft: { type: 'Biquadratic', name: 'New EIR fT', coefficients: [0.9, 0.0, 0.0, 0.0, 0.0, 0.0] },
+  TEMPERATURES = { min_x: 4.0, max_x: 12.0, min_y: 15.0, max_y: 40.0 }.freeze
+  CURVES = { cap_ft: { type: 'Biquadratic', name: 'New Cap fT', coefficients: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0], **TEMPERATURES },
+             eir_ft: { type: 'Biquadratic', name: 'New EIR fT', coefficients: [0.9, 0.0, 0.0, 0.0, 0.0, 0.0], **TEMPERATURES },
              eir_fplr: { type: 'Quadratic', name: 'New EIR fPLR', coefficients: [0.1, 0.4, 0.5], min_x: 0.1, max_x: 1.0 } }.freeze
 
   def change(select, set, **rest)
@@ -787,12 +908,185 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_in_delta(1234.0, tower.designFanPower.get)
   end
 
+  EFFICIENCY = { type: 'Biquadratic', name: 'New Boiler Eff', coefficients: [1.1, -0.02, -0.01, -0.004, 0.00002, 0.0004], min_x: 0.05, max_x: 1.0, min_y: 30.0, max_y: 80.0, max_out: 1.03 }.freeze
+
+  # a boiler as an upgrade finds it: its own limits and sizes, which a new one would not have
+  def existing_boiler
+    boiler = @model.getBoilerHotWaters.first
+    boiler.setNominalCapacity(100_000.0)
+    boiler.setDesignWaterFlowRate(0.003)
+    boiler.setMaximumPartLoadRatio(1.1)
+    boiler.setMinimumPartLoadRatio(0.25)
+    boiler.setSizingFactor(1.3)
+    boiler.setBoilerFlowMode('NotModulated')
+    boiler
+  end
+
+  def test_change_a_boiler_keeps_what_the_spec_leaves_out
+    vav
+    boiler = existing_boiler
+    before = [boiler.handle, boiler.nameString, boiler.plantLoop.get.handle, boiler.fuelType, boiler.nominalCapacity.get, boiler.designWaterFlowRate.get]
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'Condensing', eff: 0.95, eff_curve: EFFICIENCY, outlet_temp_limit_c: 82.0 }))
+    assert_equal(before, [boiler.handle, boiler.nameString, boiler.plantLoop.get.handle, boiler.fuelType, boiler.nominalCapacity.get, boiler.designWaterFlowRate.get])
+    assert_equal([1.1, 0.25, 1.3, 'NotModulated'], [boiler.maximumPartLoadRatio, boiler.minimumPartLoadRatio, boiler.sizingFactor, boiler.boilerFlowMode])
+    assert_in_delta(0.95, boiler.nominalThermalEfficiency)
+    assert_in_delta(82.0, boiler.waterOutletUpperTemperatureLimit)
+    assert_equal('EnteringBoiler', boiler.efficiencyCurveTemperatureEvaluationVariable.get)
+    curve = boiler.normalizedBoilerEfficiencyCurve.get.to_CurveBiquadratic.get
+    assert_equal('New Boiler Eff', curve.nameString)
+    assert_in_delta(1.1 - 0.01 - 0.0025 - 0.16 + 0.032 + 0.008, curve.evaluate(0.5, 40.0), 1.0e-9)
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'HotWater' }))
+    assert_equal('LeavingBoiler', boiler.efficiencyCurveTemperatureEvaluationVariable.get)
+  end
+
+  def test_change_with_autosize_keeps_no_size_but_the_ones_stated
+    vav
+    boiler = existing_boiler
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', fuel_type: 'Electricity', capacity_w: 80_000.0 }))
+    assert_includes(HVAC::StatedValues.of(boiler).keys, 'setNominalCapacity')
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', eff: 1.0 }, autosize: true))
+    assert(boiler.isNominalCapacityAutosized && boiler.isDesignWaterFlowRateAutosized)
+    assert_equal([1.1, 0.25, 1.3], [boiler.maximumPartLoadRatio, boiler.minimumPartLoadRatio, boiler.sizingFactor])
+    assert_equal({ 'setFuelType' => ['Electricity'], 'setNominalThermalEfficiency' => [1.0] }, HVAC::StatedValues.of(boiler), 'a standard does not put the earlier capacity back')
+
+    boiler.setDesignWaterFlowRate(0.003)
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', capacity_w: 50_000.0 }, autosize: true))
+    assert_in_delta(50_000.0, boiler.nominalCapacity.get)
+    assert(boiler.isDesignWaterFlowRateAutosized)
+    assert_match(/'autosize' is not a key of change/, refused(change({ what: 'space' }, { outdoor_air: { per_person_cfm: 3.0 } }, autosize: true), strict: false))
+    assert_match(/'autosize' is not a key of remove/, refused({ operation: 'remove', select: BOILERS, autosize: true }, strict: false))
+  end
+
+  def test_change_hot_water_coils
+    vav
+    coils = select({ what: 'component', type: 'CoilHeatingWater' })
+    assert_equal(@model.getCoilHeatingWaters.size, coils.size, 'the coils of terminals count')
+    coils.first.setMaximumWaterFlowRate(0.001)
+    before = coils.map { |coil| [coil.nameString, coil.plantLoop.get.handle, coil.ratedInletAirTemperature, coil.controllerWaterCoil.get.nameString] }
+    retrofit(change({ what: 'component', type: 'CoilHeatingWater' }, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, controller_convergence_tolerance: 0.02 }))
+    assert_equal(before, coils.map { |coil| [coil.nameString, coil.plantLoop.get.handle, coil.ratedInletAirTemperature, coil.controllerWaterCoil.get.nameString] })
+    coils.each do |coil|
+      assert_in_delta(71.0, coil.ratedInletWaterTemperature)
+      refute_in_delta(71.0 - 11.1, coil.ratedOutletWaterTemperature, 0.2, 'a leaving temperature that is not stated is not worked out')
+      assert_in_delta(0.02, coil.controllerWaterCoil.get.controllerConvergenceTolerance.get)
+    end
+    assert_in_delta(0.001, coils.first.maximumWaterFlowRate.get)
+    assert_match(/'plant_loop_name' of a CoilHeatingWater cannot be changed in place/,
+                 refused(change({ what: 'component', type: 'CoilHeatingWater' }, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, plant_loop_name: 'X' }), strict: false))
+  end
+
+  # EnergyPlus reads the capacity of a coil or its flow and UA, as the performance input method says
+  def test_change_a_hot_water_coil_between_capacity_and_flow
+    vav
+    coil = @model.getCoilHeatingWaters.first
+    coils = { what: 'component', type: 'CoilHeatingWater', name: coil.nameString }
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', capacity_w: 9000.0 }))
+    assert_equal(['NominalCapacity', 9000.0], [coil.performanceInputMethod, coil.ratedCapacity.get])
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', ewt_c: 71.0 }))
+    assert_equal('NominalCapacity', coil.performanceInputMethod, 'what is not stated stays')
+
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', water_flow_m3s: 0.0004, ua_si: 320.0 }))
+    HVAC::StatedValues.restore(coil)
+    assert_equal('UFactorTimesAreaAndDesignWaterFlowRate', coil.performanceInputMethod)
+    assert_equal([0.0004, 320.0], [coil.maximumWaterFlowRate.get, coil.uFactorTimesAreaValue.get])
+    assert(coil.isRatedCapacityAutosized)
+    assert_empty(HVAC::StatedValues.of(coil).keys & %w[setRatedCapacity setPerformanceInputMethod])
+
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', capacity_w: 8000.0 }))
+    assert_equal(['NominalCapacity', 8000.0], [coil.performanceInputMethod, coil.ratedCapacity.get])
+    assert_match(/takes capacity or ua, not both/, refused(change(coils, { obj_type: 'CoilHeatingWater', capacity_w: 8000.0, ua_si: 320.0 })))
+  end
+
+  # EnergyPlus cannot size a tower that is given by its nominal capacity
+  def test_change_with_autosize_leaves_a_tower_no_nominal_capacity
+    vav
+    { 'CoolingTowerSingleSpeed' => 'nominalCapacity', 'CoolingTowerTwoSpeed' => 'highSpeedNominalCapacity' }.each do |type, capacity|
+      tower = OpenStudio::Model.const_get(type).new(@model)
+      plant('condenser_water').addSupplyBranchForComponent(tower)
+      assert(tower.setPerformanceInputMethod('NominalCapacity'))
+      assert(tower.public_send("set#{capacity[0].upcase}#{capacity[1..]}", 50_000.0))
+      towers = { what: 'component', type: type }
+
+      retrofit(change(towers, { obj_type: type, num_cells: 2 }))
+      assert_in_delta(50_000.0, tower.public_send(capacity).get, 1.0e-6, 'without autosize the capacity stays')
+      retrofit(change(towers, { obj_type: type, num_cells: 3 }, autosize: true))
+      assert_match(/UFactorTimesAreaAndDesignWaterFlowRate, +!- Performance Input Method/, tower.to_s)
+      assert(tower.public_send(capacity).empty?, type)
+      assert(tower.isDesignWaterFlowRateAutosized)
+    end
+  end
+
+  # a spec that takes back what an earlier one stated ends the record of it
+  def test_a_value_a_later_spec_takes_back_is_not_put_back
+    vav
+    boiler = existing_boiler
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'Condensing' }))
+    assert_equal(['EnteringBoiler'], HVAC::StatedValues.of(boiler)['setEfficiencyCurveTemperatureEvaluationVariable'])
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'HotWater' }))
+    HVAC::StatedValues.restore(boiler)
+    assert_equal('LeavingBoiler', boiler.efficiencyCurveTemperatureEvaluationVariable.get)
+  end
+
+  def test_a_size_an_earlier_entry_of_the_spec_stated_is_not_put_back
+    vav
+    boiler = existing_boiler
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', capacity_w: 80_000.0, sizing_factor: 1.2 }),
+             change(BOILERS, { obj_type: 'BoilerHotWater', eff: 0.9 }, autosize: true))
+    assert_equal({ 'setSizingFactor' => [1.2], 'setNominalThermalEfficiency' => [0.9] }, HVAC::StatedValues.of(boiler))
+    HVAC::StatedValues.restore(boiler)
+    assert(boiler.isNominalCapacityAutosized)
+  end
+
+  # a coil that is changed is on its loop, so its settings need not name it, and a new one's have to
+  def test_schema_of_the_changes_of_boilers_and_coils
+    skip('json_schemer is not installed') if HVAC::Validation.schema_errors({}).nil?
+    coils = { what: 'component', type: 'CoilHeatingWater' }
+    errors = ->(entry) { HVAC::Validation.schema_errors({ retrofit_info: [entry] }) }
+    assert_empty(errors.call(change(coils, { obj_type: 'CoilHeatingWater', ewt_c: 71.0 })))
+    assert_empty(errors.call(change(BOILERS, { obj_type: 'BoilerHotWater', eff: 0.95, eff_curve: EFFICIENCY }, autosize: true)))
+    refute_empty(errors.call(change(coils, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, plant_loop_name: 'X' })))
+    refute_empty(errors.call(change(coils, { obj_type: 'CoilHeatingWater', ewt_x: 71.0 })))
+    refute_empty(errors.call(change({ what: 'space' }, { outdoor_air: { per_person_cfm: 3.0 } }, autosize: true)))
+    refute_empty(errors.call({ operation: 'replace', select: coils, with: { obj_type: 'CoilHeatingWater', name: 'C' } }))
+  end
+
+  def test_boiler_built_with_its_own_curve
+    boiler = HVAC.build_component(OpenStudio::Model::Model.new, { obj_type: 'BoilerHotWater', name: 'B', eff_curve: EFFICIENCY })
+    assert_equal('New Boiler Eff', boiler.normalizedBoilerEfficiencyCurve.get.nameString)
+    assert_in_delta(0.8, boiler.nominalThermalEfficiency)
+  end
+
+  def test_change_the_supply_fan_of_an_air_loop
+    vav
+    fan = @model.getFanVariableVolumes.first
+    fan.setMaximumFlowRate(4.2)
+    fan.setFanPowerMinimumFlowRateInputMethod('Fraction')
+    fan.setFanPowerMinimumFlowFraction(0.33)
+    other = OpenStudio::Model::FanVariableVolume.new(@model)
+    before = other.to_s
+    kept = ->(object) { object.to_s.lines.grep_v(/Fan Power Coefficient/) }
+    rest = kept.call(fan)
+    loop = { what: 'air_loop', name: fan.airLoopHVAC.get.nameString }
+    retrofit(change({ what: 'component', type: 'FanVariableVolume', of: loop }, { obj_type: 'FanVariableVolume', fan_power_coefficients: [0.1, 0.2, 0.3, 0.4, 0.0] }))
+    assert_equal([0.1, 0.2, 0.3, 0.4, 0.0], (1..5).map { |i| fan.public_send("fanPowerCoefficient#{i}").get })
+    assert_equal(rest, kept.call(fan), 'what the spec leaves out stays, the minimum flow too')
+    assert_equal(before, other.to_s)
+
+    # a named curve has a minimum flow fraction of its own
+    retrofit(change({ what: 'component', name: fan.nameString }, { obj_type: 'FanVariableVolume', curve_type: 'Multi Zone VAV with Static Pressure Setpoint Reset' }))
+    assert_in_delta(0.943739823, fan.fanPowerCoefficient4.get)
+    assert_in_delta(0.1, fan.fanPowerMinimumFlowFraction)
+    assert_in_delta(4.2, fan.maximumFlowRate.get)
+    assert_match(/'preset' of a FanVariableVolume cannot be changed in place/,
+                 refused(change({ what: 'component', name: fan.nameString }, { obj_type: 'FanVariableVolume', preset: 'VAV_System_Fan' }), strict: false))
+  end
+
   # every type that can be changed takes any of its keys alone, and keeps the rest as it was
   def test_every_changeable_type_applies_only_what_is_stated
     HVAC::ComponentFactory::COMPONENT_CHANGERS.each_key do |type|
       model = OpenStudio::Model::Model.new
       object = OpenStudio::Model.const_get(type).new(model)
-      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : (type.match?(/Chiller/) ? [:cop, 4.4] : [:sizing_factor, 1.3])
+      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : { 'ChillerElectricEIR' => [:cop, 4.4], 'CoilHeatingWater' => [:lwt_c, 61.5], 'FanVariableVolume' => [:motor_eff, 0.77] }.fetch(type, [:sizing_factor, 1.3])
       before = object.to_s.lines
       HVAC::ComponentFactory.change(object, { obj_type: type, key[0] => key[1] }, HVAC::BuildContext.new(model, strict: true))
       changed = before.zip(object.to_s.lines).reject { |old, new| old == new }
@@ -821,7 +1115,7 @@ class TestHVACCreatorRetrofit < Minitest::Test
       change(chillers, { cop: 5.0 }) => /missing obj_type/,
       change(chillers, { obj_type: 'ChillerElectricEIR', cop: 5.0, condenser_type: 'AirCooled' }) => /'condenser_type' of a ChillerElectricEIR cannot be changed in place/,
       change(chillers, { obj_type: 'ChillerElectricEIR', cop: 5.0, name: 'X' }) => /'name' of a ChillerElectricEIR cannot be changed in place/,
-      change({ what: 'component', role: 'boiler' }, { obj_type: 'BoilerHotWater', eff: 0.9 }) => /a BoilerHotWater cannot be changed in place .*replace it/,
+      change({ what: 'component', role: 'boiler' }, { obj_type: 'DistrictHeatingWater', capacity_w: 9.0 }) => /a DistrictHeatingWater cannot be changed in place .*replace it/,
       change({ what: 'component', role: 'pump' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 }) => /is a Pump\w+, and set is for a ChillerElectricEIR/,
       change({ what: 'plant_loop', role: 'hot_water' }, { obj_type: 'ChillerElectricEIR', cop: 5.0 }) => /existing: true in plant_loop_info/,
       change({ what: 'space' }, { outdoor_air: {} }) => /changes nothing/,
