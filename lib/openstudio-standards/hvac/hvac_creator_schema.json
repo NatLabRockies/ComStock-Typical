@@ -1532,6 +1532,10 @@
         "lat_eff_heat_100": { "type": "number" },
         "lat_eff_cool_75": { "type": "number" },
         "lat_eff_heat_75": { "type": "number" },
+        "sens_eff_cool_ff": { "$ref": "#/$defs/curveRef", "description": "Sensible effectiveness in cooling over that at 100% air flow, as a function of air flow fraction. In place of sens_eff_cool_75; needs sens_eff_cool_100 and hx_type" },
+        "sens_eff_heat_ff": { "$ref": "#/$defs/curveRef", "description": "Sensible effectiveness in heating over that at 100% air flow, as a function of air flow fraction" },
+        "lat_eff_cool_ff": { "$ref": "#/$defs/curveRef", "description": "Latent effectiveness in cooling over that at 100% air flow, as a function of air flow fraction" },
+        "lat_eff_heat_ff": { "$ref": "#/$defs/curveRef", "description": "Latent effectiveness in heating over that at 100% air flow, as a function of air flow fraction" },
         "eff_max_flow_frac": { "type": "number", "minimum": 1, "description": "Fraction of the nominal air flow above which the effectiveness stays what it is there. By default it goes on along the line through the values at 75% and 100% air flow, up to 10 times the nominal air flow, and can fall to zero. EnergyPlus divides the air flow by the part load ratio of a cycling fan, so a heat exchanger can see many times its nominal air flow" },
         "nom_elec_power_w": { "type": "number", "description": "Nominal electric power (W)" }
       }

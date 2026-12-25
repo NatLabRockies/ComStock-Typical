@@ -1077,7 +1077,8 @@ The effectiveness of a heat exchanger is given at 75% and 100% of its nominal ai
 the line through them at other air flows. EnergyPlus divides the air flow by the part load ratio of a
 cycling fan, so a heat exchanger can see many times its nominal air flow. Where the effectiveness then falls
 to zero, EnergyPlus stops it. `"eff_max_flow_frac": 1` keeps the effectiveness above the nominal air flow at
-the one given for it.
+the one given for it. For other data, `sens_eff_heat_ff` and its like take a curve or table of the
+effectiveness over that at 100% air flow, in place of the value at 75%.
 
 A unitary system with a multispeed DX coil runs its fan at the full air flow when there is no load,
 whatever its `no_load_cfm`, because EnergyPlus reads the ratio of a UnitarySystemPerformance:Multispeed
