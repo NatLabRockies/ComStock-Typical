@@ -37,6 +37,7 @@ class TestHVACCreatorSchemaChoices < Minitest::Test
     %w[highTempRadiantObj heating_type] => ['OS:ZoneHVAC:HighTemperatureRadiant', 'Fuel Type'],
     %w[hxAirToAirObj frost_control_type] => ['OS:HeatExchanger:AirToAir:SensibleAndLatent', 'Frost Control Type'],
     %w[hxAirToAirObj hx_type] => ['OS:HeatExchanger:AirToAir:SensibleAndLatent', 'Heat Exchanger Type'],
+    %w[hpPlantLoopEIRObj flow_mode] => ['OS:HeatPump:PlantLoop:EIR:Heating', 'Flow Mode'],
     %w[idealAirLoadsObj cool_limit_type] => ['OS:ZoneHVAC:IdealLoadsAirSystem', 'Cooling Limit'],
     %w[idealAirLoadsObj heat_limit_type] => ['OS:ZoneHVAC:IdealLoadsAirSystem', 'Heating Limit'],
     %w[idealAirLoadsObj dcv_type] => ['OS:ZoneHVAC:IdealLoadsAirSystem', 'Demand Controlled Ventilation Type'],

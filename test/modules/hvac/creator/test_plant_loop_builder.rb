@@ -42,6 +42,13 @@ class TestHVACCreatorPlantLoopBuilder < Minitest::Test
     assert_in_delta(10.0, loop.minimumLoopTemperature, 0.05)
   end
 
+  def test_max_loop_flow
+    loop = @builder.build(hw_loop_spec, @ctx)
+    assert(loop.isMaximumLoopFlowRateAutosized)
+    loop = @builder.build(hw_loop_spec.merge(name: 'HW Loop 2', max_loop_flow_m3s: 0.05), @ctx)
+    assert_in_delta(0.05, loop.maximumLoopFlowRate.get, 1e-9)
+  end
+
   def test_pump_on_supply_inlet
     loop = @builder.build(hw_loop_spec, @ctx)
     inlet_component = loop.supplyInletNode.outletModelObject.get
@@ -77,6 +84,24 @@ class TestHVACCreatorPlantLoopBuilder < Minitest::Test
     loop = @builder.build(spec, @ctx)
     boilers = loop.supplyComponents.select { |c| c.to_BoilerHotWater.is_initialized }
     assert_equal(2, boilers.size)
+  end
+
+  # ... on its main as well as on a branch
+  def test_ground_heat_exchanger_on_the_main_leaves_the_fluid_of_its_loop
+    %i[supply_inlet_components supply_outlet_components].each do |place|
+      loop = @builder.build({ name: "Ground Loop #{place}", fluid_type: 'PropyleneGlycol', glycol_percent: 0.2, design_info: { loop_type: 'Condenser' },
+                              place => [{ obj_type: 'GroundHeatExchangerVertical', name: "Borefield #{place}" }] }, @ctx)
+      assert_equal(1, loop.supplyComponents.count { |component| component.to_GroundHeatExchangerVertical.is_initialized })
+      assert_equal(['PropyleneGlycol', 20], [loop.fluidType, loop.glycolConcentration], place)
+    end
+  end
+
+  # OpenStudio makes the fluid of a loop water when a vertical ground heat exchanger is put on it
+  def test_ground_heat_exchanger_leaves_the_fluid_of_its_loop
+    loop = @builder.build({ name: 'Ground Loop', fluid_type: 'PropyleneGlycol', glycol_percent: 0.2, design_info: { loop_type: 'Condenser' }, loop_pipes: false,
+                            supply_branches: [[{ obj_type: 'GroundHeatExchangerVertical', name: 'Borefield' }]] }, @ctx)
+    assert_equal(1, loop.supplyComponents.count { |component| component.to_GroundHeatExchangerVertical.is_initialized })
+    assert_equal(['PropyleneGlycol', 20], [loop.fluidType, loop.glycolConcentration])
   end
 
   def test_accepts_string_keys

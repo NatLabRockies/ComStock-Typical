@@ -989,7 +989,8 @@ added, which shows what a retrofit would do to a building before it is done.
 
 The example [`retrofit/hydronic_gshp.json`](../lib/openstudio-standards/hvac/creator/examples/retrofit/hydronic_gshp.json)
 replaces boilers and chillers with water to water heat pumps on a ground loop. It says nothing about
-the performance curves or the number of the heat pumps, which a measure would fill in.
+the performance curves or the number of the heat pumps, which a measure would fill in. A second spec
+replaces the temperature source with a `GroundHeatExchangerVertical` once an annual run has given its loads.
 
 ## Topology
 
@@ -1107,6 +1108,16 @@ A unitary system with a multispeed DX coil runs its fan at the full air flow whe
 whatever its `no_load_cfm`, because EnergyPlus reads the ratio of a UnitarySystemPerformance:Multispeed
 object. `"multispeed_performance": {}` gives the unit that object, with the ratios of the air flows the
 unit and its stages state.
+
+A `HeatPumpPlantLoopEIRHeating` or `...Cooling` takes its performance from `cap_ft`, `eir_ft` and `eir_fplr`,
+the names a chiller has them by. `condenser_inlet_components` puts components in series ahead of its source
+side, on its own branch of `condenser_loop_name`: a pump of its own in place of one for the loop. A `remove` or a
+`replace` that takes the heat pump takes the pumps of its branch too.
+
+A `GroundHeatExchangerVertical` is a borefield that other software has designed: the number and the length of
+its boreholes, its pipes and grout, the ground, and its `g_functions` as pairs of ln(t/ts) and a value, with the
+`g_function_reference_ratio` they are for. It leaves the fluid of its loop as it is, where OpenStudio by
+itself makes that water.
 
 To build a single component without a whole spec, for example in a measure, use
 `build_component`. Names in the component spec resolve against the model:

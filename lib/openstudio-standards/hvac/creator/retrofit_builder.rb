@@ -418,7 +418,32 @@ module OpenstudioStandards
           return unless object.is_initialized
 
           object = object.get
-          object.remove if !block_given? || yield(object)
+          return if block_given? && !yield(object)
+
+          remove_own_pumps(object)
+          object.remove
+        end
+
+        # The pumps a heat pump has on its branch of the source loop (see condenser_inlet_components), which go with it:
+        # alone on the branch, they would move water past the other heat pumps.
+        def remove_own_pumps(object)
+          heat_pump = [@model.getHeatPumpPlantLoopEIRHeating(object.handle), @model.getHeatPumpPlantLoopEIRCooling(object.handle)].find(&:is_initialized)&.get
+          return if heat_pump.nil? || heat_pump.secondaryPlantLoop.empty?
+
+          source_loop = heat_pump.secondaryPlantLoop.get
+          branch = source_loop.demandComponents(source_loop.demandSplitter, heat_pump) + source_loop.demandComponents(heat_pump, source_loop.demandMixer)
+          others = branch.reject { |component| SystemRoles.type(component).match?(/\A(?:Node|Connector)/) || component.handle == heat_pump.handle }
+          pumps, rest = others.partition { |component| SystemRoles.type(component).match?(/\A(?:Pump|HeaderedPumps)/) }
+          # with other equipment on the branch, the pumps still have a use
+          return if pumps.empty? || rest.any? { |component| !SystemRoles.type(component).match?(/\A(?:Pipe|TemperingValve)/) }
+
+          if rest.empty?
+            @record[:removed].concat(pumps.map(&:nameString))
+            pumps.each(&:remove)
+          else
+            @context.warn("#{pumps.map { |pump| "'#{pump.nameString}'" }.join(', ')} on the branch of '#{heat_pump.nameString}' of plant loop '#{source_loop.nameString}' " \
+                          "stays there with #{rest.map { |component| "'#{component.nameString}'" }.join(', ')}, without the heat pump")
+          end
         end
 
         # A zone whose dedicated outdoor air system is gone is sized for its own ventilation again.
@@ -462,7 +487,9 @@ module OpenstudioStandards
           if unit then empty_part(SystemRoles.concrete(unit), component)
           elsif terminal?(component)
             detach_terminal(*terminal_place(component))
-          else component.remove
+          else
+            remove_own_pumps(component)
+            component.remove
           end
           raise ArgumentError, "OpenStudio does not remove '#{name}' from where it is" if live?(component)
 
@@ -673,6 +700,7 @@ module OpenstudioStandards
             plant_loop ? PlantLoopBuilder.place_branch(plant_loop, [downstream]) : checked(downstream, 'with').addToNode(outlet_node(upstream))
           end
           old_name = old.nameString
+          remove_own_pumps(old)
           old.remove
           components.each { |component| check_place(component, old_name, plant_loop, on_air) }
           managers.restore(outlet_node(plant_loop ? components.first : components.last))
@@ -715,6 +743,8 @@ module OpenstudioStandards
 
         def put(component, node, plant_loop)
           return if plant_loop && PlantLoopBuilder.already_on_plant_loop?(component) && component.plantLoop.get.handle == plant_loop.handle
+
+          return PlantLoopBuilder.keeping_fluid(plant_loop) { checked(component, 'with').addToNode(node) } if plant_loop
 
           checked(component, 'with').addToNode(node)
         end
@@ -846,7 +876,8 @@ module OpenstudioStandards
         end
 
         def add_to_plant_loop(plant_loop, spec)
-          added = { supply_components: spec[:before] || spec[:after] ? add_beside(plant_loop, spec) : [] }
+          added = { supply_components: [] }
+          PlantLoopBuilder.keeping_fluid(plant_loop) { added[:supply_components] = add_beside(plant_loop, spec) } if spec[:before] || spec[:after]
           build = ->(specs) { PlantLoopBuilder.build_all(specs, @context, steam_loop: plant_loop.fluidType == 'Steam') }
           PlantLoopBuilder.place_series_on_node(build.call(spec[:supply_inlet_components]), plant_loop.supplyInletNode)
           added[:supply_branches] = (spec[:supply_branches] || []).flat_map { |branch| build.call(branch).tap { |components| PlantLoopBuilder.place_branch(plant_loop, components) } }

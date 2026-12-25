@@ -12,6 +12,12 @@ module OpenstudioStandards
         checked(hx).setControlType(spec[:control_type]) if spec[:control_type]
         checked(hx).setHeatTransferMeteringEndUseType(spec[:hx_end_use]) if spec[:hx_end_use]
         checked(hx).setComponentOverrideCoolingControlTemperatureMode(spec[:component_override_temp_mode]) if spec[:component_override_temp_mode]
+        minimum = Quantities.resolve(spec, 'min_operation_temp', :temperature)
+        checked(hx).setOperationMinimumTemperatureLimit(minimum) unless minimum.nil?
+        supply_flow = Quantities.resolve(spec, 'supply_flow', :water_flow)
+        checked(hx).setLoopSupplySideDesignFlowRate(supply_flow) unless supply_flow.nil?
+        demand_flow = Quantities.resolve(spec, 'demand_flow', :water_flow)
+        checked(hx).setLoopDemandSideDesignFlowRate(demand_flow) unless demand_flow.nil?
         hx
       end
     end
