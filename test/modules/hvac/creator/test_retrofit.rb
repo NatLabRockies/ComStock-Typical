@@ -529,6 +529,60 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert(plant('hot_water').isPlantLoopVolumeAutocalculated)
   end
 
+  def test_autosize_an_air_loop
+    model_with('PSZ-AC', zones: 1)
+    loop = @model.getAirLoopHVACs.first
+    sizing = loop.sizingSystem
+    terminal = @model.getAirTerminalSingleDuctConstantVolumeNoReheats.first
+    fan = @model.getFanOnOffs.first || @model.getFanConstantVolumes.first
+    fan.setMaximumFlowRate(1.1)
+    size = lambda do
+      loop.setDesignSupplyAirFlowRate(1.1)
+      sizing.setDesignOutdoorAirFlowRate(0.2)
+      sizing.setCoolingDesignCapacity(9000.0)
+      sizing.setHeatingDesignCapacity(8000.0)
+      terminal.setMaximumAirFlowRate(1.1)
+    end
+    entry = { existing: true, name: loop.nameString }
+    # a flow an earlier spec stated is no longer one to keep
+    HVAC.apply_hvac(@model, { air_system_info: [entry.merge(design_info: { des_supply_airflow_m3s: 1.3 })] }, strict: true)
+    size.call
+    HVAC.apply_hvac(@model, { air_system_info: [entry.merge(design_info: { des_cool_sat_c: 13.0 })] }, strict: true)
+    refute(loop.isDesignSupplyAirFlowRateAutosized || sizing.isCoolingDesignCapacityAutosized || terminal.isMaximumAirFlowRateAutosized)
+    HVAC.apply_hvac(@model, { air_system_info: [entry.merge(autosize: true)] }, strict: true)
+    assert(loop.isDesignSupplyAirFlowRateAutosized && sizing.isDesignOutdoorAirFlowRateAutosized)
+    assert(sizing.isCoolingDesignCapacityAutosized && sizing.isHeatingDesignCapacityAutosized)
+    assert(terminal.isMaximumAirFlowRateAutosized)
+    assert_in_delta(1.1, fan.maximumFlowRate.get)
+    refute_includes(HVAC::StatedValues.of(loop).keys, 'setDesignSupplyAirFlowRate')
+
+    size.call
+    HVAC.apply_hvac(@model, { air_system_info: [entry.merge(autosize: true, design_info: { des_outdoor_airflow_m3s: 0.3 })] }, strict: true)
+    assert(loop.isDesignSupplyAirFlowRateAutosized)
+    assert_in_delta(0.3, sizing.designOutdoorAirFlowRate.get)
+    skip('json_schemer is not installed') if HVAC::Validation.schema_errors({}).nil?
+    refute_empty(HVAC::Validation.schema_errors({ air_system_info: [{ name: 'New', supply_components: [], autosize: true }] }))
+  end
+
+  def test_change_a_heat_exchanger
+    model_with('PSZ-AC', zones: 1)
+    exchanger = { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: 'Wheel', hx_type: 'Rotary', sens_eff_heat_100: 0.7, lat_eff_heat_100: 0.6,
+                  sens_eff_cool_100: 0.7, lat_eff_cool_100: 0.6, threshold_temp_c: -10.0 }
+    retrofit({ operation: 'add_to', select: { what: 'air_loop' }, oa_components: [exchanger] })
+    wheel = @model.getHeatExchangerAirToAirSensibleAndLatents.first
+    before = wheel.to_s.lines
+    wheels = { what: 'component', role: 'energy_recovery' }
+    retrofit(change(wheels, { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', nom_elec_power_w: 321.0, hx_type: 'Plate' }))
+    changed = before.zip(wheel.to_s.lines).reject { |old, new| old == new }.map { |_, new| new[/!- ([\w ]+)/, 1] }
+    assert_equal(['Nominal Electric Power ', 'Heat Exchanger Type'], changed)
+    assert_in_delta(321.0, wheel.nominalElectricPower)
+    effectiveness = change(wheels, { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', sens_eff_heat_100: 0.8 })
+    assert_match(/'sens_eff_heat_100' of a HeatExchangerAirToAirSensibleAndLatent cannot be changed in place/, refused(effectiveness, strict: false))
+    skip('json_schemer is not installed') if HVAC::Validation.schema_errors({}).nil?
+    refute_empty(HVAC::Validation.schema_errors({ retrofit_info: [effectiveness] }))
+    assert_empty(HVAC::Validation.schema_errors({ retrofit_info: [change(wheels, { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', nom_elec_power_w: 1.0 })] }))
+  end
+
   # ---- the hydronic ground source heat pump example ----
 
   EXAMPLE = File.expand_path('../../../../lib/openstudio-standards/hvac/creator/examples/retrofit/hydronic_gshp.json', __dir__).freeze
@@ -902,7 +956,8 @@ class TestHVACCreatorRetrofit < Minitest::Test
     HVAC::ComponentFactory::COMPONENT_CHANGERS.each_key do |type|
       model = OpenStudio::Model::Model.new
       object = OpenStudio::Model.const_get(type).new(model)
-      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : { 'ChillerElectricEIR' => [:cop, 4.4], 'CoilHeatingWater' => [:lwt_c, 61.5], 'FanVariableVolume' => [:motor_eff, 0.77] }.fetch(type, [:sizing_factor, 1.3])
+      key = type.match?(/Pump/) ? [:motor_efficiency, 0.77] : { 'ChillerElectricEIR' => [:cop, 4.4], 'CoilHeatingWater' => [:lwt_c, 61.5],
+                                                                 'HeatExchangerAirToAirSensibleAndLatent' => [:nom_elec_power_w, 432.1], 'FanVariableVolume' => [:motor_eff, 0.77] }.fetch(type, [:sizing_factor, 1.3])
       before = object.to_s.lines
       HVAC::ComponentFactory.change(object, { obj_type: type, key[0] => key[1] }, HVAC::BuildContext.new(model, strict: true))
       changed = before.zip(object.to_s.lines).reject { |old, new| old == new }

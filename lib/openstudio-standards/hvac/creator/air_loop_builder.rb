@@ -87,7 +87,8 @@ module OpenstudioStandards
       # air loop, outdoor air system, night-cycle manager, or ducts are created — only sizing,
       # setpoint managers, outdoor air control and availability are (re)applied, and a key that builds something else is left
       # unread, so the build reports it. A design quantity given as null clears
-      # (autosizes) the corresponding field. SingleDuct only.
+      # (autosizes) the corresponding field, and +autosize+ autosizes the loop as a whole (see {autosize}).
+      # SingleDuct only.
       #
       # @param spec [Hash] an airLoop spec with +existing: true+
       # @param context [OpenstudioStandards::HVAC::BuildContext] the build context
@@ -110,12 +111,30 @@ module OpenstudioStandards
       def self.change(air_loop, spec, context)
         Metadata.record(air_loop, spec)
         SystemRoles.record(air_loop, spec, SystemRoles::AIR_LOOP_ROLES)
+        autosize(air_loop) if spec[:autosize]
         apply_sizing(air_loop, spec[:design_info], clear_nulls: true) if spec[:design_info]
         place_controls(air_loop, spec[:controls] || [], context)
         change_oa_control(air_loop, spec[:oa_control], context) if spec[:oa_control]
         apply_availability(air_loop, spec[:availability], context) if spec[:availability]
         context.register_air_loop(air_loop.name.get, air_loop)
         air_loop
+      end
+
+      # Autosize an air loop: its design supply air flow, the design outdoor air flow and the design
+      # capacities of its system sizing, and every size of the terminals of its zones. The components on
+      # its supply side are left alone.
+      #
+      # @param air_loop [OpenStudio::Model::AirLoopHVAC] the air loop
+      # @return [void]
+      def self.autosize(air_loop)
+        air_loop.autosizeDesignSupplyAirFlowRate
+        StatedValues.forget(air_loop, ['setDesignSupplyAirFlowRate'])
+        sizing = air_loop.sizingSystem
+        %w[DesignOutdoorAirFlowRate CoolingDesignCapacity HeatingDesignCapacity].each { |size| sizing.public_send("autosize#{size}") }
+        StatedValues.forget(sizing, ['setDesignOutdoorAirFlowRate'])
+        terminals = air_loop.demandComponents.select { |component| SystemRoles.type(component).start_with?('AirTerminal') }
+        terminals.each { |terminal| ComponentFactory.autosize(SystemRoles.concrete(terminal)) }
+        nil
       end
 
       # Change what a spec states of the outdoor air control of an air loop the model has.

@@ -488,11 +488,11 @@
       "type": "object",
       "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
       "then": {
-        "description": "An air loop already in the model takes design_info, controls, oa_control and availability. The keys that build a system are for a new one.",
+        "description": "An air loop already in the model takes autosize, design_info, controls, oa_control and availability. The keys that build a system are for a new one.",
         "oneOf": [{ "required": ["name"] }, { "required": ["select"] }],
         "not": { "anyOf": [{ "required": ["supply_components"] }, { "required": ["supply_inlet_components"] }, { "required": ["return_components"] }, { "required": ["relief_components"] }, { "required": ["oa_components"] }, { "required": ["zone_group"] }] }
       },
-      "else": { "required": ["name", "supply_components"], "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }] } },
+      "else": { "required": ["name", "supply_components"], "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }, { "required": ["autosize"] }] } },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string", "description": "Name of the air loop" },
@@ -510,6 +510,7 @@
           "description": "With zone_group: what the entry's absolute quantities are the total of, as on a zone_info entry. group_total: the whole zone group's, of which each zone's system gets its floor area share. selection_total: that of the zones this entry selects. per_zone: the value of each system, not split."
         },
         "existing": { "type": "boolean", "description": "Retrofit mode: apply this entry to an AirLoopHVAC already present in the model, matched by name. No new air loop, outdoor air system, night-cycle manager, or ducts are created. SingleDuct only. A quantity given as null clears (autosizes) the corresponding existing field." },
+        "autosize": { "type": "boolean", "default": false, "description": "With existing: true: first autosize the design supply air flow of the loop, the design outdoor air flow and design capacities of its system sizing, and the sizes of the terminals of its zones, so that a size design_info does not state is found in the next sizing run and not kept. The components on the supply side are left alone." },
         "availability": { "$ref": "#/$defs/availability" },
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
         "design_info": { "$ref": "#/$defs/airLoopDesignInfo" },
@@ -973,7 +974,7 @@
         },
         "one_per": { "type": "string", "enum": ["component", "loop"], "default": "component", "description": "replace: component: with takes the place of each component selected. loop: it takes the place of all of those selected on a loop, as one unit for the coils and the fan of an air handler, or one plant for three boilers." },
         "set": {
-          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a boiler, a chiller, a pump or a cooling tower, or the sizes and the rated conditions of a hot water coil. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
+          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a boiler, a chiller, a pump or a cooling tower, the sizes and the rated conditions of a hot water coil, or all but the effectiveness of an air to air heat exchanger. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
           "if": { "required": ["obj_type"] },
           "then": {
             "if": { "properties": { "obj_type": { "const": "CoilHeatingWater" } } },
@@ -1028,8 +1029,10 @@
                 "set": {
                   "required": ["obj_type"],
                   "minProperties": 2,
-                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "FanVariableVolume"] } },
-                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] }
+                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "HeatExchangerAirToAirSensibleAndLatent", "FanVariableVolume"] } },
+                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] },
+                  "if": { "properties": { "obj_type": { "const": "HeatExchangerAirToAirSensibleAndLatent" } } },
+                  "then": { "not": { "anyOf": [{ "required": ["sens_eff_cool_100"] }, { "required": ["sens_eff_heat_100"] }, { "required": ["sens_eff_cool_75"] }, { "required": ["sens_eff_heat_75"] }, { "required": ["lat_eff_cool_100"] }, { "required": ["lat_eff_heat_100"] }, { "required": ["lat_eff_cool_75"] }, { "required": ["lat_eff_heat_75"] }, { "required": ["eff_max_flow_frac"] }] } }
                 }
               }
             },
@@ -2678,12 +2681,13 @@
       "unevaluatedProperties": false,
       "description": "Zone sizing inputs mapping to SizingZone.",
       "properties": {
-        "clg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone cooling design supply air temperature (F)" },
+        "clg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone cooling design supply air temperature (F). Sizes the zone in place of a temperature difference" },
         "clg_dsgn_sup_air_temp_c": { "type": "number" },
-        "htg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone heating design supply air temperature (F)" },
+        "htg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone heating design supply air temperature (F). Sizes the zone in place of a temperature difference" },
         "htg_dsgn_sup_air_temp_c": { "type": "number" },
         "clg_dsgn_sup_air_humidity_ratio_kgpkg": { "type": "number", "description": "Zone cooling design supply air humidity ratio (kg/kg)" },
         "htg_dsgn_sup_air_humidity_ratio_kgpkg": { "type": "number", "description": "Zone heating design supply air humidity ratio (kg/kg)" },
+        "clg_min_airflow_fraction": { "type": "number", "minimum": 0, "description": "Cooling minimum air flow, as a fraction of the zone's cooling design air flow. EnergyPlus uses it with the DesignDayWithLimit method" },
         "htg_max_airflow_fraction": { "type": "number", "description": "Heating maximum air flow fraction (0-1)" },
         "clg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Cooling design air flow method" },
         "htg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Heating design air flow method" },

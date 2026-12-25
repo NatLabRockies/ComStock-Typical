@@ -801,9 +801,11 @@ class SchemaKeyProbe
         # which is not one for an existing loop
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
         if spec.key?('zone_group')
-          %w[existing select optional].each { |key| spec.delete(key) }
+          %w[existing select optional autosize].each { |key| spec.delete(key) }
           next
         end
+        # to autosize is for a loop the model holds
+        spec['existing'] = true if spec.key?('autosize') && !spec.key?('existing')
         selected_loops(spec, 'Air Loop 1')
         # a retrofit air loop entry must name a loop the model holds, or select it
         next unless spec['existing']

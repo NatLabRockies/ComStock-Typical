@@ -74,6 +74,19 @@ class TestHVACCreatorZoneBuilder < Minitest::Test
     assert_in_delta(40.0, sizing.zoneHeatingDesignSupplyAirTemperature, 0.05)
   end
 
+  # a temperature that is stated is the one the zone is sized with
+  def test_zone_sizing_supply_air_temps_replace_a_difference
+    sizing = @zone.sizingZone
+    sizing.setZoneCoolingDesignSupplyAirTemperatureInputMethod('TemperatureDifference')
+    sizing.setZoneHeatingDesignSupplyAirTemperatureInputMethod('TemperatureDifference')
+    @zones.build({ zone_name: 'Zone 1', zone_sizing: { clg_dsgn_sup_air_temp_c: 13.0, clg_min_airflow_fraction: 0.6 } }, @ctx)
+    assert_equal('SupplyAirTemperature', sizing.zoneCoolingDesignSupplyAirTemperatureInputMethod)
+    assert_equal('TemperatureDifference', sizing.zoneHeatingDesignSupplyAirTemperatureInputMethod)
+    assert_in_delta(0.6, sizing.coolingMinimumAirFlowFraction)
+    @zones.build({ zone_name: 'Zone 1', zone_sizing: { htg_dsgn_sup_air_temp_c: 40.0 } }, @ctx)
+    assert_equal('SupplyAirTemperature', sizing.zoneHeatingDesignSupplyAirTemperatureInputMethod)
+  end
+
   def test_string_keys_accepted
     simple_air_loop
     @zones.build(JSON.parse({ zone_name: 'Zone 1', air_loop_name: 'AHU',
