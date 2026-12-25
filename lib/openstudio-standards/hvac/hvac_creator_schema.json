@@ -488,11 +488,11 @@
       "type": "object",
       "if": { "required": ["existing"], "properties": { "existing": { "const": true } } },
       "then": {
-        "description": "An air loop already in the model takes design_info, controls, oa_control and availability. The keys that build a system are for a new one.",
+        "description": "An air loop already in the model takes autosize, design_info, controls, oa_control and availability. The keys that build a system are for a new one.",
         "oneOf": [{ "required": ["name"] }, { "required": ["select"] }],
         "not": { "anyOf": [{ "required": ["supply_components"] }, { "required": ["supply_inlet_components"] }, { "required": ["return_components"] }, { "required": ["relief_components"] }, { "required": ["oa_components"] }, { "required": ["zone_group"] }] }
       },
-      "else": { "required": ["name", "supply_components"], "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }] } },
+      "else": { "required": ["name", "supply_components"], "not": { "anyOf": [{ "required": ["select"] }, { "required": ["optional"] }, { "required": ["autosize"] }] } },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string", "description": "Name of the air loop" },
@@ -510,6 +510,7 @@
           "description": "With zone_group: what the entry's absolute quantities are the total of, as on a zone_info entry. group_total: the whole zone group's, of which each zone's system gets its floor area share. selection_total: that of the zones this entry selects. per_zone: the value of each system, not split."
         },
         "existing": { "type": "boolean", "description": "Retrofit mode: apply this entry to an AirLoopHVAC already present in the model, matched by name. No new air loop, outdoor air system, night-cycle manager, or ducts are created. SingleDuct only. A quantity given as null clears (autosizes) the corresponding existing field." },
+        "autosize": { "type": "boolean", "default": false, "description": "With existing: true: first autosize the design supply air flow of the loop, the design outdoor air flow and both design capacities of its system sizing, and the terminals of its zones, so that a size design_info does not state is found in the next sizing run and not kept. This also autosizes the fractions of VAV terminals (minimum air flow, maximum flow during reheat) and fan powered ones (minimum primary air flow, fan on flow). The outdoor air controller, fans, coils and unitary systems are left alone." },
         "availability": { "$ref": "#/$defs/availability" },
         "ahu_type": { "type": "string", "enum": ["SingleDuct", "DualDuct"], "default": "SingleDuct" },
         "design_info": { "$ref": "#/$defs/airLoopDesignInfo" },
@@ -979,7 +980,7 @@
           "description": "replace, of a unitary system by another: the parts the new unit takes over from the old one as they are, with their sizes, curves and schedules and, for a water coil, its place on the plant loop. components of the new unit leaves them out; a second heating coil there needs role: supplemental."
         },
         "set": {
-          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a boiler, a chiller, a pump or a cooling tower, or the sizes and the rated conditions of a hot water coil. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
+          "description": "change: for components, the settings to give them, as a component of that obj_type has them: the performance, the sizes and the controls of a boiler, a chiller, a pump or a cooling tower, the sizes and the rated conditions of a hot water coil, or all but the effectiveness of an air to air heat exchanger. What is left out stays as it is, and so do the name and the connections. A curve is one that all of them have. For spaces, their outdoor_air.",
           "if": { "required": ["obj_type"] },
           "then": {
             "if": { "properties": { "obj_type": { "const": "CoilHeatingWater" } } },
@@ -988,10 +989,10 @@
           },
           "else": { "$ref": "#/$defs/spaceSettings" }
         },
-        "autosize": { "type": "boolean", "default": false, "description": "change, on components: first autosize every size the component has (its capacity, its flows, its power), so that a size set does not state is found in the next sizing run and not kept" },
-        "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just upstream of this component" },
-        "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops: put supply_components or oa_components just downstream of this component" },
-        "supply_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where" },
+        "autosize": { "type": "boolean", "default": false, "description": "change, on components: first autosize every size the component has (its capacity, its flows, its power), so that a size set does not state is found in the next sizing run and not kept. Fractions, ratios and sizing factors stay" },
+        "before": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops and plant loops: put supply_components, or oa_components of an air loop, just upstream of this component" },
+        "after": { "$ref": "#/$defs/componentSelector", "description": "add_to, on air loops and plant loops: put supply_components, or oa_components of an air loop, just downstream of this component" },
+        "supply_components": { "type": "array", "minItems": 1, "items": { "anyOf": [ { "$ref": "#/$defs/airSupplyComponentOrSpm" }, { "$ref": "#/$defs/plantComponent" } ] }, "description": "add_to, on air loops: in airflow order, at the supply outlet unless before or after says where. On plant loops: with before or after, in series with that component on its branch, such as a heat exchanger that preheats the water of a boiler. For a branch of its own give supply_branches" },
         "oa_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponentOrSpm" }, "description": "add_to, on air loops: on the outdoor air stream, as in the entry of a new loop" },
         "relief_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
         "return_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/airStreamComponent" }, "description": "add_to, on air loops" },
@@ -1035,8 +1036,10 @@
                 "set": {
                   "required": ["obj_type"],
                   "minProperties": 2,
-                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "FanVariableVolume"] } },
-                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] }
+                  "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "HeatExchangerAirToAirSensibleAndLatent", "FanVariableVolume"] } },
+                  "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] },
+                  "if": { "properties": { "obj_type": { "const": "HeatExchangerAirToAirSensibleAndLatent" } } },
+                  "then": { "not": { "anyOf": [{ "required": ["sens_eff_cool_100"] }, { "required": ["sens_eff_heat_100"] }, { "required": ["sens_eff_cool_75"] }, { "required": ["sens_eff_heat_75"] }, { "required": ["lat_eff_cool_100"] }, { "required": ["lat_eff_heat_100"] }, { "required": ["lat_eff_cool_75"] }, { "required": ["lat_eff_heat_75"] }, { "required": ["eff_max_flow_frac"] }] } }
                 }
               }
             },
@@ -1054,7 +1057,10 @@
               { "required": ["supply_inlet_components"] }, { "required": ["supply_branches"] }, { "required": ["supply_outlet_components"] }, { "required": ["demand_components"] },
               { "required": ["demand_inlet_components"] }, { "required": ["air_terminal_info"] }, { "required": ["zone_equipment"] }, { "required": ["load_distribution"] },
               { "required": ["zone_sizing"] }, { "required": ["humidistat"] }, { "required": ["air_path"] }
-            ]
+            ],
+            "if": { "properties": { "select": { "properties": { "what": { "const": "plant_loop" } } } } },
+            "then": { "properties": { "supply_components": { "items": { "$ref": "#/$defs/plantComponent" } } } },
+            "else": { "properties": { "supply_components": { "items": { "$ref": "#/$defs/airSupplyComponentOrSpm" } } } }
           }
         }
       ]
@@ -1300,7 +1306,7 @@
         "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
         "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
         "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
-        "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "GroundHeatExchangerVertical",
+        "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "GroundHeatExchangerVertical", "PipeAdiabatic", "PipeIndoor",
         "HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating",
         "HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating",
         "ThermalStorageIceDetailed"
@@ -1410,7 +1416,7 @@
             "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed",
             "FluidCoolerSingleSpeed", "FluidCoolerTwoSpeed",
             "EvaporativeFluidCoolerSingleSpeed", "EvaporativeFluidCoolerTwoSpeed",
-            "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "GroundHeatExchangerVertical",
+            "HeatExchangerFluidToFluid", "PlantComponentTemperatureSource", "GroundHeatExchangerVertical", "PipeAdiabatic", "PipeIndoor",
             "HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating",
             "HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating",
             "ThermalStorageIceDetailed"
@@ -1481,6 +1487,7 @@
         { "if": { "properties": { "obj_type": { "const": "HeatExchangerFluidToFluid" } } }, "then": { "$ref": "#/$defs/hxFluidToFluidObj" } },
         { "if": { "properties": { "obj_type": { "const": "PlantComponentTemperatureSource" } } }, "then": { "$ref": "#/$defs/plantTempSourceObj" } },
         { "if": { "properties": { "obj_type": { "const": "GroundHeatExchangerVertical" } } }, "then": { "$ref": "#/$defs/groundHXVerticalObj" } },
+        { "if": { "properties": { "obj_type": { "const": "PipeIndoor" } } }, "then": { "$ref": "#/$defs/pipeIndoorObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpPlantLoopEIRCooling", "HeatPumpPlantLoopEIRHeating"] } } }, "then": { "$ref": "#/$defs/hpPlantLoopEIRObj" } },
         { "if": { "properties": { "obj_type": { "enum": ["HeatPumpWaterToWaterEquationFitCooling", "HeatPumpWaterToWaterEquationFitHeating"] } } }, "then": { "$ref": "#/$defs/hpWWEFObj" } },
         { "if": { "properties": { "obj_type": { "const": "ThermalStorageIceDetailed" } } }, "then": { "$ref": "#/$defs/iceStorageObj" } },
@@ -2457,6 +2464,20 @@
       }
     },
 
+    "pipeIndoorObj": {
+      "description": "PipeIndoor: a pipe that loses heat to the air around it, such as one that keeps the heat of a pump from building up in a loop of adiabatic pipes.",
+      "required": ["construction_name", "air_temp_sch_name", "air_velocity_sch_name"],
+      "properties": {
+        "construction_name": { "type": "string", "description": "Construction of the pipe wall and its insulation, from the outside in: the name of one in the model" },
+        "air_temp_sch_name": { "type": "string", "description": "Schedule of the temperature of the air around the pipe (C)" },
+        "air_velocity_sch_name": { "type": "string", "description": "Schedule of the velocity of the air around the pipe (m/s)" },
+        "inside_diameter_in": { "type": "number", "description": "Inside diameter of the pipe (in)" },
+        "inside_diameter_m": { "type": "number" },
+        "length_ft": { "type": "number", "description": "Length of the pipe (ft)" },
+        "length_m": { "type": "number" }
+      }
+    },
+
     "hpPlantLoopEIRObj": {
       "description": "HeatPumpPlantLoopEIRCooling and HeatPumpPlantLoopEIRHeating.",
       "required": ["condenser_type"],
@@ -2612,7 +2633,7 @@
         "spm_temp_f": { "type": "number", "description": "Constant temperature setpoint (F). Creates a temperature control variable." },
         "spm_temp_c": { "type": "number" },
         "spm_hr_kgpkg": { "type": "number", "description": "Constant humidity ratio setpoint (kg/kg)" },
-        "ctrl_var": { "type": "string", "enum": ["Temperature", "MaximumTemperature", "MinimumTemperature", "HumidityRatio", "MaximumHumidityRatio", "MinimumHumidityRatio", "MassFlowRate", "MaximumMassFlowRate", "MinimumMassFlowRate"], "description": "Control variable for humidity ratio setpoints. Defaults to MaximumHumidityRatio." }
+        "ctrl_var": { "type": "string", "enum": ["Temperature", "MaximumTemperature", "MinimumTemperature", "HumidityRatio", "MaximumHumidityRatio", "MinimumHumidityRatio", "MassFlowRate", "MaximumMassFlowRate", "MinimumMassFlowRate"], "description": "What of the node the manager sets. The default is Temperature with spm_sch_name and spm_temp, and MaximumHumidityRatio with spm_hr_kgpkg. A node can have a manager for each of several." }
       }
     },
 
@@ -2741,12 +2762,13 @@
       "unevaluatedProperties": false,
       "description": "Zone sizing inputs mapping to SizingZone.",
       "properties": {
-        "clg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone cooling design supply air temperature (F)" },
+        "clg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone cooling design supply air temperature (F). Sizes the zone in place of a temperature difference" },
         "clg_dsgn_sup_air_temp_c": { "type": "number" },
-        "htg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone heating design supply air temperature (F)" },
+        "htg_dsgn_sup_air_temp_f": { "type": "number", "description": "Zone heating design supply air temperature (F). Sizes the zone in place of a temperature difference" },
         "htg_dsgn_sup_air_temp_c": { "type": "number" },
         "clg_dsgn_sup_air_humidity_ratio_kgpkg": { "type": "number", "description": "Zone cooling design supply air humidity ratio (kg/kg)" },
         "htg_dsgn_sup_air_humidity_ratio_kgpkg": { "type": "number", "description": "Zone heating design supply air humidity ratio (kg/kg)" },
+        "clg_min_airflow_fraction": { "type": "number", "minimum": 0, "description": "Cooling minimum air flow, as a fraction of the zone's cooling design air flow. EnergyPlus uses it with the DesignDayWithLimit method" },
         "htg_max_airflow_fraction": { "type": "number", "description": "Heating maximum air flow fraction (0-1)" },
         "clg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Cooling design air flow method" },
         "htg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Heating design air flow method" },

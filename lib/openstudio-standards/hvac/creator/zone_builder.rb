@@ -648,7 +648,8 @@ module OpenstudioStandards
         nil
       end
 
-      # Apply SizingZone fields from the zone_sizing spec.
+      # Apply SizingZone fields from the zone_sizing spec. A design supply air temperature is also made the
+      # input the zone is sized with, in place of a temperature difference.
       #
       # @param zone [OpenStudio::Model::ThermalZone] the zone
       # @param sizing_spec [Hash] the zone_sizing spec
@@ -656,15 +657,22 @@ module OpenstudioStandards
       def self.apply_zone_sizing(zone, sizing_spec)
         sizing = zone.sizingZone
         cooling = Quantities.resolve(sizing_spec, 'clg_dsgn_sup_air_temp', :temperature)
-        checked(sizing).setZoneCoolingDesignSupplyAirTemperature(cooling) unless cooling.nil?
+        unless cooling.nil?
+          checked(sizing).setZoneCoolingDesignSupplyAirTemperatureInputMethod('SupplyAirTemperature')
+          checked(sizing).setZoneCoolingDesignSupplyAirTemperature(cooling)
+        end
         heating = Quantities.resolve(sizing_spec, 'htg_dsgn_sup_air_temp', :temperature)
-        checked(sizing).setZoneHeatingDesignSupplyAirTemperature(heating) unless heating.nil?
+        unless heating.nil?
+          checked(sizing).setZoneHeatingDesignSupplyAirTemperatureInputMethod('SupplyAirTemperature')
+          checked(sizing).setZoneHeatingDesignSupplyAirTemperature(heating)
+        end
         # *_kgpkg are the schema names; the unsuffixed names are the legacy composers', consulted only
         # when the schema name is absent.
         cooling_ratio = sizing_spec.fetch(:clg_dsgn_sup_air_humidity_ratio_kgpkg) { sizing_spec[:clg_dsgn_sup_air_humidity_ratio] }
         checked(sizing).setZoneCoolingDesignSupplyAirHumidityRatio(cooling_ratio) unless cooling_ratio.nil?
         heating_ratio = sizing_spec.fetch(:htg_dsgn_sup_air_humidity_ratio_kgpkg) { sizing_spec[:htg_dsgn_sup_air_humidity_ratio] }
         checked(sizing).setZoneHeatingDesignSupplyAirHumidityRatio(heating_ratio) unless heating_ratio.nil?
+        checked(sizing).setCoolingMinimumAirFlowFraction(sizing_spec[:clg_min_airflow_fraction]) if sizing_spec[:clg_min_airflow_fraction]
         checked(sizing).setHeatingMaximumAirFlowFraction(sizing_spec[:htg_max_airflow_fraction]) if sizing_spec[:htg_max_airflow_fraction]
         checked(sizing).setCoolingDesignAirFlowMethod(sizing_spec[:clg_dsgn_airflow_method]) if sizing_spec[:clg_dsgn_airflow_method]
         checked(sizing).setHeatingDesignAirFlowMethod(sizing_spec[:htg_dsgn_airflow_method]) if sizing_spec[:htg_dsgn_airflow_method]

@@ -19,12 +19,18 @@ module OpenstudioStandards
         'CoolingTowerSingleSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_single_speed(tower, spec) },
         'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) },
         'CoilHeatingWater' => ->(coil, spec, context) { ComponentFactory.change_coil_heating_water(coil, spec, context) },
+        'HeatExchangerAirToAirSensibleAndLatent' => ->(hx, spec, _context) { ComponentFactory.change_hx_air_to_air(hx, spec) },
         'FanVariableVolume' => ->(fan, spec, _context) { ComponentFactory.apply_fan_variable_volume(fan, spec) }
       }.freeze
 
       # The keys of a component spec that only a new component has: what it is called and where it is.
       NEW_COMPONENT_KEYS = %w[name metadata schedule_name preset role branch equipment_list_position
                               present_but_off condenser_type condenser_loop_name plant_loop_name].freeze
+
+      # Other keys that a component in the model cannot be changed with, by its type.
+      UNCHANGEABLE_KEYS = {
+        'HeatExchangerAirToAirSensibleAndLatent' => HX_EFFECTIVENESS_KEYS.values.flat_map(&:values).map(&:to_s) + ['eff_max_flow_frac']
+      }.freeze
 
       # The nominal capacity of the towers that OpenStudio has no autosize for.
       TOWER_CAPACITIES = { 'CoolingTowerSingleSpeed' => 'NominalCapacity', 'CoolingTowerTwoSpeed' => 'HighSpeedNominalCapacity' }.freeze
@@ -54,7 +60,7 @@ module OpenstudioStandards
       def self.changeable_keys(obj_type)
         return [] unless COMPONENT_CHANGERS.key?(obj_type.to_s)
 
-        (allowed_keys_for(obj_type.to_s) || []) - NEW_COMPONENT_KEYS - ['obj_type']
+        (allowed_keys_for(obj_type.to_s) || []) - NEW_COMPONENT_KEYS - UNCHANGEABLE_KEYS.fetch(obj_type.to_s, []) - ['obj_type']
       end
 
       # Change a component the model has as a spec says, leaving what the spec does not state.
