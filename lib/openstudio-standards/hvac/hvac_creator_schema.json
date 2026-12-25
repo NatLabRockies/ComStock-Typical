@@ -531,6 +531,7 @@
       "properties": {
         "des_supply_airflow_cfm": { "type": "number", "description": "Design supply air flow rate (CFM)" },
         "des_supply_airflow_m3s": { "type": "number" },
+        "des_return_airflow_frac": { "type": "number", "minimum": 0, "maximum": 1, "description": "Return air flow as a fraction of the supply air flow (0-1) at design conditions. Less than 1 where air leaves the zones another way, as by leakage out of a building that a dedicated outdoor air system keeps under pressure" },
         "des_outdoor_airflow_cfm": { "type": "number", "description": "Design outdoor air flow rate (CFM)" },
         "des_outdoor_airflow_m3s": { "type": "number" },
         "des_cool_sat_f": { "type": "number", "description": "Central cooling design supply air temperature (F)" },
@@ -744,6 +745,18 @@
     "vrfSystem": {
       "type": "object",
       "required": ["name"],
+      "dependentRequired": {
+        "cooling_cap_ft_boundary": ["cooling_cap_ft", "cooling_cap_ft_high"],
+        "cooling_cap_ft_high": ["cooling_cap_ft", "cooling_cap_ft_boundary"],
+        "cooling_eir_ft_boundary": ["cooling_eir_ft", "cooling_eir_ft_high"],
+        "cooling_eir_ft_high": ["cooling_eir_ft", "cooling_eir_ft_boundary"],
+        "cooling_eir_fplr_high": ["cooling_eir_fplr"],
+        "heating_cap_ft_boundary": ["heating_cap_ft", "heating_cap_ft_high"],
+        "heating_cap_ft_high": ["heating_cap_ft", "heating_cap_ft_boundary"],
+        "heating_eir_ft_boundary": ["heating_eir_ft", "heating_eir_ft_high"],
+        "heating_eir_ft_high": ["heating_eir_ft", "heating_eir_ft_boundary"],
+        "heating_eir_fplr_high": ["heating_eir_fplr"]
+      },
       "unevaluatedProperties": false,
       "properties": {
         "name": { "type": "string" },
@@ -765,7 +778,55 @@
         "min_oa_temp_heating_c": { "type": "number" },
         "min_oa_temp_hr_f": { "type": "number", "description": "Minimum outdoor temperature in heat recovery mode (F)" },
         "min_oa_temp_hr_c": { "type": "number" },
-        "curve_type": { "type": "string", "description": "Packaged preset of the condensing unit (components/data/vrf_presets.json): its curves, rated COPs, temperature limits and piping lengths. default (also named Daikin: a Daikin REYQ 120), Daikin TRACE REYQ, WC_Daikin (a water-cooled unit's curves), or OS default for the curves OpenStudio constructs. Default default; another name falls back to default with a warning" }
+        "max_oa_temp_cooling_f": { "type": "number", "description": "Maximum outdoor temperature in cooling mode (F)" },
+        "max_oa_temp_cooling_c": { "type": "number" },
+        "max_oa_temp_heating_f": { "type": "number", "description": "Maximum outdoor temperature in heating mode (F)" },
+        "max_oa_temp_heating_c": { "type": "number" },
+        "max_oa_temp_hr_f": { "type": "number", "description": "Maximum outdoor temperature in heat recovery mode (F)" },
+        "max_oa_temp_hr_c": { "type": "number" },
+        "min_plr": { "type": "number", "minimum": 0, "maximum": 1, "description": "Part load ratio below which the compressor cycles" },
+        "equivalent_pipe_length_ft": { "type": "number", "minimum": 0, "description": "Equivalent length of the refrigerant pipe to the farthest terminal, which the cooling and the heating capacity are corrected for (ft)" },
+        "equivalent_pipe_length_m": { "type": "number", "minimum": 0 },
+        "vertical_pipe_height_ft": { "type": "number", "description": "Height the capacity is corrected for: how far the highest terminal is above the outdoor unit, less how far the lowest one is below it. Negative for a unit above its terminals (ft)" },
+        "vertical_pipe_height_m": { "type": "number" },
+        "heat_recovery_transition": {
+          "type": "object",
+          "unevaluatedProperties": false,
+          "description": "The time after the unit changes to or from heat recovery: what it starts with, over what it has in steady state, and the time constant it gets there with",
+          "properties": {
+            "cooling_cap_fraction": { "type": "number", "minimum": 0, "description": "Cooling capacity to start with, over that in steady state" },
+            "cooling_cap_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the cooling capacity (h)" },
+            "cooling_energy_fraction": { "type": "number", "minimum": 0, "description": "Cooling energy use to start with, over that in steady state" },
+            "cooling_energy_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the cooling energy use (h)" },
+            "heating_cap_fraction": { "type": "number", "minimum": 0, "description": "Heating capacity to start with, over that in steady state" },
+            "heating_cap_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the heating capacity (h)" },
+            "heating_energy_fraction": { "type": "number", "minimum": 0, "description": "Heating energy use to start with, over that in steady state" },
+            "heating_energy_time_constant_hr": { "type": "number", "minimum": 0, "description": "Time constant of the heating energy use (h)" }
+          }
+        },
+        "heating_curve_oa_temp_type": { "type": "string", "enum": ["DryBulbTemperature", "WetBulbTemperature"], "description": "Outdoor temperature the heating curves of temperature are functions of" },
+        "cooling_cap_ft": { "$ref": "#/$defs/curveRef", "description": "Cooling capacity ratio as a function of the indoor wet-bulb and the outdoor dry-bulb temperature (C). Given alone it is for all outdoor temperatures, and the preset's cooling_cap_ft_boundary and _high are removed; with those two it is for the low ones" },
+        "cooling_cap_ft_boundary": { "$ref": "#/$defs/curveRef", "description": "Outdoor temperature at which cooling_cap_ft_high takes over from cooling_cap_ft, as a function of the indoor temperature (C). Needs the other two" },
+        "cooling_cap_ft_high": { "$ref": "#/$defs/curveRef", "description": "Cooling capacity ratio as a function of temperature above the boundary. Needs the other two" },
+        "cooling_eir_ft": { "$ref": "#/$defs/curveRef", "description": "Cooling energy input ratio as a function of the indoor wet-bulb and the outdoor dry-bulb temperature (C). Given alone it is for all outdoor temperatures, and the preset's cooling_eir_ft_boundary and _high are removed; with those two it is for the low ones" },
+        "cooling_eir_ft_boundary": { "$ref": "#/$defs/curveRef", "description": "Outdoor temperature at which cooling_eir_ft_high takes over from cooling_eir_ft, as a function of the indoor temperature (C). Needs the other two" },
+        "cooling_eir_ft_high": { "$ref": "#/$defs/curveRef", "description": "Cooling energy input ratio as a function of temperature above the boundary. Needs the other two" },
+        "cooling_eir_fplr": { "$ref": "#/$defs/curveRef", "description": "Cooling energy input ratio as a function of part load ratio. Given alone, the preset's cooling_eir_fplr_high is removed; with it, it is for part load ratios up to 1" },
+        "cooling_eir_fplr_high": { "$ref": "#/$defs/curveRef", "description": "Cooling energy input ratio as a function of a part load ratio above 1. Needs cooling_eir_fplr" },
+        "cooling_cap_fcr": { "$ref": "#/$defs/curveRef", "description": "Correction of the cooling capacity as a function of the combination ratio, the capacity of the terminals over that of the unit" },
+        "cooling_plf_fplr": { "$ref": "#/$defs/curveRef", "description": "Part load fraction in cooling as a function of the part load ratio, while the compressor cycles" },
+        "heating_cap_ft": { "$ref": "#/$defs/curveRef", "description": "Heating capacity ratio as a function of the indoor dry-bulb and the outdoor temperature (C). Given alone it is for all outdoor temperatures, and the preset's heating_cap_ft_boundary and _high are removed; with those two it is for the low ones" },
+        "heating_cap_ft_boundary": { "$ref": "#/$defs/curveRef", "description": "Outdoor temperature at which heating_cap_ft_high takes over from heating_cap_ft, as a function of the indoor temperature (C). Needs the other two" },
+        "heating_cap_ft_high": { "$ref": "#/$defs/curveRef", "description": "Heating capacity ratio as a function of temperature above the boundary. Needs the other two" },
+        "heating_eir_ft": { "$ref": "#/$defs/curveRef", "description": "Heating energy input ratio as a function of the indoor dry-bulb and the outdoor temperature (C). Given alone it is for all outdoor temperatures, and the preset's heating_eir_ft_boundary and _high are removed; with those two it is for the low ones" },
+        "heating_eir_ft_boundary": { "$ref": "#/$defs/curveRef", "description": "Outdoor temperature at which heating_eir_ft_high takes over from heating_eir_ft, as a function of the indoor temperature (C). Needs the other two" },
+        "heating_eir_ft_high": { "$ref": "#/$defs/curveRef", "description": "Heating energy input ratio as a function of temperature above the boundary. Needs the other two" },
+        "heating_eir_fplr": { "$ref": "#/$defs/curveRef", "description": "Heating energy input ratio as a function of part load ratio. Given alone, the preset's heating_eir_fplr_high is removed; with it, it is for part load ratios up to 1" },
+        "heating_eir_fplr_high": { "$ref": "#/$defs/curveRef", "description": "Heating energy input ratio as a function of a part load ratio above 1. Needs heating_eir_fplr" },
+        "heating_cap_fcr": { "$ref": "#/$defs/curveRef", "description": "Correction of the heating capacity as a function of the combination ratio, the capacity of the terminals over that of the unit" },
+        "heating_plf_fplr": { "$ref": "#/$defs/curveRef", "description": "Part load fraction in heating as a function of the part load ratio, while the compressor cycles" },
+        "defrost_eir_ft": { "$ref": "#/$defs/curveRef", "description": "Energy input ratio of a reverse cycle defrost as a function of the indoor wet-bulb and the outdoor dry-bulb temperature (C)" },
+        "curve_type": { "type": "string", "description": "Packaged preset of the condensing unit (components/data/vrf_presets.json): its curves, rated COPs, temperature limits and piping lengths. default (also named Daikin: a Daikin REYQ 120), Daikin TRACE REYQ, WC_Daikin (a water-cooled unit's curves), or OS default for the curves OpenStudio constructs. Default default; another name falls back to default with a warning. The curve keys of the spec apply on top" }
       }
     },
 
@@ -1038,7 +1099,7 @@
                   "properties": { "obj_type": { "enum": ["BoilerHotWater", "ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "CoilHeatingWater", "HeatExchangerAirToAirSensibleAndLatent", "FanVariableVolume"] } },
                   "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }, { "required": ["plant_loop_name"] }] },
                   "if": { "properties": { "obj_type": { "const": "HeatExchangerAirToAirSensibleAndLatent" } } },
-                  "then": { "not": { "anyOf": [{ "required": ["sens_eff_cool_100"] }, { "required": ["sens_eff_heat_100"] }, { "required": ["sens_eff_cool_75"] }, { "required": ["sens_eff_heat_75"] }, { "required": ["lat_eff_cool_100"] }, { "required": ["lat_eff_heat_100"] }, { "required": ["lat_eff_cool_75"] }, { "required": ["lat_eff_heat_75"] }, { "required": ["eff_max_flow_frac"] }] } }
+                  "then": { "not": { "anyOf": [{ "required": ["sens_eff_cool_100"] }, { "required": ["sens_eff_heat_100"] }, { "required": ["sens_eff_cool_75"] }, { "required": ["sens_eff_heat_75"] }, { "required": ["lat_eff_cool_100"] }, { "required": ["lat_eff_heat_100"] }, { "required": ["lat_eff_cool_75"] }, { "required": ["lat_eff_heat_75"] }, { "required": ["sens_eff_cool_ff"] }, { "required": ["sens_eff_heat_ff"] }, { "required": ["lat_eff_cool_ff"] }, { "required": ["lat_eff_heat_ff"] }, { "required": ["eff_max_flow_frac"] }] } }
                 }
               }
             },
@@ -1546,6 +1607,10 @@
         "lat_eff_heat_100": { "type": "number" },
         "lat_eff_cool_75": { "type": "number" },
         "lat_eff_heat_75": { "type": "number" },
+        "sens_eff_cool_ff": { "$ref": "#/$defs/curveRef", "description": "Sensible effectiveness in cooling over that at 100% air flow, as a function of air flow fraction. In place of sens_eff_cool_75; needs sens_eff_cool_100 and hx_type" },
+        "sens_eff_heat_ff": { "$ref": "#/$defs/curveRef", "description": "Sensible effectiveness in heating over that at 100% air flow, as a function of air flow fraction" },
+        "lat_eff_cool_ff": { "$ref": "#/$defs/curveRef", "description": "Latent effectiveness in cooling over that at 100% air flow, as a function of air flow fraction" },
+        "lat_eff_heat_ff": { "$ref": "#/$defs/curveRef", "description": "Latent effectiveness in heating over that at 100% air flow, as a function of air flow fraction" },
         "eff_max_flow_frac": { "type": "number", "minimum": 1, "description": "Fraction of the nominal air flow above which the effectiveness stays what it is there. By default it goes on along the line through the values at 75% and 100% air flow, up to 10 times the nominal air flow, and can fall to zero. EnergyPlus divides the air flow by the part load ratio of a cycling fan, so a heat exchanger can see many times its nominal air flow" },
         "nom_elec_power_w": { "type": "number", "description": "Nominal electric power (W)" }
       }
@@ -1947,6 +2012,7 @@
         "op_mode_sch_name": { "type": "string", "description": "Supply air fan operating mode schedule name" },
         "no_ventilation": { "type": "boolean", "description": "Zero the outdoor air flow rates" },
         "fan": { "type": "object", "unevaluatedProperties": false, "description": "Overrides for the terminal's built-in supply fan", "properties": { "name": { "type": "string" }, "pressure_rise_pa": { "type": "number" }, "pressure_rise_inh2o": { "type": "number" }, "motor_eff": { "type": "number", "description": "Motor efficiency (0-1)" }, "fan_total_eff": { "type": "number", "description": "Fan total efficiency (0-1)" } } },
+        "supplemental_heating_coil": { "$ref": "#/$defs/subComponent", "description": "Coil that heats what the terminal's heating coil cannot, downstream of it" },
         "heating_only": { "type": "boolean", "description": "Leave out the cooling coil. Not with a cooling capacity or cooling_only" },
         "cooling_only": { "type": "boolean", "description": "Leave out the heating coil. Not with heating_cap or heating_only" }
       }

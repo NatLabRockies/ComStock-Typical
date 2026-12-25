@@ -303,6 +303,26 @@ class TestHVACCreatorEquipmentKeysTakeEffect < Minitest::Test
     assert_in_delta(15_000.0, value(heating.ratedHeatingPowerConsumption), 1e-6)
   end
 
+  def test_air_to_air_heat_exchanger_takes_curves_of_air_flow
+    table = { type: 'TableLookup', name: 'Eff of Flow', independent_variables: [{ values: [0.5, 1.0], min: 0.0, max: 1.0, extrapolation: 'Linear' }],
+              output_values: [1.2, 1.0], min_out: 0.0, max_out: 2.0 }
+    wheel = { obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: 'HX', hx_type: 'Rotary', sens_eff_heat_100: 0.8, sens_eff_heat_ff: table,
+              lat_eff_heat_100: 0.6, lat_eff_heat_75: 0.65 }
+    hx = build(wheel).to_HeatExchangerAirToAirSensibleAndLatent.get
+    assert_equal('Eff of Flow', hx.sensibleEffectivenessofHeatingAirFlowCurve.get.nameString)
+    assert_equal([1.2, 1.0], hx.sensibleEffectivenessofHeatingAirFlowCurve.get.to_TableLookup.get.outputValues.to_a)
+    assert_in_delta(0.8, hx.sensibleEffectivenessat100HeatingAirFlow, 1e-9)
+    # the others are as without the curve
+    assert_equal([0.65, 0.6], hx.latentEffectivenessofHeatingAirFlowCurve.get.to_TableLookup.get.outputValues.to_a)
+    refute(hx.sensibleEffectivenessofCoolingAirFlowCurve.is_initialized)
+    assert_equal(2, hx.model.getTableLookups.size)
+    { { sens_eff_heat_100: nil } => /'sens_eff_heat_ff' needs 'sens_eff_heat_100'/, { sens_eff_heat_75: 0.8 } => /or 'sens_eff_heat_75', not both/,
+      { eff_max_flow_frac: 1.0 } => /'eff_max_flow_frac' does not go with it/ }.each do |change, message|
+      error = assert_raises(ArgumentError) { build(wheel.merge(change)) }
+      assert_match(message, error.message)
+    end
+  end
+
   def test_air_to_air_heat_exchanger_takes_its_nominal_electric_power
     hx = build({ obj_type: 'HeatExchangerAirToAirSensibleAndLatent', name: 'HX', nom_elec_power_w: 250.0 }).to_HeatExchangerAirToAirSensibleAndLatent.get
     assert_in_delta(250.0, hx.nominalElectricPower, 1e-9)

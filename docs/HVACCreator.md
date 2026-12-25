@@ -1069,6 +1069,18 @@ A variable-speed set holds the curves of a unit with a given number of speeds, s
 (also `Daikin`), `Daikin TRACE REYQ` and `WC_Daikin`, the last two with one curve of temperature
 for the whole operating range and so no boundary or high-temperature curves.
 
+The curves of a VRF condensing unit can also be given one by one in `vrf_info`: `cooling_cap_ft` and
+`cooling_eir_ft` of temperature, `cooling_eir_fplr` of part load ratio, `cooling_cap_fcr` of the
+combination ratio, `cooling_plf_fplr` for cycling, the same for heating, and `defrost_eir_ft`. A
+unit's data have either one curve for all outdoor temperatures, or one for low and one for high
+ones with a boundary curve that tells where the second takes over. `cooling_cap_ft` alone is the
+former, and removes the preset's other two; `cooling_cap_ft_boundary` and `cooling_cap_ft_high` go
+with it for the latter, and are refused without it. The same goes for `cooling_eir_fplr` and
+`cooling_eir_fplr_high`, for part load ratios above 1. The operating limits (`min_oa_temp_*`,
+`max_oa_temp_*`, `min_plr`), what happens at a change to heat recovery (`heat_recovery_transition`)
+and the size of the refrigerant pipes (`equivalent_pipe_length_*`, and `vertical_pipe_height_*`, which
+is negative for a unit above its terminals) have keys as well. A terminal takes a `supplemental_heating_coil`.
+
 Not every set is packaged: a type may have an empty `sets` object in `curve_sets.json`, to which
 sets can be added. A `curve_type` the data does not hold for the component's type logs a warning
 and the component keeps its default curves, the constructor's or a preset's (a strict build
@@ -1102,7 +1114,8 @@ The effectiveness of a heat exchanger is given at 75% and 100% of its nominal ai
 the line through them at other air flows. EnergyPlus divides the air flow by the part load ratio of a
 cycling fan, so a heat exchanger can see many times its nominal air flow. Where the effectiveness then falls
 to zero, EnergyPlus stops it. `"eff_max_flow_frac": 1` keeps the effectiveness above the nominal air flow at
-the one given for it.
+the one given for it. For other data, `sens_eff_heat_ff` and its like take a curve or table of the
+effectiveness over that at 100% air flow, in place of the value at 75%.
 
 A unitary system with a multispeed DX coil runs its fan at the full air flow when there is no load,
 whatever its `no_load_cfm`, because EnergyPlus reads the ratio of a UnitarySystemPerformance:Multispeed
