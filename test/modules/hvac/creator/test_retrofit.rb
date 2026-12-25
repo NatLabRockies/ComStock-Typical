@@ -790,6 +790,68 @@ class TestHVACCreatorRetrofit < Minitest::Test
                  refused(change({ what: 'component', type: 'CoilHeatingWater' }, { obj_type: 'CoilHeatingWater', ewt_c: 71.0, plant_loop_name: 'X' }), strict: false))
   end
 
+  # EnergyPlus reads the capacity of a coil or its flow and UA, as the performance input method says
+  def test_change_a_hot_water_coil_between_capacity_and_flow
+    vav
+    coil = @model.getCoilHeatingWaters.first
+    coils = { what: 'component', type: 'CoilHeatingWater', name: coil.nameString }
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', capacity_w: 9000.0 }))
+    assert_equal(['NominalCapacity', 9000.0], [coil.performanceInputMethod, coil.ratedCapacity.get])
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', ewt_c: 71.0 }))
+    assert_equal('NominalCapacity', coil.performanceInputMethod, 'what is not stated stays')
+
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', water_flow_m3s: 0.0004, ua_si: 320.0 }))
+    HVAC::StatedValues.restore(coil)
+    assert_equal('UFactorTimesAreaAndDesignWaterFlowRate', coil.performanceInputMethod)
+    assert_equal([0.0004, 320.0], [coil.maximumWaterFlowRate.get, coil.uFactorTimesAreaValue.get])
+    assert(coil.isRatedCapacityAutosized)
+    assert_empty(HVAC::StatedValues.of(coil).keys & %w[setRatedCapacity setPerformanceInputMethod])
+
+    retrofit(change(coils, { obj_type: 'CoilHeatingWater', capacity_w: 8000.0 }))
+    assert_equal(['NominalCapacity', 8000.0], [coil.performanceInputMethod, coil.ratedCapacity.get])
+    assert_match(/takes capacity or ua, not both/, refused(change(coils, { obj_type: 'CoilHeatingWater', capacity_w: 8000.0, ua_si: 320.0 })))
+  end
+
+  # EnergyPlus cannot size a tower that is given by its nominal capacity
+  def test_change_with_autosize_leaves_a_tower_no_nominal_capacity
+    vav
+    { 'CoolingTowerSingleSpeed' => 'nominalCapacity', 'CoolingTowerTwoSpeed' => 'highSpeedNominalCapacity' }.each do |type, capacity|
+      tower = OpenStudio::Model.const_get(type).new(@model)
+      plant('condenser_water').addSupplyBranchForComponent(tower)
+      assert(tower.setPerformanceInputMethod('NominalCapacity'))
+      assert(tower.public_send("set#{capacity[0].upcase}#{capacity[1..]}", 50_000.0))
+      towers = { what: 'component', type: type }
+
+      retrofit(change(towers, { obj_type: type, num_cells: 2 }))
+      assert_in_delta(50_000.0, tower.public_send(capacity).get, 1.0e-6, 'without autosize the capacity stays')
+      retrofit(change(towers, { obj_type: type, num_cells: 3 }, autosize: true))
+      assert_match(/UFactorTimesAreaAndDesignWaterFlowRate, +!- Performance Input Method/, tower.to_s)
+      assert(tower.public_send(capacity).empty?, type)
+      assert(tower.isDesignWaterFlowRateAutosized)
+    end
+  end
+
+  # a spec that takes back what an earlier one stated ends the record of it
+  def test_a_value_a_later_spec_takes_back_is_not_put_back
+    vav
+    boiler = existing_boiler
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'Condensing' }))
+    assert_equal(['EnteringBoiler'], HVAC::StatedValues.of(boiler)['setEfficiencyCurveTemperatureEvaluationVariable'])
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', type: 'HotWater' }))
+    HVAC::StatedValues.restore(boiler)
+    assert_equal('LeavingBoiler', boiler.efficiencyCurveTemperatureEvaluationVariable.get)
+  end
+
+  def test_a_size_an_earlier_entry_of_the_spec_stated_is_not_put_back
+    vav
+    boiler = existing_boiler
+    retrofit(change(BOILERS, { obj_type: 'BoilerHotWater', capacity_w: 80_000.0, sizing_factor: 1.2 }),
+             change(BOILERS, { obj_type: 'BoilerHotWater', eff: 0.9 }, autosize: true))
+    assert_equal({ 'setSizingFactor' => [1.2], 'setNominalThermalEfficiency' => [0.9] }, HVAC::StatedValues.of(boiler))
+    HVAC::StatedValues.restore(boiler)
+    assert(boiler.isNominalCapacityAutosized)
+  end
+
   # a coil that is changed is on its loop, so its settings need not name it, and a new one's have to
   def test_schema_of_the_changes_of_boilers_and_coils
     skip('json_schemer is not installed') if HVAC::Validation.schema_errors({}).nil?

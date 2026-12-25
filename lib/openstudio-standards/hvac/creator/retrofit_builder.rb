@@ -368,16 +368,10 @@ module OpenstudioStandards
           # a curve of set is one curve, which all of them have
           @context.sharing_curves do
             @found.each do |component|
-              autosize(component) if @entry[:autosize]
+              ComponentFactory.autosize(component) if @entry[:autosize]
               ComponentFactory.change(component, @entry[:set], @context)
             end
           end
-        end
-
-        # Autosize the sizes of a component, those an earlier spec stated too.
-        def autosize(component)
-          component.autosize
-          StatedValues.forget(component, component.methods.filter_map { |method| method[/\Aautosize([A-Z]\w*)\z/, 1] }.map { |size| "set#{size}" })
         end
 
         # ---- remove ----

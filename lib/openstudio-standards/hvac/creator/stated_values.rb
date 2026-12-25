@@ -30,9 +30,9 @@ module OpenstudioStandards
         end
 
         # @param object [OpenStudio::Model::ModelObject] the object
-        # @return [Hash] its record so far
+        # @return [Hash] its record so far, with the setters whose earlier record has +ended+
         def entry(object)
-          @entries[object.handle.to_s] ||= { 'built' => false, 'values' => {} }
+          @entries[object.handle.to_s] ||= { 'built' => false, 'values' => {}, 'ended' => [] }
         end
 
         # Write the records to the objects that are still in the model, on top of any they carry.
@@ -46,12 +46,13 @@ module OpenstudioStandards
             object = model.getModelObject(OpenStudio.toUUID(handle))
             next unless object.is_initialized
 
+            ended = entry['ended']
             entry = StatedValues.changed(object.get, entry, starting_values)
-            next if entry['values'].empty? && !entry['built']
-
             earlier = StatedValues.record(object.get) || { 'built' => false, 'values' => {} }
-            merged = { 'built' => earlier['built'] || entry['built'], 'values' => earlier['values'].merge(entry['values']) }
-            CheckedSetters.checked(object.get.additionalProperties, stated: false).setFeature(FEATURE, JSON.generate(merged))
+            next if entry['values'].empty? && !entry['built'] && (earlier['values'].keys & ended).empty?
+
+            StatedValues.write_record(object.get, 'built' => earlier['built'] || entry['built'],
+                                                  'values' => earlier['values'].except(*ended).merge(entry['values']))
           end
           nil
         end
@@ -94,14 +95,15 @@ module OpenstudioStandards
       def self.note(object, call, args, stated: true)
         return if @recorder.nil? || !call.to_s.match?(/\A(?:set|reset)[A-Z]/) || !recorded_type?(object)
 
-        values = @recorder.entry(object)['values']
-        values.delete(call.to_s)
+        entry = @recorder.entry(object)
+        entry['values'].delete(call.to_s)
+        entry['ended'] |= [call.to_s]
         return if !stated || @in_defaults
 
         packed = args.map { |arg| pack(arg) }
         return if packed.include?(nil)
 
-        values[call.to_s] = { 'on' => object.class.name.split('::').last, 'args' => packed }
+        entry['values'][call.to_s] = { 'on' => object.class.name.split('::').last, 'args' => packed }
         nil
       end
 
@@ -141,19 +143,32 @@ module OpenstudioStandards
         (record(object) || {})['built'] == true
       end
 
-      # Drop an object's record, so that a standard applied to it later replaces its values.
+      # Drop an object's record, so that a standard applied to it later replaces its values. While a spec
+      # is built, given setters are dropped from what the spec has stated so far too.
       #
       # @param object [OpenStudio::Model::ModelObject] the object
       # @param setters [Array<String>, nil] drop the values of these setters only; nil drops the whole record
       # @return [void]
       def self.forget(object, setters = nil)
+        unless @recorder.nil? || setters.nil?
+          stated = @recorder.entry(object)
+          stated['values'] = stated['values'].except(*setters)
+        end
         entry = record(object)
         return nil if entry.nil?
 
-        if setters.nil?
+        write_record(object, setters.nil? ? { 'built' => false, 'values' => {} } : entry.merge('values' => entry['values'].except(*setters)))
+      end
+
+      # Give an object its record, or none when there is nothing to record.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the object
+      # @param entry [Hash] 'built' and 'values'
+      # @return [void]
+      def self.write_record(object, entry)
+        if entry['values'].empty? && !entry['built']
           object.additionalProperties.resetFeature(FEATURE)
         else
-          entry['values'] = entry['values'].except(*setters)
           CheckedSetters.checked(object.additionalProperties, stated: false).setFeature(FEATURE, JSON.generate(entry))
         end
         nil

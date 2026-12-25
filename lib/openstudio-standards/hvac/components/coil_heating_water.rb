@@ -34,6 +34,7 @@ module OpenstudioStandards
         capacity = Quantities.resolve(spec, 'capacity', :capacity)
         ua = spec[:ua_si] || (spec[:ua_ip] && OpenStudio.convert(spec[:ua_ip], 'Btu/hr*R', 'W/K').get)
         checked(coil).setUFactorTimesAreaValue(ua) if ua
+        use_heating_coil_flow_and_ua(coil) if (water_flow || ua) && capacity.nil?
         apply_heating_coil_water_capacity(coil, capacity, water_flow, ua) unless capacity.nil?
         coil
       end
@@ -56,6 +57,21 @@ module OpenstudioStandards
 
         checked(controller.get).setControllerConvergenceTolerance(tolerance)
         coil
+      end
+
+      # Have EnergyPlus read the UA and the water flow of a coil, as it does those of a new one. A coil
+      # that was given by its capacity ignores both until its performance input method says so; its
+      # capacity is then no longer read, nor a value a standard has to keep.
+      #
+      # @param coil [OpenStudio::Model::CoilHeatingWater] the coil
+      # @return [void]
+      def self.use_heating_coil_flow_and_ua(coil)
+        return if coil.performanceInputMethod != 'NominalCapacity'
+
+        checked(coil, stated: false).setPerformanceInputMethod('UFactorTimesAreaAndDesignWaterFlowRate')
+        coil.autosizeRatedCapacity
+        StatedValues.forget(coil, ['setRatedCapacity'])
+        nil
       end
 
       # Give a hot-water coil its capacity. EnergyPlus reads the rated capacity only under the

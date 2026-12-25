@@ -25,6 +25,27 @@ module OpenstudioStandards
       NEW_COMPONENT_KEYS = %w[name metadata schedule_name preset role branch equipment_list_position
                               present_but_off condenser_type condenser_loop_name plant_loop_name].freeze
 
+      # The nominal capacity of the towers that OpenStudio has no autosize for.
+      TOWER_CAPACITIES = { 'CoolingTowerSingleSpeed' => 'NominalCapacity', 'CoolingTowerTwoSpeed' => 'HighSpeedNominalCapacity' }.freeze
+
+      # Autosize every size a component has, and drop those a spec stated from its record.
+      #
+      # EnergyPlus cannot size a cooling tower that is given by its nominal capacity. Such a tower goes
+      # back to the input method of a new one, whose air flow and UA are sized.
+      #
+      # @param object [OpenStudio::Model::ModelObject] the component, as its own class
+      # @return [OpenStudio::Model::ModelObject] the component
+      def self.autosize(object)
+        object.autosize
+        capacity = TOWER_CAPACITIES[SystemRoles.type(object)]
+        unless capacity.nil?
+          checked(object, 'autosize', stated: false).setPerformanceInputMethod('UFactorTimesAreaAndDesignWaterFlowRate')
+          object.public_send("reset#{capacity}")
+        end
+        StatedValues.forget(object, object.methods.filter_map { |method| method[/\Aautosize([A-Z]\w*)\z/, 1] }.map { |size| "set#{size}" })
+        object
+      end
+
       # The keys a component of the model can be changed with.
       #
       # @param obj_type [String] the OpenStudio class name

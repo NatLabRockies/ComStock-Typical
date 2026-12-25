@@ -935,8 +935,11 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
   coils can be changed; another type is an error that says to replace it. A key that says what a component
   is called or where it is (`name`, `condenser_loop_name`, `plant_loop_name`) is refused.
 - **Sizes.** A component keeps the sizes it has. `"autosize": true` beside `set` autosizes them all first,
-  so that the next sizing run finds each size `set` does not state. A size an earlier spec stated is then
-  no longer kept by a standard.
+  so that the next sizing run finds each size `set` does not state. A size an earlier spec or entry
+  stated is then no longer kept by a standard. EnergyPlus cannot size a cooling tower that is given by
+  its nominal capacity, so a single or two speed tower goes back to the air flow and the UA a new one has.
+  A hot water coil is given by its capacity, or by its water flow and UA: stating either kind on a coil
+  that has the other changes which one EnergyPlus reads.
 - **Curves.** A curve in `set` (`eff_curve` of a boiler, `eir_ft` of a chiller) is made once, and all the
   components that are changed have it.
 - **Spaces.** `outdoor_air` is the outdoor air a space is to have (DesignSpecificationOutdoorAir). Spaces
