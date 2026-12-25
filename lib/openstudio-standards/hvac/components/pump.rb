@@ -193,9 +193,13 @@ module OpenstudioStandards
       # @param pump [OpenStudio::Model::PumpVariableSpeed] the pump, new or already in the model
       # @param spec [Hash] a PumpVariableSpeed spec
       # @return [OpenStudio::Model::PumpVariableSpeed] the pump
+      # @raise [ArgumentError] when its minimum flow is above its rated flow, or its control type has no curve
       def self.apply_pump_variable_speed(pump, spec)
         apply_pump_common(pump, spec)
         minimum = Quantities.resolve(spec, 'min_flow', :water_flow)
+        rated = Quantities.resolve(spec, 'pump_flow', :water_flow)
+        raise ArgumentError, "pump '#{spec[:name]}': min_flow #{minimum} m3/s is more than its pump_flow #{rated} m3/s" if minimum && rated && minimum > rated
+
         checked(pump).setMinimumFlowRate(minimum) unless minimum.nil?
         if spec[:plr_coeffs]
           set_pump_plr_coefficients(pump, spec[:plr_coeffs])

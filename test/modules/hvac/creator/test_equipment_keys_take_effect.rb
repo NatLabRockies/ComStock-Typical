@@ -282,6 +282,18 @@ class TestHVACCreatorEquipmentKeysTakeEffect < Minitest::Test
     assert_equal([[-8.5, 1.5], [-4.0, 3.25], [1.0, 6.75]], ghx.gFunctions.map { |pair| [pair.lnValue, pair.gValue] })
     error = assert_raises(ArgumentError) { build({ obj_type: 'GroundHeatExchangerVertical', name: 'Bad', g_functions: [[-8.5]] }) }
     assert_match(/ground heat exchanger 'Bad': g_functions has \[-8.5\], which is not a pair/, error.message)
+    error = assert_raises(ArgumentError) { build({ obj_type: 'GroundHeatExchangerVertical', name: 'Bad', g_functions: [] }) }
+    assert_match(/ground heat exchanger 'Bad': g_functions is empty/, error.message)
+    build({ obj_type: 'GroundHeatExchangerVertical', name: 'Full', g_functions: (1..100).map { |i| [i, 1.0] } })
+    error = assert_raises(ArgumentError) { build({ obj_type: 'GroundHeatExchangerVertical', name: 'Bad', g_functions: (1..101).map { |i| [i, 1.0] } }) }
+    assert_match(/ground heat exchanger 'Bad': g_functions has 101 pairs, and OpenStudio takes no more than 100/, error.message)
+  end
+
+  def test_pump_minimum_flow_above_its_rated_flow_is_refused
+    build({ obj_type: 'PumpVariableSpeed', name: 'Same', pump_flow_m3s: 0.01, min_flow_m3s: 0.01 })
+    build({ obj_type: 'PumpVariableSpeed', name: 'Autosized', min_flow_m3s: 0.01 })
+    error = assert_raises(ArgumentError) { build({ obj_type: 'PumpVariableSpeed', name: 'Bad', pump_flow_m3s: 0.01, min_flow_m3s: 0.02 }) }
+    assert_match(%r{pump 'Bad': min_flow 0.02 m3/s is more than its pump_flow 0.01 m3/s}, error.message)
   end
 
   def test_water_to_water_heat_pump_takes_its_rated_power

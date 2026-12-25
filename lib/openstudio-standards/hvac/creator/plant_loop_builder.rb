@@ -330,9 +330,11 @@ module OpenstudioStandards
       def self.place_series_on_node(components, node)
         return if components.empty?
 
-        checked(components.first).addToNode(node)
-        components.each_cons(2) do |upstream, downstream|
-          checked(downstream).addToNode(upstream.outletModelObject.get.to_Node.get)
+        keeping_fluid(node.plantLoop.get) do
+          checked(components.first).addToNode(node)
+          components.each_cons(2) do |upstream, downstream|
+            checked(downstream).addToNode(upstream.outletModelObject.get.to_Node.get)
+          end
         end
         nil
       end

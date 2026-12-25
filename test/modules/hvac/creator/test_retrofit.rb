@@ -745,6 +745,67 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(['PropyleneGlycol', 20], [ground_loop.fluidType, ground_loop.glycolConcentration])
   end
 
+  def test_ground_heat_exchanger_added_to_a_main_leaves_the_fluid
+    %i[supply_inlet_components supply_outlet_components].each do |place|
+      @model = OpenStudio::Model::Model.new
+      loop = OpenStudio::Model::PlantLoop.new(@model)
+      loop.setName('Ground Loop')
+      loop.setFluidType('PropyleneGlycol')
+      loop.setGlycolConcentration(20)
+      HVAC.apply_hvac(@model, { retrofit_info: [{ operation: 'add_to', select: { what: 'plant_loop', name: 'Ground Loop' },
+                                                  place => [{ obj_type: 'GroundHeatExchangerVertical', name: 'Borefield' }] }] }, strict: true)
+      assert_equal(1, @model.getGroundHeatExchangerVerticals.count { |ghx| ghx.plantLoop.is_initialized })
+      assert_equal(['PropyleneGlycol', 20], [loop.fluidType, loop.glycolConcentration], place)
+    end
+  end
+
+  # Two heat pumps, each with a pump of its own on the source loop
+  def heat_pumps_with_pumps
+    heat_pump = lambda do |number|
+      { obj_type: 'HeatPumpPlantLoopEIRHeating', name: "HP #{number}", condenser_type: 'WaterSource', condenser_loop_name: 'Source',
+        condenser_inlet_components: [{ obj_type: 'PumpVariableSpeed', name: "HP #{number} Pump" }] }
+    end
+    HVAC.apply_hvac(@model, { plant_loop_info: [{ name: 'Source', design_info: { loop_type: 'Condenser' } },
+                                                { name: 'Load', design_info: { loop_type: 'Heating' }, supply_branches: [[heat_pump.call(1)], [heat_pump.call(2)]] }] }, strict: true)
+  end
+
+  def source_loop_equipment
+    names(@model.getPlantLoopByName('Source').get.demandComponents.reject { |component| component.iddObject.name.match?(/Node|Connector|Pipe/) })
+  end
+
+  def test_the_pump_of_a_heat_pump_goes_with_it
+    one = { what: 'component', name: 'HP 1' }
+    { { operation: 'remove', select: one } => ['HP 2', 'HP 2 Pump'],
+      { operation: 'replace', select: one, with: { obj_type: 'BoilerHotWater', name: 'New' } } => ['HP 2', 'HP 2 Pump'],
+      { operation: 'remove', select: { what: 'plant_loop', name: 'Load' } } => [] }.each do |operation, left|
+      @model = OpenStudio::Model::Model.new
+      heat_pumps_with_pumps
+      branches = @model.getPlantLoopByName('Source').get.demandSplitter.outletModelObjects.size
+      context = HVAC.apply_hvac(@model, { retrofit_info: [operation] }, strict: true)
+      assert_equal(left, source_loop_equipment, operation)
+      assert_equal(left.size / 2, @model.getPumpVariableSpeeds.size)
+      assert_equal(branches - (left.empty? ? 2 : 1), @model.getPlantLoopByName('Source').get.demandSplitter.outletModelObjects.size)
+      assert_includes(context.retrofits.first[:removed], 'HP 1 Pump')
+    end
+  end
+
+  def test_a_pump_that_stays_without_its_heat_pump_is_reported
+    @model = OpenStudio::Model::Model.new
+    heat_pumps_with_pumps
+    heat_pump = @model.getHeatPumpPlantLoopEIRHeatingByName('HP 1').get
+    pipe = OpenStudio::Model::PipeAdiabatic.new(@model)
+    pipe.setName('Extra Pipe')
+    pipe.addToNode(heat_pump.demandOutletModelObject.get.to_Node.get)
+    operation = { retrofit_info: [{ operation: 'remove', select: { what: 'component', name: 'HP 1' } }] }
+    error = assert_raises(ArgumentError) { HVAC.apply_hvac(@model.clone(true).to_Model, operation, strict: true) }
+    assert_includes(error.message, "'HP 1 Pump' on the branch of 'HP 1' of plant loop 'Source' stays there with 'Extra Pipe'")
+    # with a coil on the branch the pump still has a use
+    coil = OpenStudio::Model::CoilHeatingWater.new(@model)
+    coil.addToNode(heat_pump.demandOutletModelObject.get.to_Node.get)
+    HVAC.apply_hvac(@model, operation, strict: true)
+    assert_equal(['HP 1 Pump', 'HP 2', 'HP 2 Pump', coil.nameString].sort, source_loop_equipment)
+  end
+
   def test_hydronic_gshp_example_without_a_chiller
     model_with('PVAV Reheat', 'NaturalGas', 'NaturalGas')
     context = HVAC.apply_hvac(@model, JSON.parse(File.read(EXAMPLE)), strict: true)

@@ -1092,7 +1092,8 @@ unit and its stages state.
 
 A `HeatPumpPlantLoopEIRHeating` or `...Cooling` takes its performance from `cap_ft`, `eir_ft` and `eir_fplr`,
 the names a chiller has them by. `condenser_inlet_components` puts components in series ahead of its source
-side, on its own branch of `condenser_loop_name`: a pump of its own in place of one for the loop.
+side, on its own branch of `condenser_loop_name`: a pump of its own in place of one for the loop. A `remove` or a
+`replace` that takes the heat pump takes the pumps of its branch too.
 
 A `GroundHeatExchangerVertical` is a borefield that other software has designed: the number and the length of
 its boreholes, its pipes and grout, the ground, and its `g_functions` as pairs of ln(t/ts) and a value, with the

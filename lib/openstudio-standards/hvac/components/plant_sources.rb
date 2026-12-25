@@ -68,17 +68,23 @@ module OpenstudioStandards
       # @param ghx [OpenStudio::Model::GroundHeatExchangerVertical] the ground heat exchanger
       # @param spec [Hash] its spec, with +g_functions+ as pairs of ln(t/ts) and the g-function there
       # @return [void]
-      # @raise [ArgumentError] when an entry is not a pair
+      # @raise [ArgumentError] when there is none, when an entry is not a pair, or when there are more than OpenStudio takes
       def self.apply_g_functions(ghx, spec)
         checked(ghx).setGFunctionReferenceRatio(spec[:g_function_reference_ratio]) if spec[:g_function_reference_ratio]
         return if spec[:g_functions].nil?
 
+        raise ArgumentError, "ground heat exchanger '#{spec[:name]}': g_functions is empty" if spec[:g_functions].empty?
+
         # in the place of the ones the constructor gives
         ghx.removeAllGFunctions
-        spec[:g_functions].each do |pair|
+        spec[:g_functions].each_with_index do |pair, index|
           raise ArgumentError, "ground heat exchanger '#{spec[:name]}': g_functions has #{pair.inspect}, which is not a pair of ln(t/ts) and a value" unless pair.is_a?(Array) && pair.size == 2
 
-          checked(ghx, 'g_functions').addGFunction(*pair.map(&:to_f))
+          begin
+            checked(ghx, 'g_functions').addGFunction(*pair.map(&:to_f))
+          rescue RuntimeError
+            raise ArgumentError, "ground heat exchanger '#{spec[:name]}': g_functions has #{spec[:g_functions].size} pairs, and OpenStudio takes no more than #{index}"
+          end
         end
         nil
       end
