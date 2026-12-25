@@ -2839,7 +2839,7 @@
         "htg_max_airflow_fraction": { "type": "number", "description": "Heating maximum air flow fraction (0-1)" },
         "clg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Cooling design air flow method" },
         "htg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Heating design air flow method" },
-        "clg_min_airflow_cfm": { "type": "number", "minimum": 0, "description": "Least cooling design air flow (CFM), for one of the zones a zone multiplier stands for. With clg_dsgn_airflow_method DesignDayWithLimit, as the next two; the largest of these and clg_min_airflow_fraction applies" },
+        "clg_min_airflow_cfm": { "type": "number", "minimum": 0, "description": "Least cooling design air flow (CFM), for one zone where a zone multiplier stands for several. EnergyPlus uses it with the DesignDayWithLimit method only, together with clg_min_airflow_per_area and clg_min_airflow_fraction: the largest of the three air flows is the least the zone is sized for" },
         "clg_min_airflow_m3s": { "type": "number", "minimum": 0 },
         "clg_min_airflow_per_area_cfm_per_ft2": { "type": "number", "minimum": 0, "description": "Least cooling design air flow per floor area (CFM/ft2)" },
         "clg_min_airflow_per_area_m3s_per_m2": { "type": "number", "minimum": 0 },
