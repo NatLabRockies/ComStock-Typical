@@ -11,6 +11,8 @@ class TestHVACCreatorBreadth < Minitest::Test
     loop = OpenStudio::Model::PlantLoop.new(@model)
     loop.setName('Loop1')
     @ctx.register_plant_loop('Loop1', loop)
+    OpenStudio::Model::Construction.new(@model).setName('Pipe Wall')
+    ['Pipe Air Temperature', 'Pipe Air Velocity'].each { |name| OpenStudio::Model::ScheduleRuleset.new(@model, 1.0).setName(name) }
     @zone = OpenStudio::Model::ThermalZone.new(@model)
     @zone.setName('Zone 1')
   end
@@ -41,6 +43,7 @@ class TestHVACCreatorBreadth < Minitest::Test
     ['EvaporativeFluidCoolerTwoSpeed', 'EvaporativeFluidCoolerTwoSpeed', {}],
     ['HeatExchangerFluidToFluid', 'HeatExchangerFluidToFluid', { control_type: 'UncontrolledOn' }],
     ['PlantComponentTemperatureSource', 'PlantComponentTemperatureSource', { source_temp_c: 12.0 }],
+    ['PipeIndoor', 'PipeIndoor', { construction_name: 'Pipe Wall', air_temp_sch_name: 'Pipe Air Temperature', air_velocity_sch_name: 'Pipe Air Velocity' }],
     ['HeatPumpPlantLoopEIRCooling', 'HeatPumpPlantLoopEIRCooling', { condenser_type: 'WaterSource', condenser_loop_name: 'Loop1', cop: 3.5 }],
     ['HeatPumpPlantLoopEIRHeating', 'HeatPumpPlantLoopEIRHeating', { condenser_type: 'AirSource', cop: 3.0 }],
     ['HeatPumpWaterToWaterEquationFitCooling', 'HeatPumpWaterToWaterEquationFitCooling', {}],

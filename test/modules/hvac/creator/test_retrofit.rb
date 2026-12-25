@@ -501,6 +501,70 @@ class TestHVACCreatorRetrofit < Minitest::Test
     assert_equal(['Standby'], context.retrofits.first[:added])
   end
 
+  # the supply equipment of a loop in series with a component, in the direction of flow
+  def branch_of(component)
+    up = ->(part) { part.inletModelObject.get.to_Node.get.inletModelObject.get }
+    down = ->(part) { part.outletModelObject.get.to_Node.get.outletModelObject.get }
+    parts = { up => [], down => [] }
+    parts.each do |step, found|
+      part = component
+      found << part while (part = concrete_exchanger(step.call(part)))
+    end
+    (parts[up].reverse + [component] + parts[down]).map(&:nameString)
+  end
+
+  def concrete_exchanger(part)
+    exchanger = part.to_HeatExchangerFluidToFluid
+    return nil if exchanger.empty?
+
+    # with the ports of its supply side
+    exchanger = exchanger.get
+    Struct.new(:inletModelObject, :outletModelObject, :nameString).new(exchanger.supplyInletModelObject, exchanger.supplyOutletModelObject, exchanger.nameString)
+  end
+
+  def test_add_to_the_branch_of_a_component_of_a_plant_loop
+    vav
+    exchanger = ->(name) { { obj_type: 'HeatExchangerFluidToFluid', name: name, plant_loop_name: 'Heat Pump Loop', hx_mode_type: 'Ideal', control_type: 'UncontrolledOn' } }
+    hot = plant('hot_water')
+    branches = hot.supplySplitter.outletModelObjects.size
+    context = retrofit({ operation: 'add_to', select: HOT_WATER, before: { role: 'boiler' }, supply_components: [exchanger.call('Preheat 1'), exchanger.call('Preheat 2')] },
+                       { operation: 'add_to', select: HOT_WATER, after: { role: 'boiler' }, supply_components: [exchanger.call('Reheat 1'), exchanger.call('Reheat 2')] },
+                       plant_loop_info: [{ name: 'Heat Pump Loop', role: 'intermediate', design_info: { loop_type: 'Heating', supply_temp_c: 60.0 },
+                                           supply_branches: [[{ obj_type: 'HeatPumpPlantLoopEIRHeating', name: 'Heat Pump 1', condenser_type: 'AirSource' }]] }])
+    assert_equal(['Preheat 1', 'Preheat 2', @model.getBoilerHotWaters.first.nameString, 'Reheat 1', 'Reheat 2'], branch_of(@model.getBoilerHotWaters.first))
+    assert_equal(branches, hot.supplySplitter.outletModelObjects.size, 'no branch of its own')
+    assert_equal([['Preheat 1', 'Preheat 2'], ['Reheat 1', 'Reheat 2']], context.retrofits.map { |done| done[:added] })
+    @model.getHeatExchangerFluidToFluids.each do |added|
+      assert_equal(hot.handle, added.plantLoop.get.handle)
+      assert_equal('Heat Pump Loop', added.secondaryPlantLoop.get.nameString)
+    end
+  end
+
+  def test_add_beside_a_component_of_a_plant_loop_is_refused_where_it_has_no_place
+    vav
+    add = ->(**keys) { { operation: 'add_to', select: HOT_WATER, supply_components: [{ obj_type: 'BoilerHotWater', name: 'Second' }] }.merge(keys) }
+    { add.call => /supply_components on a plant loop needs before or after/,
+      add.call(before: { role: 'boiler' }, after: { role: 'boiler' }) => /gives both before and after/,
+      add.call(before: { role: 'boiler' }).reject { |key, _| key == :supply_components }.merge(supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Second' }]]) => /before places supply_components$/,
+      # a coil of the demand side, and a chiller that is on another loop
+      add.call(before: { role: 'heating_coil' }) => /has no such component on its supply side/,
+      add.call(before: { role: 'chiller' }) => /has no such component on its supply side/ }.each do |operation, message|
+      error = assert_raises(ArgumentError) { retrofit(operation) }
+      assert_match(message, error.message)
+    end
+    retrofit({ operation: 'add_to', select: HOT_WATER, supply_branches: [[{ obj_type: 'BoilerHotWater', name: 'Second' }]] })
+    assert_match(/before selects 2 components of plant loop/, assert_raises(ArgumentError) { retrofit(add.call(before: { role: 'boiler' })) }.message)
+  end
+
+  # A loop with an operation scheme runs what the scheme lists, and nothing that is added beside it.
+  def test_add_beside_a_component_of_a_plant_loop_with_an_operation_scheme_warns
+    vav
+    boiler = @model.getBoilerHotWaters.first
+    plant('hot_water').setPlantEquipmentOperationHeatingLoad(OpenStudio::Model::PlantEquipmentOperationHeatingLoad.new(@model))
+    context = retrofit({ operation: 'add_to', select: HOT_WATER, after: { name: boiler.nameString }, supply_components: [{ obj_type: 'BoilerHotWater', name: 'Second' }] }, strict: false)
+    assert(context.messages.any? { |message| message[:message].include?('what supply_components adds is not in it, so it never runs') })
+  end
+
   # ---- existing loops by selector ----
 
   def test_change_the_loops_a_selector_selects
