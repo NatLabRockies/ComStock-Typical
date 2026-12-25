@@ -541,8 +541,8 @@
         "des_preheat_sat_f": { "type": "number", "description": "Preheat design temperature (F)" },
         "des_preheat_sat_c": { "type": "number" },
         "all_outdoor_air": { "type": "boolean", "description": "Size for 100 percent outdoor air rather than a fractional minimum" },
-        "all_oa_in_cooling": { "type": "boolean" },
-        "all_oa_in_heating": { "type": "boolean" },
+        "all_oa_in_cooling": { "type": "boolean", "description": "Whether the cooling coils are sized for outdoor air only. OpenStudio's default for a new air loop is that they are; false sizes them for the mixed air" },
+        "all_oa_in_heating": { "type": "boolean", "description": "The same for the heating coils" },
         "des_sys_oa_method": { "type": "string", "description": "System outdoor air method", "enum": ["ZoneSum", "Standard62.1VentilationRateProcedure", "Standard62.1SimplifiedProcedure"] },
         "load_type": { "type": "string", "description": "Load type to size on", "enum": ["Sensible", "Total", "VentilationRequirement"] },
         "des_heat_flow_ratio": { "type": "number", "description": "Central heating maximum system air flow ratio (0-1)" },
@@ -1001,6 +1001,7 @@
         "demand_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/plantComponent" }, "description": "add_to, on plant loops" },
         "demand_inlet_components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/plantComponent" }, "description": "add_to, on plant loops" },
         "air_loop_name": { "$ref": "#/$defs/airLoopReference", "description": "add_to, on zones: the air loop for air_terminal_info" },
+        "keep_air_loops": { "type": "boolean", "description": "add_to, on zones: the zone stays on the air loops it is on" },
         "air_terminal_info": { "$ref": "#/$defs/airTerminalInfo", "description": "add_to, on zones" },
         "zone_equipment": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/zoneEquipmentComponent" }, "description": "add_to, on zones" },
         "load_distribution": { "type": "string", "enum": ["SequentialLoad", "UniformLoad", "UniformPLR", "SequentialUniformPLR"], "description": "add_to, on zones" },
@@ -1008,7 +1009,7 @@
         "humidistat": { "$ref": "#/$defs/humidistat", "description": "add_to, on zones" },
         "air_path": { "$ref": "#/$defs/zoneAirPath", "description": "add_to, on zones" }
       },
-      "dependentRequired": { "air_loop_name": ["air_terminal_info"], "air_terminal_info": ["air_loop_name"] },
+      "dependentRequired": { "air_loop_name": ["air_terminal_info"], "air_terminal_info": ["air_loop_name"], "keep_air_loops": ["air_loop_name"] },
       "allOf": [
         {
           "if": { "properties": { "operation": { "const": "remove" } } },
@@ -1075,6 +1076,7 @@
           "description": "With zone_group: what the entry's absolute quantities are the total of. An absolute quantity is an air or water flow, a capacity or a power (a key ending _cfm, _m3s, _gpm, _btuh, _w or _bhp that is not a rate per something, such as w_per_cfm), a coil's ua_ip or ua_si, or capacity_gj. group_total: the total for the whole zone group, of which each zone gets its floor area share of the whole group, so that entries for different stories of one group that state the same total add up to it. selection_total: the total for the zones this entry selects. per_zone: the value of each zone, not split. A zone multiplier counts: the zone's floor area is counted that many times, and its objects get the share of one of the zones it stands for. Every other number (temperatures, pressures, efficiencies, fractions, rates per flow or area, counts, lengths) is given to each zone as written."
         },
         "air_loop_name": { "$ref": "#/$defs/airLoopReference", "description": "Name of the AirLoopHVAC to attach the air terminal to. When set, air_terminal_info is required and its air_terminal_type selects the terminal. The name of an air_system_info entry with zone_group is that of the zone's own system." },
+        "keep_air_loops": { "type": "boolean", "description": "With air_loop_name: the zone stays on the air loops it is on, beside this one (such as a dedicated outdoor air system). Otherwise it is taken off them" },
         "air_terminal_info": { "$ref": "#/$defs/airTerminalInfo" },
         "zone_equipment": { "type": "array", "items": { "$ref": "#/$defs/zoneEquipmentComponent" }, "description": "Zone-level HVAC equipment (fan coils, water-to-air heat pumps, variable refrigerant flow terminals, and so on)" },
         "load_distribution": { "type": "string", "enum": ["SequentialLoad", "UniformLoad", "UniformPLR", "SequentialUniformPLR"], "description": "Zone equipment list load distribution scheme" },
@@ -1089,7 +1091,8 @@
       "dependentRequired": {
         "stories": ["zone_group"],
         "stories_exclude": ["zone_group"],
-        "quantities": ["zone_group"]
+        "quantities": ["zone_group"],
+        "keep_air_loops": ["air_loop_name"]
       },
       "allOf": [
         {
@@ -1745,7 +1748,16 @@
         "cooling_cap_sens_btuh": { "type": "number", "description": "Rated sensible cooling capacity (Btu/h)" },
         "cooling_cap_sens_w": { "type": "number" },
         "rated_cop": { "type": "number" },
-        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Total and sensible capacity and power curves. Not read for the variable-speed coil. Packaged: Default, EPlus Example 1" }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Total and sensible capacity and power curves. Not read for the variable-speed coil. Packaged: Default, EPlus Example 1" },
+        "rated_eat_db_f": { "type": "number", "description": "Entering air dry-bulb temperature of the rating (F). The rated values and the curves are not read for the variable-speed coil" },
+        "rated_eat_db_c": { "type": "number" },
+        "rated_eat_wb_f": { "type": "number", "description": "Entering air wet-bulb temperature of the rating (F)" },
+        "rated_eat_wb_c": { "type": "number" },
+        "rated_ewt_f": { "type": "number", "description": "Entering water temperature of the rating (F)" },
+        "rated_ewt_c": { "type": "number" },
+        "total_cap_curve": { "$ref": "#/$defs/curveRef", "description": "Total cooling capacity as a function of the entering air wet-bulb and the entering water temperature (each in K over 283.15) and of the air and the water flow (each over the rated flow)" },
+        "sens_cap_curve": { "$ref": "#/$defs/curveRef", "description": "Sensible cooling capacity as a function of the entering air dry-bulb, the entering air wet-bulb and the entering water temperature (each in K over 283.15) and of the air and the water flow (each over the rated flow)" },
+        "power_curve": { "$ref": "#/$defs/curveRef", "description": "Cooling power, of the same variables as total_cap_curve" }
       }
     },
 
@@ -1862,7 +1874,13 @@
         "heating_cap_btuh": { "type": "number" },
         "heating_cap_w": { "type": "number" },
         "rated_cop": { "type": "number" },
-        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and power curves. Packaged: Default, EPlus Example 1" }
+        "curve_type": { "type": "string", "description": "Packaged curve set (components/data/curve_sets.json): replaces the curves of the constructor or of a preset; the curve keys of the spec apply on top. A name the data does not hold gets a warning, and the default curves are used. Capacity and power curves. Packaged: Default, EPlus Example 1" },
+        "rated_eat_db_f": { "type": "number", "description": "Entering air dry-bulb temperature of the rating (F)" },
+        "rated_eat_db_c": { "type": "number" },
+        "rated_ewt_f": { "type": "number", "description": "Entering water temperature of the rating (F)" },
+        "rated_ewt_c": { "type": "number" },
+        "cap_curve": { "$ref": "#/$defs/curveRef", "description": "Heating capacity as a function of the entering air dry-bulb and the entering water temperature (each in K over 283.15) and of the air and the water flow (each over the rated flow)" },
+        "power_curve": { "$ref": "#/$defs/curveRef", "description": "Heating power, of the same variables as cap_curve" }
       }
     },
 
@@ -2732,6 +2750,11 @@
         "htg_max_airflow_fraction": { "type": "number", "description": "Heating maximum air flow fraction (0-1)" },
         "clg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Cooling design air flow method" },
         "htg_dsgn_airflow_method": { "type": "string", "enum": ["Flow/Zone", "DesignDay", "DesignDayWithLimit"], "description": "Heating design air flow method" },
+        "clg_min_airflow_cfm": { "type": "number", "minimum": 0, "description": "Least cooling design air flow (CFM), for one of the zones a zone multiplier stands for. With clg_dsgn_airflow_method DesignDayWithLimit, as the next two; the largest of the three applies" },
+        "clg_min_airflow_m3s": { "type": "number", "minimum": 0 },
+        "clg_min_airflow_per_area_cfm_per_ft2": { "type": "number", "minimum": 0, "description": "Least cooling design air flow per floor area (CFM/ft2)" },
+        "clg_min_airflow_per_area_m3s_per_m2": { "type": "number", "minimum": 0 },
+        "clg_min_airflow_fraction": { "type": "number", "minimum": 0, "description": "Least cooling design air flow as a fraction of the zone's flow on the design days" },
         "account_for_doas": { "type": "boolean", "description": "Account for a dedicated outdoor air system" },
         "doas_control_strategy": { "type": "string", "enum": ["NeutralSupplyAir", "NeutralDehumidifiedSupplyAir", "ColdSupplyAir"] },
         "doas_low_setpoint_f": { "type": "number", "description": "Dedicated outdoor air system low design setpoint (F)" },

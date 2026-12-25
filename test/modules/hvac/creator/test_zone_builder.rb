@@ -25,6 +25,35 @@ class TestHVACCreatorZoneBuilder < Minitest::Test
     assert_equal(air_loop, @zone.airLoopHVAC.get)
   end
 
+  def test_a_zone_can_stay_on_the_air_loops_it_is_on
+    entry = lambda do |loop_name, extra = {}|
+      { zone_name: 'Zone 1', air_loop_name: loop_name, air_terminal_info: { air_terminal_type: 'AirTerminalSingleDuctConstantVolumeNoReheat', name: "#{loop_name} Diffuser" } }.merge(extra)
+    end
+    %w[DOAS Unit Other].each { |name| @air.build({ name: name }, @ctx) }
+    loops = -> { @zone.airLoopHVACs.map(&:nameString).sort }
+    @zones.build(entry.call('DOAS'), @ctx)
+    @zones.build(entry.call('Unit', keep_air_loops: true), @ctx)
+    assert_equal(%w[DOAS Unit], loops.call)
+    assert_equal(['DOAS Diffuser', 'Unit Diffuser'], @zone.equipment.map(&:nameString).sort)
+    @zones.build(entry.call('Other'), @ctx)
+    assert_equal(%w[Other], loops.call)
+  end
+
+  def test_zone_sizing_takes_the_least_cooling_air_flows
+    sizing = @zone.sizingZone
+    @zones.build({ zone_name: 'Zone 1', zone_sizing: { clg_dsgn_airflow_method: 'DesignDayWithLimit', clg_min_airflow_m3s: 0.0012, clg_min_airflow_per_area_cfm_per_ft2: 0.1, clg_min_airflow_fraction: 0.2 } }, @ctx)
+    assert_equal('DesignDayWithLimit', sizing.coolingDesignAirFlowMethod)
+    assert_in_delta(0.0012, sizing.coolingMinimumAirFlow, 1e-9)
+    assert_in_delta(OpenStudio.convert(0.1, 'cfm/ft^2', 'm^3/s*m^2').get, sizing.coolingMinimumAirFlowperZoneFloorArea, 1e-9)
+    assert_in_delta(0.2, sizing.coolingMinimumAirFlowFraction, 1e-9)
+    # zero is a value too, and the method the zone has already counts
+    @zones.build({ zone_name: 'Zone 1', zone_sizing: { clg_min_airflow_per_area_m3s_per_m2: 0.0, clg_min_airflow_fraction: 0.0 } }, @ctx)
+    assert_equal([0.0, 0.0], [sizing.coolingMinimumAirFlowperZoneFloorArea, sizing.coolingMinimumAirFlowFraction])
+    # EnergyPlus does not read them with another method
+    error = assert_raises(ArgumentError) { @zones.build({ zone_name: 'Zone 1', zone_sizing: { clg_dsgn_airflow_method: 'DesignDay', clg_min_airflow_cfm: 5.0 } }, @ctx) }
+    assert_match(/clg_dsgn_airflow_method 'DesignDayWithLimit'/, error.message)
+  end
+
   def test_vav_reheat_terminal_builds_reheat_coil
     simple_air_loop
     @zones.build({ zone_name: 'Zone 1', air_loop_name: 'AHU',

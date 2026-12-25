@@ -185,7 +185,11 @@ module OpenstudioStandards
         terminal = SpecError.at(info) { build_terminal(info, context) }
         Metadata.record(terminal, info)
         air_loop = context.air_loop(spec[:air_loop_name], zone: zone)
-        checked(air_loop).addBranchForZone(zone, terminal)
+        if spec[:keep_air_loops]
+          checked(air_loop).multiAddBranchForZone(zone, terminal)
+        else
+          checked(air_loop).addBranchForZone(zone, terminal)
+        end
         apply_terminal_zone_control(zone, terminal, info)
         terminal
       end
@@ -664,9 +668,31 @@ module OpenstudioStandards
         checked(sizing).setHeatingMaximumAirFlowFraction(sizing_spec[:htg_max_airflow_fraction]) if sizing_spec[:htg_max_airflow_fraction]
         checked(sizing).setCoolingDesignAirFlowMethod(sizing_spec[:clg_dsgn_airflow_method]) if sizing_spec[:clg_dsgn_airflow_method]
         checked(sizing).setHeatingDesignAirFlowMethod(sizing_spec[:htg_dsgn_airflow_method]) if sizing_spec[:htg_dsgn_airflow_method]
+        apply_minimum_cooling_airflow(sizing, sizing_spec)
         apply_doas_zone_sizing(sizing, sizing_spec)
         nil
       end
+
+      # Set the limits EnergyPlus holds the cooling design air flow to: the largest of the three applies.
+      #
+      # @param sizing [OpenStudio::Model::SizingZone] the zone's sizing object
+      # @param sizing_spec [Hash] the zone_sizing block
+      # @raise [ArgumentError] when the cooling design air flow method does not read them
+      # @return [void]
+      def self.apply_minimum_cooling_airflow(sizing, sizing_spec)
+        limits = { setCoolingMinimumAirFlow: Quantities.resolve(sizing_spec, 'clg_min_airflow', :air_flow),
+                   setCoolingMinimumAirFlowperZoneFloorArea: Quantities.resolve(sizing_spec, 'clg_min_airflow_per_area', :air_flow_per_area),
+                   setCoolingMinimumAirFlowFraction: sizing_spec[:clg_min_airflow_fraction] }.compact
+        return if limits.empty?
+
+        unless sizing.coolingDesignAirFlowMethod == 'DesignDayWithLimit'
+          raise ArgumentError, "a minimum cooling design air flow (clg_min_airflow) has no effect with the cooling design air flow method '#{sizing.coolingDesignAirFlowMethod}': " \
+                               "give clg_dsgn_airflow_method 'DesignDayWithLimit' with it"
+        end
+        limits.each { |setter, value| checked(sizing, 'zone_sizing.clg_min_airflow').public_send(setter, value) }
+        nil
+      end
+      private_class_method :apply_minimum_cooling_airflow
 
       # Apply the dedicated-outdoor-air-system SizingZone fields (a zone served by a DOAS accounts for
       # it in its own sizing and takes design low/high supply temperatures under a control strategy).

@@ -66,6 +66,16 @@ class TestHVACCreatorAirLoopBuilder < Minitest::Test
     assert_in_delta(12.78, air_loop.sizingSystem.centralCoolingDesignSupplyAirTemperature, 0.05)
   end
 
+  # OpenStudio sizes a new air loop for outdoor air only, unless it is told not to
+  def test_sizing_for_outdoor_air_only
+    read = ->(sizing) { [sizing.allOutdoorAirinCooling, sizing.allOutdoorAirinHeating] }
+    build = ->(name, design) { read.call(@builder.build({ name: name, design_info: design }, @ctx).sizingSystem) }
+    assert_equal([true, true], build.call('As OpenStudio has it', { des_cool_sat_c: 12.8 }))
+    assert_equal([false, false], build.call('Mixed air', { all_oa_in_cooling: false, all_oa_in_heating: false }))
+    assert_equal([true, false], build.call('Cooling only', { all_oa_in_cooling: true, all_oa_in_heating: false }))
+    assert_equal([false, true], build.call('Standard sizing', { use_standard_sizing: true, all_oa_in_cooling: false, all_oa_in_heating: true }))
+  end
+
   def test_unitary_on_supply_side
     air_loop = @builder.build(psz_spec, @ctx)
     unitaries = air_loop.supplyComponents.select { |c| c.to_AirLoopHVACUnitarySystem.is_initialized }

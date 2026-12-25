@@ -710,7 +710,7 @@ class SchemaKeyProbe
   RETROFIT_ADDS = {
     'air_loop' => ['Air Loop 1', %w[supply_components oa_components relief_components return_components supply_inlet_components before after]],
     'plant_loop' => ['Loop A', %w[supply_branches supply_outlet_components demand_components demand_inlet_components]],
-    'zone' => ['Zone 1', %w[air_loop_name air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]]
+    'zone' => ['Zone 1', %w[air_loop_name keep_air_loops air_terminal_info zone_equipment load_distribution zone_sizing humidistat air_path]]
   }.freeze
 
   # An operation has the keys of its kind only, and selects what the fixture model has. A variant with
@@ -749,7 +749,8 @@ class SchemaKeyProbe
       %w[before after].select { |key| spec.key?(key) }.each { |key| spec[key] = { 'name' => 'Fan 1' } }
       spec.delete('after') if spec.key?('before')
       spec['supply_components'] ||= [{ 'obj_type' => 'CoilHeatingElectric', 'name' => 'Probe Coil' }] if spec.key?('before') || spec.key?('after')
-      if spec.key?('air_terminal_info') || spec.key?('air_loop_name')
+      minimum_airflow_fixup(spec['zone_sizing'])
+      if %w[air_terminal_info air_loop_name keep_air_loops].any? { |key| spec.key?(key) }
         spec['air_loop_name'] = 'Air Loop 1'
         spec['air_terminal_info'] = { 'air_terminal_type' => 'AirTerminalSingleDuctVAVReheat',
                                       'reheat' => { 'coil_info' => { 'obj_type' => 'CoilHeatingWater', 'name' => 'Probe Reheat', 'plant_loop_name' => 'Loop A' } } }
@@ -887,6 +888,11 @@ class SchemaKeyProbe
         # the story filters and quantities belong to a zone group entry, which names no zone
         spec['zone_group'] ||= 'Group 1' if %w[stories stories_exclude quantities].any? { |key| spec.key?(key) }
         spec.delete('zone_name') if spec.key?('zone_group')
+        minimum_airflow_fixup(spec['zone_sizing'])
+        if spec.key?('keep_air_loops')
+          spec['air_loop_name'] ||= 'Air Loop 1'
+          spec['air_terminal_info'] ||= { 'air_terminal_type' => 'AirTerminalSingleDuctConstantVolumeNoReheat' }
+        end
         terminal = spec['air_terminal_info'] or next
         type = terminal['air_terminal_type'].to_s
         terminal_fixup(terminal)
@@ -901,6 +907,11 @@ class SchemaKeyProbe
         terminal['inlet_mixer']['unit_name'] = 'Probe PTAC' if terminal.dig('inlet_mixer', 'unit_name') && spec.key?('zone_equipment')
       end
     }
+  end
+
+  # The least cooling design air flows are read with one design air flow method.
+  def minimum_airflow_fixup(sizing)
+    sizing['clg_dsgn_airflow_method'] = 'DesignDayWithLimit' if sizing&.keys&.any? { |key| key.start_with?('clg_min_airflow') }
   end
 
   # The air terminal keys that exclude each other, or that only some terminal types take.

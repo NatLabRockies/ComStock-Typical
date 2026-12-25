@@ -40,7 +40,7 @@ module OpenstudioStandards
 
         # A preset applies the packaged curve set, whose curves every water-to-air coil in the model
         # shares, and the rated COP; a curve_type replaces the capacity and power curves with a named
-        # set. The water side is connected by apply_common like any water coil.
+        # set, and the curve keys apply on top. The water side is connected by apply_common like any water coil.
         coil = OpenStudio::Model::CoilCoolingWaterToAirHeatPumpEquationFit.new(context.model)
         apply_coil_preset(coil, spec, context)
         apply_curve_type(coil, spec, context)
@@ -53,6 +53,15 @@ module OpenstudioStandards
         checked(coil).setRatedAirFlowRate(air_flow) unless air_flow.nil?
         water_flow = Quantities.resolve(spec, 'water_flow', :water_flow)
         checked(coil).setRatedWaterFlowRate(water_flow) unless water_flow.nil?
+        dry_bulb = Quantities.resolve(spec, 'rated_eat_db', :temperature)
+        checked(coil).setRatedEnteringAirDryBulbTemperature(dry_bulb) unless dry_bulb.nil?
+        wet_bulb = Quantities.resolve(spec, 'rated_eat_wb', :temperature)
+        checked(coil).setRatedEnteringAirWetBulbTemperature(wet_bulb) unless wet_bulb.nil?
+        water = Quantities.resolve(spec, 'rated_ewt', :temperature)
+        checked(coil).setRatedEnteringWaterTemperature(water) unless water.nil?
+        checked(coil, 'total_cap_curve').setTotalCoolingCapacityCurve(context.curve(spec[:total_cap_curve])) if spec[:total_cap_curve]
+        checked(coil, 'sens_cap_curve').setSensibleCoolingCapacityCurve(context.curve(spec[:sens_cap_curve])) if spec[:sens_cap_curve]
+        checked(coil, 'power_curve').setCoolingPowerConsumptionCurve(context.curve(spec[:power_curve])) if spec[:power_curve]
         coil
       end
     end

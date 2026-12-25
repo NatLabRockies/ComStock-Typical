@@ -157,8 +157,8 @@ module OpenstudioStandards
           if design.key?(:min_sys_airflow_ratio)
             OpenstudioStandards::HVAC.set_air_loop_system_sizing_heating_airflow_ratio(sizing, design[:min_sys_airflow_ratio])
           end
-          checked(sizing).setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-          checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
+          checked(sizing).setAllOutdoorAirinCooling(design[:all_oa_in_cooling]) unless design[:all_oa_in_cooling].nil?
+          checked(sizing).setAllOutdoorAirinHeating(design[:all_oa_in_heating]) unless design[:all_oa_in_heating].nil?
         end
         apply_supply_airflow(air_loop, design, clear_nulls)
         apply_sizing_fields(air_loop, design)
@@ -233,8 +233,8 @@ module OpenstudioStandards
                                                                      sizing_option: design[:sizing_option] || 'Coincident')
         # all_outdoor_air applies on top of the standard defaults, as it does without them
         apply_all_outdoor_air(sizing) if design[:all_outdoor_air]
-        checked(sizing).setAllOutdoorAirinCooling(true) if design[:all_oa_in_cooling]
-        checked(sizing).setAllOutdoorAirinHeating(true) if design[:all_oa_in_heating]
+        checked(sizing).setAllOutdoorAirinCooling(design[:all_oa_in_cooling]) unless design[:all_oa_in_cooling].nil?
+        checked(sizing).setAllOutdoorAirinHeating(design[:all_oa_in_heating]) unless design[:all_oa_in_heating].nil?
         nil
       end
 
