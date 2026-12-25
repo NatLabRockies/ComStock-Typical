@@ -16,7 +16,8 @@ module OpenstudioStandards
         'HeaderedPumpsConstantSpeed' => ->(pumps, spec, _context) { ComponentFactory.apply_headered_pumps(pumps, spec) },
         'CoolingTowerVariableSpeed' => ->(tower, spec, context) { ComponentFactory.apply_cooling_tower_variable_speed(tower, spec, context) },
         'CoolingTowerSingleSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_single_speed(tower, spec) },
-        'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) }
+        'CoolingTowerTwoSpeed' => ->(tower, spec, _context) { ComponentFactory.apply_cooling_tower_two_speed(tower, spec) },
+        'FanVariableVolume' => ->(fan, spec, _context) { ComponentFactory.apply_fan_variable_volume(fan, spec) }
       }.freeze
 
       # The keys of a component spec that only a new component has: what it is called and where it is.

@@ -1024,7 +1024,7 @@
                 "set": {
                   "required": ["obj_type"],
                   "minProperties": 2,
-                  "properties": { "obj_type": { "enum": ["ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed"] } },
+                  "properties": { "obj_type": { "enum": ["ChillerElectricEIR", "PumpVariableSpeed", "PumpConstantSpeed", "HeaderedPumpsVariableSpeed", "HeaderedPumpsConstantSpeed", "CoolingTowerVariableSpeed", "CoolingTowerSingleSpeed", "CoolingTowerTwoSpeed", "FanVariableVolume"] } },
                   "not": { "anyOf": [{ "required": ["name"] }, { "required": ["metadata"] }, { "required": ["schedule_name"] }, { "required": ["preset"] }, { "required": ["role"] }, { "required": ["branch"] }, { "required": ["equipment_list_position"] }, { "required": ["present_but_off"] }, { "required": ["condenser_type"] }, { "required": ["condenser_loop_name"] }] }
                 }
               }

@@ -931,7 +931,8 @@ An upgrade that keeps the equipment where it is, as most measures model it, uses
 ```
 
 - **Components.** `set` has the keys the component has where it is built, with its `obj_type`, which all
-  that is selected has to be of. Chillers, pumps, headered pumps and cooling towers can be changed;
+  that is selected has to be of. Chillers, pumps, headered pumps, cooling towers and variable volume fans
+  (`FanVariableVolume`) can be changed;
   another type is an error that says to replace it. A key that says what a component is called or where
   it is (`name`, `condenser_loop_name`) is refused.
 - **Curves.** A curve in `set` is made once, and all the components that are changed have it.
